@@ -1,0 +1,106 @@
+{
+  "expo": {
+    "name": "Quick Spicy",
+    "slug": "minto-user",
+    "version": "1.1.1",
+    "orientation": "portrait",
+    "icon": "./assets/images/logo.png",
+    "scheme": "mintofood",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": false,
+    "splash": {
+      "image": "./assets/images/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#E64100"
+    },
+    "android": {
+      "package": "com.quickspicy.user",
+      "versionCode": 4,
+      "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive_icon.png",
+        "backgroundColor": "#F23C02"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "RECORD_AUDIO",
+        "POST_NOTIFICATIONS",
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "INTERNET"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ"
+        }
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "mintofood.com"
+            },
+            {
+              "scheme": "https",
+              "host": "www.mintofood.com"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.quickspicy.user",
+      "supportsTablet": false,
+      "config": {
+        "googleMapsApiKey": "AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ"
+      },
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "We use your location to show restaurants that deliver to you.",
+        "NSMicrophoneUsageDescription": "Used for voice search.",
+        "NSSpeechRecognitionUsageDescription": "Used for voice search.",
+        "NSCameraUsageDescription": "Used to set your profile photo.",
+        "NSPhotoLibraryUsageDescription": "Used to set your profile photo."
+      },
+      "googleServicesFile": "./GoogleService-Info.plist"
+    },
+    "plugins": [
+      "expo-font",
+      "expo-secure-store",
+      "expo-location",
+      "expo-video",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Used to set your profile photo."
+        }
+      ],
+      "expo-notifications",
+      "@react-native-firebase/app",
+      "@react-native-firebase/messaging",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24,
+            "kotlinVersion": "1.9.24"
+          },
+          "ios": {
+            "useFrameworks": "static"
+          }
+        }
+      ]
+    ]
+  },
+  "react-native-google-mobile-ads": {
+    "android_app_id": "ca-app-pub-3940256099942544~3347511713",
+    "ios_app_id": "ca-app-pub-3940256099942544~1458002511"
+  }
+}

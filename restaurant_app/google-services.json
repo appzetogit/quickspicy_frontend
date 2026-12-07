@@ -1,0 +1,68 @@
+{
+  "project_info": {
+    "project_number": "927155068505",
+    "firebase_url": "https://quick-spicy-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "quick-spicy",
+    "storage_bucket": "quick-spicy.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:927155068505:android:eef1671899ba22e5a11b48",
+        "android_client_info": {
+          "package_name": "com.quickspicy.delivery"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBcshywDpp7NPwPSU6hBhN3xZCgMrlMj_o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:927155068505:android:41b2b22c8a5c131ea11b48",
+        "android_client_info": {
+          "package_name": "com.quickspicy.restaurant"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBcshywDpp7NPwPSU6hBhN3xZCgMrlMj_o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:927155068505:android:973888d66fff440ca11b48",
+        "android_client_info": {
+          "package_name": "com.quickspicy.user"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBcshywDpp7NPwPSU6hBhN3xZCgMrlMj_o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

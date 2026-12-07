@@ -1,0 +1,478 @@
+import { FutureProvider, Notifier, NotifierProvider } from '../../../core/state/riverpod';
+import { Failure } from '../../../core/error/failures';
+import type { DeliveryFeeBand, OrderCalculation, OrderPricing } from '../../../data/models/order_pricing';
+import type { TipConfig } from '../../../data/models/tip_config';
+import { orderRemoteDataSourceProvider } from '../../../di/order_providers';
+import { paymentGatewayProvider } from '../../../di/payment_providers';
+import { PaymentOutcome } from '../../../platform/payment/payment_gateway';
+import { authViewModelProvider } from '../../auth/viewmodels/auth_viewmodel';
+import { addressViewModelProvider } from '../../address/viewmodels/address_viewmodel';
+import { cartViewModelProvider } from '../../cart/viewmodels/cart_viewmodel';
+import { deliveryPointProvider, exploringHereProvider } from '../../home/viewmodels/user_location_provider';
+import { currentZoneIdProvider } from '../../home/viewmodels/zone_viewmodel';
+import { activeOrderViewModelProvider } from '../../orders/viewmodels/active_order_viewmodel';
+
+export type Recipient = { name: string; phone: string };
+
+export class CheckoutState {
+  readonly calculation: OrderCalculation | null;
+  readonly isCalculating: boolean;
+  readonly error: string | null;
+
+  /// Coupon the user typed. Echoed back by the server even when rejected, so
+  /// [OrderPricing.hasCouponApplied] is what decides whether it actually landed.
+  readonly couponCode: string | null;
+  readonly deliveryMode: string;
+  readonly addressId: string | null;
+  readonly priceChangesAccepted: boolean;
+
+  /// Chosen at checkout; 0 means no tip. Never preselected.
+  readonly tipAmount: number;
+
+  constructor(
+    p: {
+      calculation?: OrderCalculation | null;
+      isCalculating?: boolean;
+      error?: string | null;
+      couponCode?: string | null;
+      deliveryMode?: string;
+      addressId?: string | null;
+      priceChangesAccepted?: boolean;
+      tipAmount?: number;
+    } = {},
+  ) {
+    this.calculation = p.calculation ?? null;
+    this.isCalculating = p.isCalculating ?? false;
+    this.error = p.error ?? null;
+    this.couponCode = p.couponCode ?? null;
+    this.deliveryMode = p.deliveryMode ?? 'basic';
+    this.addressId = p.addressId ?? null;
+    this.priceChangesAccepted = p.priceChangesAccepted ?? false;
+    this.tipAmount = p.tipAmount ?? 0;
+  }
+
+  get pricing(): OrderPricing | null {
+    return this.calculation?.pricing ?? null;
+  }
+
+  /// Blocks order submission until the user acknowledges menu price drift.
+  get needsPriceConfirmation(): boolean {
+    return (this.calculation?.hasPriceChanges ?? false) && !this.priceChangesAccepted;
+  }
+
+  get couponRejected(): boolean {
+    return (this.couponCode != null && this.couponCode.length > 0) && !(this.pricing?.hasCouponApplied ?? false);
+  }
+
+  /// Why the attached coupon isn't applying, in the server's own words.
+  ///
+  /// The code stays attached when it stops qualifying — removing a dish should
+  /// show "Add ₹149 more to use this coupon" under the code, not silently drop
+  /// it, so it re-applies on the next preview once the cart qualifies again.
+  get couponError(): string | null {
+    return this.pricing?.couponErrorMessage ?? null;
+  }
+
+  /// True when the coupon only needs a bigger cart. Worth surfacing next to the
+  /// total, where the shortfall is something the customer can act on.
+  get couponNeedsMoreItems(): boolean {
+    return this.pricing?.couponErrorCode === 'min-order';
+  }
+
+  copyWith(
+    p: {
+      calculation?: OrderCalculation | null;
+      isCalculating?: boolean;
+      error?: string | null;
+      couponCode?: string | null;
+      deliveryMode?: string;
+      addressId?: string | null;
+      priceChangesAccepted?: boolean;
+      tipAmount?: number;
+      clearError?: boolean;
+      clearCoupon?: boolean;
+      clearCalculation?: boolean;
+    } = {},
+  ): CheckoutState {
+    return new CheckoutState({
+      calculation: p.clearCalculation ? null : (p.calculation ?? this.calculation),
+      isCalculating: p.isCalculating ?? this.isCalculating,
+      error: p.clearError ? null : (p.error ?? this.error),
+      couponCode: p.clearCoupon ? null : (p.couponCode ?? this.couponCode),
+      deliveryMode: p.deliveryMode ?? this.deliveryMode,
+      addressId: p.addressId ?? this.addressId,
+      priceChangesAccepted: p.priceChangesAccepted ?? this.priceChangesAccepted,
+      tipAmount: p.tipAmount ?? this.tipAmount,
+    });
+  }
+}
+
+/** Dart records compare by value: `previous != next` on ({lat, lng})?. */
+function samePoint(a: { lat: number; lng: number } | null | undefined, b: { lat: number; lng: number } | null | undefined) {
+  if (a == null || b == null) return a == b;
+  return a.lat === b.lat && a.lng === b.lng;
+}
+
+/// Owns the bill.
+///
+/// Every figure shown at checkout comes from `POST /food/orders/calculate` —
+/// nothing is summed client-side. Recalculates whenever the cart, coupon,
+/// address or delivery mode changes.
+export class CheckoutViewModel extends Notifier<CheckoutState> {
+  private calcSeq = 0;
+  private quotedRestaurantId: string | null = null;
+
+  build(): CheckoutState {
+    // Any cart mutation invalidates the server bill.
+    // Any change to the lines, including switching to another restaurant's cart
+    // with the same item count, which a count check missed (the bill kept the
+    // other cart's total).
+    this.ref.listen(cartViewModelProvider, (previous, next) => {
+      if (previous?.items !== next.items) {
+        void this.recalculate();
+      }
+    });
+
+    // "Use my current location" on or off, or the phone moved while on: the
+    // bill is measured from a different point now.
+    this.ref.listen(deliveryPointProvider, (previous, next) => {
+      if (!samePoint(previous, next) && this.ref.read(cartViewModelProvider).items.length > 0) {
+        void this.recalculate();
+      }
+    });
+
+    // Schedule initial recalculation on build if cart is not empty.
+    void Promise.resolve().then(() => {
+      const cart = this.ref.read(cartViewModelProvider);
+      if (cart.items.length > 0) {
+        void this.recalculate();
+      }
+    });
+
+    return new CheckoutState();
+  }
+
+  async setAddress(addressId: string | null): Promise<void> {
+    // Dart's copyWith(addressId: null) keeps the previous id (`?? this.addressId`).
+    this.state = this.state.copyWith({ addressId });
+    await this.recalculate();
+  }
+
+  async setDeliveryMode(mode: string): Promise<void> {
+    this.state = this.state.copyWith({ deliveryMode: mode });
+    await this.recalculate();
+  }
+
+  async applyCoupon(code: string): Promise<void> {
+    this.state = this.state.copyWith({ couponCode: code.trim().toUpperCase() });
+    await this.recalculate();
+    console.log(
+      `[COUPON] code=${this.state.couponCode} ` +
+        `applied=${this.state.pricing?.hasCouponApplied ?? null} ` +
+        `discount=${this.state.pricing?.discount ?? null} ` +
+        `total=${this.state.pricing?.total ?? null}`,
+    );
+  }
+
+  async removeCoupon(): Promise<void> {
+    this.state = this.state.copyWith({ clearCoupon: true });
+    await this.recalculate();
+    console.log(`[COUPON] removed, total=${this.state.pricing?.total ?? null}`);
+  }
+
+  /// Sets (or clears, at 0) the tip for this order. Never summed
+  /// client-side — `recalculate()` re-fetches the server total that now
+  /// includes it.
+  async setTip(amount: number): Promise<void> {
+    this.state = this.state.copyWith({ tipAmount: amount < 0 ? 0 : amount });
+    await this.recalculate();
+  }
+
+  /// Re-fetches the server bill for the current cart and options.
+  async recalculate(): Promise<void> {
+    const cart = this.ref.read(cartViewModelProvider);
+    if (cart.items.length === 0) {
+      this.state = this.state.copyWith({ isCalculating: false, clearError: true, clearCalculation: true });
+      return;
+    }
+
+    // Fall back to the saved default address. `setAddress` is only called when
+    // the customer picks one explicitly, so without this every preview was
+    // priced with no address at all and the server had nothing to measure the
+    // delivery fee against.
+    // While exploring by the phone's location the saved default may be in
+    // another city (a Bhiwandi default priced an Indore cart as 481 km away),
+    // so the bill is measured from the phone instead.
+    const exploring = this.state.addressId == null && this.ref.read(exploringHereProvider);
+    const addressId =
+      this.state.addressId ??
+      (exploring ? null : (this.ref.read(addressViewModelProvider.notifier).defaultAddress?.id ?? null));
+
+    const restaurantId = cart.items[0].food.restaurantId;
+    if (restaurantId.length === 0) {
+      this.state = this.state.copyWith({
+        isCalculating: false,
+        clearCalculation: true,
+        error: 'This item is missing its restaurant. Please re-add it to the cart.',
+      });
+      return;
+    }
+
+    // Another restaurant's cart: its old bill must not show while this one loads.
+    const otherCart = this.quotedRestaurantId !== restaurantId;
+    this.quotedRestaurantId = restaurantId;
+    this.state = this.state.copyWith({ isCalculating: true, clearError: true, clearCalculation: otherCart });
+    const seq = ++this.calcSeq;
+
+    try {
+      const calculation: OrderCalculation = await this.ref.read(orderRemoteDataSourceProvider).calculate({
+        items: cart.items,
+        restaurantId,
+        deliveryAddressId: addressId,
+        deliveryPoint: exploring ? this.ref.read(deliveryPointProvider) : null,
+        zoneId: this.ref.read(currentZoneIdProvider),
+        couponCode: this.state.couponCode,
+        deliveryMode: this.state.deliveryMode,
+        tipAmount: this.state.tipAmount > 0 ? this.state.tipAmount : null,
+      });
+      // A newer request (the cart changed meanwhile) owns the bill.
+      if (seq !== this.calcSeq) return;
+      this.state = this.state.copyWith({
+        calculation,
+        isCalculating: false,
+        priceChangesAccepted: false,
+      });
+    } catch (f) {
+      if (seq !== this.calcSeq) return;
+      if (f instanceof Failure) {
+        // Drop the stale bill. Keeping it would show the previous cart's total
+        // while the server prices something else.
+        this.state = this.state.copyWith({ isCalculating: false, clearCalculation: true, error: f.message });
+      } else {
+        this.state = this.state.copyWith({
+          isCalculating: false,
+          clearCalculation: true,
+          error: 'Could not calculate your bill.',
+        });
+      }
+    }
+  }
+
+  /// Accepts updated prices after the user confirms.
+  async acceptPriceChanges(): Promise<void> {
+    this.state = this.state.copyWith({ priceChangesAccepted: true });
+  }
+
+  /// Places the order. Returns `{ order, razorpay }` on success.
+  ///
+  /// Refuses to submit while price drift is unacknowledged.
+  async placeOrder({
+    address,
+    customerName,
+    customerPhone,
+    restaurantName,
+    paymentMethod = 'razorpay',
+    note,
+    deliveryInstructions,
+    sendCutlery = false,
+    recipient,
+  }: {
+    address: Record<string, any>;
+    customerName: string;
+    customerPhone: string;
+    restaurantName: string;
+    paymentMethod?: string;
+    note?: string | null;
+    deliveryInstructions?: string | null;
+    sendCutlery?: boolean;
+    recipient?: Recipient | null;
+  }): Promise<{ result: Record<string, any> | null; error: string | null }> {
+    const cart = this.ref.read(cartViewModelProvider);
+    const pricing = this.state.pricing;
+
+    if (cart.items.length === 0) return { result: null, error: 'Your cart is empty.' };
+    if (pricing == null) {
+      return { result: null, error: this.state.error ?? 'Bill not ready. Please try again.' };
+    }
+    if (this.state.needsPriceConfirmation) {
+      return { result: null, error: 'Item prices changed. Please review before ordering.' };
+    }
+
+    try {
+      const result: Record<string, any> = await this.ref.read(orderRemoteDataSourceProvider).placeOrder({
+        items: cart.items,
+        restaurantId: cart.items[0].food.restaurantId,
+        restaurantName,
+        address,
+        // The server's own pricing object, minus any coupon code it
+        // refused on the last preview.
+        pricing: pricing.orderPayload,
+        customerName,
+        customerPhone,
+        paymentMethod,
+        deliveryMode: this.state.deliveryMode,
+        note: note ?? null,
+        deliveryInstructions: deliveryInstructions ?? null,
+        sendCutlery,
+        zoneId: this.ref.read(currentZoneIdProvider),
+        tipAmount: this.state.tipAmount > 0 ? this.state.tipAmount : null,
+        recipient: recipient ?? null,
+      });
+      return { result, error: null };
+    } catch (f) {
+      if (f instanceof Failure) {
+        // The server re-prices on submit, so a refusal here usually means the
+        // bill moved under the customer — a coupon's hours ended, or its last
+        // redemption went. Re-preview so they see the real total before trying
+        // again; never resubmit automatically at a price they haven't seen.
+        await this.recalculate();
+        return { result: null, error: f.message };
+      }
+      return { result: null, error: 'Could not place your order. Please try again.' };
+    }
+  }
+
+  /// Places the order and drives payment to completion in one call.
+  ///
+  /// This is the whole checkout tail: `POST /orders` → Razorpay sheet →
+  /// `verify-payment`. There is no intermediate in-app payment page; Razorpay's
+  /// own sheet is the single payment surface, so it is opened directly from
+  /// "Proceed to Payment".
+  ///
+  /// Clears the cart only once the payment has actually settled (success or
+  /// webhook-pending), never on a cancellation or a hard failure.
+  async payAndPlaceOrder({
+    address,
+    restaurantName,
+    paymentMethod = 'razorpay',
+    gatewayMethod,
+    note,
+    deliveryInstructions,
+    sendCutlery = false,
+    recipient,
+  }: {
+    address: Record<string, any>;
+    restaurantName: string;
+    paymentMethod?: string;
+    gatewayMethod?: string | null;
+    note?: string | null;
+    deliveryInstructions?: string | null;
+    sendCutlery?: boolean;
+    recipient?: Recipient | null;
+  }): Promise<PaymentFlowResult> {
+    const user = this.ref.read(authViewModelProvider).value;
+    // Ordering for someone else: the order still belongs to this account, but
+    // the restaurant and rider see — and call — the person receiving it.
+    const customerName: string = recipient?.name ?? user?.displayName ?? 'Customer';
+    const customerPhone: string = recipient?.phone ?? user?.phone ?? '';
+
+    const placed = await this.placeOrder({
+      address,
+      customerName,
+      customerPhone,
+      restaurantName,
+      paymentMethod,
+      note,
+      deliveryInstructions,
+      sendCutlery,
+      recipient,
+    });
+
+    if (placed.error != null) {
+      return new PaymentFlowResult({ outcome: PaymentOutcome.failed, message: placed.error });
+    }
+
+    const order = (placed.result?.['order'] ?? null) as Record<string, any> | null;
+    const orderId = String(order?.['_id'] ?? order?.['orderMongoId'] ?? '');
+
+    // For non-gateway payment methods (Cash on Delivery & Minto Wallet)
+    if (paymentMethod === 'cash' || paymentMethod === 'wallet') {
+      this.ref.read(cartViewModelProvider.notifier).clearCart();
+      void this.ref.read(activeOrderViewModelProvider.notifier).fetchActiveOrder({ isRefresh: true });
+      return new PaymentFlowResult({
+        outcome: PaymentOutcome.success,
+        message:
+          paymentMethod === 'cash'
+            ? 'Order placed with Cash on Delivery 🎉'
+            : 'Order paid successfully using Quick Spicy Wallet 🎉',
+        orderId,
+      });
+    }
+
+    const razorpay = (placed.result?.['razorpay'] ?? null) as Record<string, any> | null;
+
+    const payment = await this.ref.read(paymentGatewayProvider).payForOrder({
+      orderId,
+      razorpay,
+      customerName,
+      customerPhone,
+      customerEmail: user?.email ?? null,
+      method: gatewayMethod ?? null,
+    });
+
+    const settled = payment.isSuccess || payment.outcome === PaymentOutcome.pending;
+    if (settled) {
+      this.ref.read(cartViewModelProvider.notifier).clearCart();
+      void this.ref.read(activeOrderViewModelProvider.notifier).fetchActiveOrder({ isRefresh: true });
+    } else if (payment.outcome === PaymentOutcome.cancelled && orderId.length > 0) {
+      // Don't leave a ghost `pending_payment` order behind when the user backs
+      // out of the sheet.
+      void Promise.resolve(this.ref.read(orderRemoteDataSourceProvider).discardPendingPayment(orderId)).catch(
+        () => {},
+      );
+    }
+
+    return new PaymentFlowResult({
+      outcome: payment.outcome,
+      message: payment.message,
+      orderId,
+    });
+  }
+}
+
+export const checkoutViewModelProvider = NotifierProvider<CheckoutViewModel, CheckoutState>(
+  () => new CheckoutViewModel(),
+);
+
+/// Outcome of the combined place-order + pay sequence.
+export class PaymentFlowResult {
+  readonly outcome: PaymentOutcome;
+  readonly message: string;
+  readonly orderId: string | null;
+
+  constructor(p: { outcome: PaymentOutcome; message: string; orderId?: string | null }) {
+    this.outcome = p.outcome;
+    this.message = p.message;
+    this.orderId = p.orderId ?? null;
+  }
+
+  /// True when the order exists and payment either succeeded or is awaiting the
+  /// webhook — both cases should land the user on order tracking.
+  get isPlaced(): boolean {
+    return this.outcome === PaymentOutcome.success || this.outcome === PaymentOutcome.pending;
+  }
+
+  get isCancelled(): boolean {
+    return this.outcome === PaymentOutcome.cancelled;
+  }
+}
+
+/// Live tip presets from `GET /food/tips/config`. No fallback list: a failed
+/// call or `tipsEnabled: false` both mean hide the tip section, never guess
+/// retired amounts.
+// autoDispose: fetched each time checkout opens. A plain FutureProvider kept
+// the first answer for the whole app session, so turning tips on in the
+// admin panel did nothing until the customer restarted the app.
+export const tipConfigProvider = FutureProvider.autoDispose<TipConfig>((ref) => {
+  return ref.watch(orderRemoteDataSourceProvider).getTipConfig();
+});
+
+/// COD cut-off from the admin's fee settings (null: no limit).
+export const codMaxOrderValueProvider = FutureProvider<number | null>((ref) => {
+  return ref.watch(orderRemoteDataSourceProvider).getCodMaxOrderValue();
+});
+
+/// The admin's delivery distance bands, for the delivery fee explainer.
+export const deliveryFeeBandsProvider = FutureProvider<DeliveryFeeBand[]>((ref) => {
+  return ref.watch(orderRemoteDataSourceProvider).getDeliveryFeeBands();
+});

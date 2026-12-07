@@ -1,0 +1,169 @@
+import { AsyncData, AsyncError, AsyncLoading, AsyncValue, Notifier, NotifierProvider } from '../../../core/state/riverpod';
+import { restaurantRepositoryProvider } from '../../../di/restaurant_providers';
+import { deliveryPointProvider, userLocationProvider } from './user_location_provider';
+import { zoneViewModelProvider } from './zone_viewmodel';
+import type { CategoryModel } from '../../../data/models/category_model';
+import type { RestaurantModel } from '../../../data/models/restaurant_model';
+import type { FoodModel } from '../../../data/models/food_model';
+import type { RestaurantRepository } from '../../../domain/repository/restaurant_repository';
+
+/** Riverpod's `asyncValue.asData?.value` — the value of a data state (also while refreshing). */
+export function asDataValue<T>(v: AsyncValue<T> | undefined | null): T | undefined {
+  if (v == null || !v.hasValue || v.hasError) return undefined;
+  return v.value as T;
+}
+
+export class HomeState {
+  readonly categories: AsyncValue<CategoryModel[]>;
+  readonly popularFoods: AsyncValue<FoodModel[]>;
+  readonly bestOffers: AsyncValue<FoodModel[]>;
+  readonly nearbyRestaurants: AsyncValue<RestaurantModel[]>;
+
+  constructor(p: {
+    categories: AsyncValue<CategoryModel[]>;
+    popularFoods: AsyncValue<FoodModel[]>;
+    bestOffers: AsyncValue<FoodModel[]>;
+    nearbyRestaurants: AsyncValue<RestaurantModel[]>;
+  }) {
+    this.categories = p.categories;
+    this.popularFoods = p.popularFoods;
+    this.bestOffers = p.bestOffers;
+    this.nearbyRestaurants = p.nearbyRestaurants;
+  }
+
+  copyWith(
+    p: Partial<{
+      categories: AsyncValue<CategoryModel[]>;
+      popularFoods: AsyncValue<FoodModel[]>;
+      bestOffers: AsyncValue<FoodModel[]>;
+      nearbyRestaurants: AsyncValue<RestaurantModel[]>;
+    }>,
+  ): HomeState {
+    return new HomeState({
+      categories: p.categories ?? this.categories,
+      popularFoods: p.popularFoods ?? this.popularFoods,
+      bestOffers: p.bestOffers ?? this.bestOffers,
+      nearbyRestaurants: p.nearbyRestaurants ?? this.nearbyRestaurants,
+    });
+  }
+}
+
+export class HomeViewModel extends Notifier<HomeState> {
+  private _repository!: RestaurantRepository; // re-assigned on every rebuild
+
+  build(): HomeState {
+    this._repository = this.ref.watch(restaurantRepositoryProvider);
+
+    // Location resolves after the first frame, so the initial listing goes out
+    // without lat/lng and comes back with no distance. Reload once the zone
+    // (and with it the GPS fix) has landed.
+    this.ref.listen(zoneViewModelProvider, (previous, next) => {
+      if (
+        asDataValue(previous)?.zoneId !== asDataValue(next)?.zoneId ||
+        (previous instanceof AsyncLoading && next instanceof AsyncData)
+      ) {
+        void this.loadHomeData({ isRefresh: true });
+      }
+    });
+
+    // loadHomeData waits for the location itself, so every caller — this first
+    // load and every pull-to-refresh — gets the in-range list.
+    // Changing the delivery address moves the whole feed: a customer ordering
+    // to Indore should not be shown the restaurants around the phone. The zone
+    // listener above does not cover it on its own — two addresses can share a
+    // zone, or both resolve to none.
+    this.ref.listen(deliveryPointProvider, (previous, next) => {
+      if (previous !== next) void this.loadHomeData({ isRefresh: true });
+    });
+
+    queueMicrotask(() => void this.loadHomeData());
+    return new HomeState({
+      categories: new AsyncLoading(),
+      popularFoods: new AsyncLoading(),
+      bestOffers: new AsyncLoading(),
+      nearbyRestaurants: new AsyncLoading(),
+    });
+  }
+
+  async loadHomeData({ isRefresh = false }: { isRefresh?: boolean } = {}): Promise<void> {
+    if (!isRefresh) {
+      this.state = this.state.copyWith({
+        categories: new AsyncLoading(),
+        popularFoods: new AsyncLoading(),
+        bestOffers: new AsyncLoading(),
+        nearbyRestaurants: new AsyncLoading(),
+      });
+    }
+
+    // Give the first location lookup a moment (usually instant: the phone's
+    // last known position). The repository reads the cached position, and a
+    // request that goes out without one comes back as every restaurant in the
+    // zone, with no distances.
+    //
+    // Capped so a slow or blocked fix cannot hold the home screen on spinners:
+    // past the timeout the listing goes out unfiltered, and the zone listener
+    // in build() reloads it when the fix lands.
+    try {
+      await withTimeout(this.ref.read(userLocationProvider.future), 4000);
+    } catch {
+      // ignore
+    }
+
+    // Each onCache fires synchronously, right here, with whatever's still
+    // cached from the last fetch — paints the screen instantly instead of a
+    // spinner, and gets overwritten below once the live response lands.
+    const responses = await Promise.all([
+      this._repository.getCategories({
+        onCache: (c: CategoryModel[]) => (this.state = this.state.copyWith({ categories: new AsyncData(c) })),
+      }),
+      this._repository.getPopularFoods({
+        onCache: (f: FoodModel[]) => (this.state = this.state.copyWith({ popularFoods: new AsyncData(f) })),
+      }),
+      this._repository.getBestOffers({
+        onCache: (f: FoodModel[]) => (this.state = this.state.copyWith({ bestOffers: new AsyncData(f) })),
+      }),
+      this._repository.getPopularRestaurants({
+        onCache: (r: RestaurantModel[]) => (this.state = this.state.copyWith({ nearbyRestaurants: new AsyncData(r) })),
+      }), // mapping popular to nearby
+    ]);
+
+    const categoriesRes = responses[0] as any;
+    const popularFoodsRes = responses[1] as any;
+    const bestOffersRes = responses[2] as any;
+    const nearbyRes = responses[3] as any;
+
+    this.state = this.state.copyWith({
+      categories: categoriesRes.isSuccess
+        ? new AsyncData(categoriesRes.data)
+        : new AsyncError(categoriesRes.message, new Error().stack),
+      popularFoods: popularFoodsRes.isSuccess
+        ? new AsyncData(popularFoodsRes.data)
+        : new AsyncError(popularFoodsRes.message, new Error().stack),
+      bestOffers: bestOffersRes.isSuccess
+        ? new AsyncData(bestOffersRes.data)
+        : new AsyncError(bestOffersRes.message, new Error().stack),
+      nearbyRestaurants: nearbyRes.isSuccess
+        ? new AsyncData(nearbyRes.data)
+        : new AsyncError(nearbyRes.message, new Error().stack),
+    });
+  }
+}
+
+export const homeViewModelProvider = NotifierProvider<HomeViewModel, HomeState>(() => new HomeViewModel());
+
+/** Dart's `future.timeout(d)` — rejects with a TimeoutException after [ms]. */
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('TimeoutException')), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}

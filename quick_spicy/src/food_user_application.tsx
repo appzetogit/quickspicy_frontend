@@ -1,0 +1,162 @@
+/**
+ * Port of food_user_application.dart — the app root.
+ */
+import React, { useEffect } from 'react';
+import { BackHandler, Linking, Pressable, View } from 'react-native';
+import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { StatusBar } from 'expo-status-bar';
+import { openPushLink as openLink } from './presentation/notifications/open_push_link';
+import { AppColors } from './presentation/branding/app_colors';
+import { useAppTheme } from './presentation/branding/app_theme';
+import { themeColorProvider } from './presentation/branding/theme_color_provider';
+import { AppNavigator } from './presentation/navigation/app_router';
+import { RouteNames } from './presentation/navigation/route_names';
+import { pushServiceProvider } from './di/push_providers';
+import type { PushDeepLink } from './platform/notifications/push_service';
+import { authViewModelProvider } from './presentation/auth/viewmodels/auth_viewmodel';
+import { read, useListen, useWatch } from './core/state/riverpod';
+import { OverlayHost, showDialog } from './ui/overlay';
+import { Text } from './ui/Text';
+import { navigationRef, router, _onNavigationStateChange } from './ui/router';
+
+function showPermissionExplanationDialog() {
+  void showDialog({
+    builder: (close) => (
+      <View>
+        <Text style={{ fontSize: 22, marginBottom: 16 }}>Notifications Disabled</Text>
+        <Text style={{ fontSize: 14, marginBottom: 24 }}>
+          Notifications are required to receive real-time updates about your food orders (Order Accepted, Out for
+          Delivery, Delivered, etc.). Please enable notifications in App Settings.
+        </Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' }}>
+          <Pressable onPress={() => close()} style={{ padding: 10 }}>
+            <Text style={{ color: AppColors.primary, fontWeight: '500' }}>Later</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              close();
+              void Linking.openSettings();
+            }}
+            style={{
+              backgroundColor: AppColors.primary,
+              paddingHorizontal: 20,
+              paddingVertical: 10,
+              borderRadius: 20,
+              marginLeft: 8,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '500' }}>Open Settings</Text>
+          </Pressable>
+        </View>
+      </View>
+    ),
+  });
+}
+
+/** Routes an order push; a link that cold-starts the app waits until Splash is gone. */
+function handleDeepLink(link: PushDeepLink) {
+  if (router.currentPath === RouteNames.splash) {
+    const t = setInterval(() => {
+      if (router.currentPath === RouteNames.splash) return;
+      clearInterval(t);
+      setTimeout(() => openLink(link), 16);
+    }, 100);
+    return;
+  }
+  openLink(link);
+}
+
+/** https://mintofood.com/<path> app links → in-app routes. */
+function handleIncomingUrl(url: string | null) {
+  if (!url) return;
+  const m = /^[a-z]+:\/\/[^/]*(\/.*)?$/i.exec(url);
+  const path = m?.[1];
+  if (!path || path === '/') return;
+  const go = () => {
+    if (router.currentPath === RouteNames.splash) {
+      setTimeout(go, 200);
+      return;
+    }
+    void router.push(path);
+  };
+  go();
+}
+
+export function FoodUserApplication() {
+  useEffect(() => {
+    // HomeFirstBackButtonDispatcher: when nothing can pop, back goes Home
+    // instead of closing the app. Registered first → consulted last.
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (router.canPop()) return false;
+      if (router.currentPath !== RouteNames.home && router.currentPath !== RouteNames.splash) {
+        router.go(RouteNames.home);
+        return true;
+      }
+      return false;
+    });
+
+    void (async () => {
+      const pushService = read(pushServiceProvider);
+      await pushService.initialize({
+        onDeepLink: handleDeepLink,
+        onPermanentlyDenied: showPermissionExplanationDialog,
+      });
+      const user = read(authViewModelProvider).value ?? null;
+      await pushService.performAppStartCheck({ isLoggedIn: user != null, user });
+    })();
+
+    void Linking.getInitialURL().then(handleIncomingUrl);
+    const sub = Linking.addEventListener('url', (e) => handleIncomingUrl(e.url));
+    return () => {
+      sub.remove();
+      back.remove();
+    };
+  }, []);
+
+  // Register the device against the account on login; unregister on logout.
+  useListen(authViewModelProvider, (previous, next) => {
+    const was = previous?.value?.id;
+    const now = next.value?.id;
+    if (was === now && now != null) return;
+    const push = read(pushServiceProvider);
+    if (now != null) void push.registerToken({ user: next.value });
+    else if (previous?.value != null && now == null) void push.unregisterToken();
+  });
+
+  // go_router refreshListenable: a session that died in place while on the
+  // account tab sends the customer to login.
+  useListen(authViewModelProvider, (previous, next) => {
+    const wasSignedIn = previous?.value != null;
+    const isSignedIn = next.value != null;
+    if (wasSignedIn && !isSignedIn && router.currentPath === RouteNames.profile) {
+      setTimeout(() => router.go(`${RouteNames.login}?from=${encodeURIComponent(RouteNames.profile)}`), 0);
+    }
+  });
+
+  useWatch(themeColorProvider);
+  const theme = useAppTheme();
+  const base = theme.isDark ? DarkTheme : DefaultTheme;
+  const navTheme = {
+    ...base,
+    colors: { ...base.colors, background: theme.scaffoldBackgroundColor, primary: AppColors.primary },
+  };
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+        <NavigationContainer
+          ref={navigationRef}
+          theme={navTheme}
+          onReady={_onNavigationStateChange}
+          onStateChange={_onNavigationStateChange}
+        >
+          <AppNavigator />
+        </NavigationContainer>
+        <OverlayHost />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}

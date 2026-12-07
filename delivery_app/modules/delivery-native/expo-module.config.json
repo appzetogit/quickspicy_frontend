@@ -1,0 +1,11 @@
+{
+  "name": "delivery-native",
+  "platforms": ["android"],
+  "android": {
+    "modulesClassNames": [
+      "expo.modules.deliverynative.NewOrderOverlayModule",
+      "expo.modules.deliverynative.RiderOnlineModule",
+      "expo.modules.deliverynative.DeviceReadinessModule"
+    ]
+  }
+}

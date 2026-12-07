@@ -1,0 +1,108 @@
+{
+  "expo": {
+    "name": "QuickSpicy Restaurant Partner",
+    "slug": "quickspicy-restaurant",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/logo.png",
+    "scheme": "quickspicyrestaurant",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": false,
+    "splash": {
+      "image": "./assets/images/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#E64100"
+    },
+    "android": {
+      "package": "com.quickspicy.restaurant",
+      "versionCode": 1,
+      "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive_icon.png",
+        "backgroundColor": "#FC5504"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA",
+        "INTERNET",
+        "POST_NOTIFICATIONS",
+        "READ_MEDIA_IMAGES",
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        "SYSTEM_ALERT_WINDOW",
+        "USE_FULL_SCREEN_INTENT",
+        "VIBRATE",
+        "WAKE_LOCK"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ"
+        }
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.quickspicy.restaurant",
+      "supportsTablet": false,
+      "config": {
+        "googleMapsApiKey": "AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ"
+      },
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "We use your location to pin your restaurant's exact address for delivery.",
+        "NSCameraUsageDescription": "We need camera access so you can capture your restaurant's photos and documents.",
+        "NSPhotoLibraryUsageDescription": "We need photo library access so you can upload your restaurant's photos and documents.",
+        "UIBackgroundModes": [
+          "remote-notification",
+          "audio"
+        ]
+      },
+      "googleServicesFile": "./GoogleService-Info.plist"
+    },
+    "plugins": [
+      "expo-font",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "We use your location to pin your restaurant's exact address for delivery."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "We need photo library access so you can upload your restaurant's photos and documents.",
+          "cameraPermission": "We need camera access so you can capture your restaurant's photos and documents."
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "sounds": [
+            "./assets/audio/new_order.mp3"
+          ]
+        }
+      ],
+      "@react-native-firebase/app",
+      "@react-native-firebase/messaging",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24,
+            "kotlinVersion": "1.9.24"
+          },
+          "ios": {
+            "useFrameworks": "static"
+          }
+        }
+      ],
+      "expo-asset",
+      "./modules/new-order-overlay/app.plugin.js"
+    ]
+  }
+}

@@ -1,0 +1,422 @@
+/** Port of location_access_prompt.dart. */
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Location from 'expo-location';
+import { AppColors, Colors, usePalette, withAlpha } from '../../branding/app_colors';
+import { useAppTheme } from '../../branding/app_theme';
+import { homeViewModelProvider } from '../viewmodels/home_viewmodel';
+import { UserLocation, userLocationProvider } from '../viewmodels/user_location_provider';
+import { zoneViewModelProvider } from '../viewmodels/zone_viewmodel';
+import { Provider, invalidate, useProviderRef, useWatch } from '../../../core/state/riverpod';
+import { Text } from '../../../ui/Text';
+import { Icon } from '../../../ui/Icon';
+import { router } from '../../../ui/router';
+import { RouteNames } from '../../navigation/route_names';
+import { h, r, sp, w } from '../../../ui/screen_util';
+
+// ---------------------------------------------------------------------------
+// Geolocator equivalents on expo-location
+// ---------------------------------------------------------------------------
+
+type LocationPermission = 'denied' | 'deniedForever' | 'whileInUse' | 'always';
+
+async function isLocationServiceEnabled(): Promise<boolean> {
+  return Location.hasServicesEnabledAsync();
+}
+
+async function checkPermission(): Promise<LocationPermission> {
+  const p = await Location.getForegroundPermissionsAsync();
+  if (p.granted) return 'whileInUse';
+  return p.canAskAgain ? 'denied' : 'deniedForever';
+}
+
+async function requestPermission(): Promise<LocationPermission> {
+  const p = await Location.requestForegroundPermissionsAsync();
+  if (p.granted) return 'whileInUse';
+  return p.canAskAgain ? 'denied' : 'deniedForever';
+}
+
+async function openLocationSettings(): Promise<void> {
+  if (Platform.OS === 'android') {
+    // RN's sendIntent never resolves once Settings opens (it only rejects on failure), so cap the wait.
+    await Promise.race([Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS'), new Promise<void>((r) => setTimeout(r, 1000))]);
+  } else {
+    await Linking.openSettings();
+  }
+}
+
+async function openAppSettings(): Promise<void> {
+  await Linking.openSettings();
+}
+
+const isGranted = (p: LocationPermission) => p === 'whileInUse' || p === 'always';
+
+/** A permission request made while the app is in the background never answers; never let one hold the screen. */
+function capped<T>(p: Promise<T>, ms = 15000): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+}
+
+/** Disabled ElevatedButton colors (Material 3: onSurface 12% / 38%). */
+function useDisabledColors() {
+  const theme = useAppTheme();
+  return {
+    bg: withAlpha(theme.colorScheme.onSurface, 0.12),
+    fg: withAlpha(theme.colorScheme.onSurface, 0.38),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// LocationRequiredView
+// ---------------------------------------------------------------------------
+
+/**
+ * Full-screen Location Guard rendered when location service is disabled or
+ * permission missing. Users cannot access or see any app content until
+ * location is enabled.
+ */
+export function LocationRequiredView() {
+  const ref = useProviderRef();
+  const theme = useAppTheme();
+  const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  const disabled = useDisabledColors();
+  const [isChecking, setIsChecking] = useState(false);
+  const checkingRef = useRef(false);
+  const mountedRef = useRef(true);
+  // The spinner follows the real GPS lookup, not just the button press.
+  const loc = useWatch(userLocationProvider);
+  const finding = loc.isLoading;
+  const busy = isChecking || finding;
+  // Location is on and allowed but no fix came back: offer a way out.
+  const [noFix, setNoFix] = useState(false);
+  useEffect(() => {
+    if (!loc.hasValue || loc.isLoading || loc.value != null) return setNoFix(false);
+    void (async () => {
+      const ok = (await isLocationServiceEnabled().catch(() => false)) && isGranted(await checkPermission().catch(() => 'denied' as const));
+      if (mountedRef.current) setNoFix(ok);
+    })();
+  }, [loc]);
+
+  const setChecking = (v: boolean) => {
+    checkingRef.current = v;
+    if (mountedRef.current) setIsChecking(v);
+  };
+
+  const refreshLocationState = async () => {
+    if (!mountedRef.current || checkingRef.current) return;
+    setChecking(true);
+    try {
+      const serviceEnabled = await isLocationServiceEnabled();
+      if (serviceEnabled) {
+        let permission = await checkPermission();
+        // Back from Settings with the toggle on: ask straight away instead of making them tap again.
+        // Only in the foreground: the 2s poll also lands here while Settings is still open.
+        if (permission === 'denied' && AppState.currentState === 'active') permission = await capped(requestPermission());
+        if (isGranted(permission)) {
+          ref.invalidate(userLocationProvider);
+          ref.invalidate(zoneViewModelProvider);
+          void ref.read(homeViewModelProvider.notifier).loadHomeData({ isRefresh: true });
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      if (mountedRef.current) setChecking(false);
+      else checkingRef.current = false;
+    }
+  };
+
+  const refreshRef = useRef(refreshLocationState);
+  refreshRef.current = refreshLocationState;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    // Auto-refresh when coming back to app from settings
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void refreshRef.current();
+    });
+    // Auto-refresh when location toggle switches on at system level.
+    // RN: expo-location has no service-status stream, so the toggle is polled.
+    let lastEnabled: boolean | null = null;
+    const poll = setInterval(() => {
+      void isLocationServiceEnabled()
+        .then((enabled) => {
+          if (lastEnabled === false && enabled && AppState.currentState === 'active') void refreshRef.current();
+          lastEnabled = enabled;
+        })
+        .catch(() => {});
+    }, 2000);
+    return () => {
+      mountedRef.current = false;
+      sub.remove();
+      clearInterval(poll);
+    };
+  }, []);
+
+  const handleEnableLocation = async () => {
+    if (checkingRef.current) return;
+    setChecking(true);
+    try {
+      const serviceEnabled = await isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        await openLocationSettings();
+      } else {
+        let permission = await checkPermission();
+        if (permission === 'denied') permission = await capped(requestPermission());
+        if (permission === 'deniedForever') await openAppSettings();
+      }
+    } catch {
+      // ignore
+    }
+
+    ref.invalidate(userLocationProvider);
+    ref.invalidate(zoneViewModelProvider);
+    void ref.read(homeViewModelProvider.notifier).loadHomeData({ isRefresh: true });
+
+    if (mountedRef.current) setChecking(false);
+    else checkingRef.current = false;
+  };
+
+  const isDark = theme.isDark;
+  const bgColor = isDark ? AppColors.backgroundDark : '#FAFDFF';
+  const textColor = isDark ? Colors.white : '#0F172A';
+
+  return (
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: bgColor,
+        paddingTop: insets.top,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
+      <View style={{ flex: 1, paddingHorizontal: w(24), alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ flex: 1 }} />
+        <View
+          style={{
+            width: w(96),
+            height: w(96),
+            borderRadius: w(48),
+            backgroundColor: withAlpha(AppColors.primary, 0.12),
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Icon name="location_off_rounded" size={sp(48)} color={AppColors.primary} />
+        </View>
+        <View style={{ height: h(28) }} />
+        <Text
+          style={{
+            textAlign: 'center',
+            fontSize: sp(22),
+            fontWeight: '900',
+            color: textColor,
+            letterSpacing: -0.4,
+          }}
+        >
+          Location Required
+        </Text>
+        <View style={{ height: h(12) }} />
+        <Text
+          style={{
+            textAlign: 'center',
+            fontSize: sp(13.5),
+            lineHeight: sp(13.5) * 1.5,
+            color: isDark ? palette.fg('#94A3B8') : palette.fg('#64748B'),
+            fontWeight: '500',
+          }}
+        >
+          Quick Spicy requires your location to discover nearby restaurants, check delivery serviceability, and deliver
+          your food.
+        </Text>
+        <View style={{ height: h(36) }} />
+        <Pressable
+          disabled={busy}
+          onPress={() => void (noFix ? refreshLocationState() : handleEnableLocation())}
+          style={{
+            width: '100%',
+            height: h(52),
+            borderRadius: r(16),
+            backgroundColor: busy ? disabled.bg : AppColors.primary,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 16,
+          }}
+        >
+          {busy ? (
+            <View style={{ width: w(20), height: w(20), alignItems: 'center', justifyContent: 'center' }}>
+              <ActivityIndicator size="small" color={Colors.white} />
+            </View>
+          ) : (
+            <Icon name="my_location_rounded" size={sp(20)} color={Colors.white} />
+          )}
+          <View style={{ width: 8 }} />
+          <Text style={{ fontSize: sp(15), fontWeight: '700', color: busy ? disabled.fg : Colors.white }}>
+            {finding ? 'Finding your location…' : isChecking ? 'Checking Location…' : noFix ? 'Try Again' : 'Enable Location'}
+          </Text>
+        </Pressable>
+        {noFix && !busy && (
+          <>
+            <View style={{ height: h(12) }} />
+            <Text style={{ textAlign: 'center', fontSize: sp(12.5), color: palette.fg('#64748B'), fontWeight: '500' }}>
+              We couldn't find you right now. Move near a window, or enter your address.
+            </Text>
+          </>
+        )}
+        <View style={{ height: h(14) }} />
+        <Pressable
+          onPress={() => void router.push(RouteNames.addAddress)}
+          style={{ minHeight: 40, paddingHorizontal: 12, paddingVertical: 8, justifyContent: 'center' }}
+        >
+          <Text style={{ fontSize: sp(13.5), fontWeight: '700', color: AppColors.primary }}>Enter address manually</Text>
+        </Pressable>
+        <View style={{ flex: 1 }} />
+      </View>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// LocationAccessPrompt
+// ---------------------------------------------------------------------------
+
+export class LocationAccessPrompt {
+  private constructor() {}
+
+  static async ensure(): Promise<void> {
+    const serviceEnabled = await isLocationServiceEnabled();
+    let permission = await checkPermission();
+    if (permission === 'denied') permission = await requestPermission();
+
+    if (serviceEnabled && isGranted(permission)) {
+      invalidate(userLocationProvider);
+      invalidate(zoneViewModelProvider);
+    }
+  }
+}
+
+/**
+ * True when the phone cannot place the customer — location off, or permission
+ * refused, with no last known fix.
+ *
+ * Distinct from having nowhere to deliver: a saved address still gives the app
+ * a point to work from (see `deliveryPointProvider`), so this only drives the
+ * "turn it on" prompt, never a block.
+ */
+export const locationPermissionOffProvider = Provider<boolean>((ref) => {
+  const async = ref.watch(userLocationProvider);
+  return async.hasValue && async.value == null && UserLocation.lastKnown == null;
+});
+
+// ---------------------------------------------------------------------------
+// LocationPermissionBanner
+// ---------------------------------------------------------------------------
+
+/**
+ * The "Location Permission is Off — GRANT" strip.
+ *
+ * Shown instead of blocking the app: the order is going to a saved address, so
+ * the customer can browse and order without ever granting location. Renders
+ * nothing once location is available.
+ */
+export function LocationPermissionBanner({ borderRadius = 0 }: { borderRadius?: number }) {
+  const ref = useProviderRef();
+  const palette = usePalette();
+  const off = useWatch(locationPermissionOffProvider);
+  const [isRequesting, setIsRequesting] = useState(false);
+  const requestingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const grant = async () => {
+    if (requestingRef.current) return;
+    requestingRef.current = true;
+    setIsRequesting(true);
+    try {
+      if (!(await isLocationServiceEnabled())) {
+        // The app cannot turn the radio on; only Settings can.
+        await openLocationSettings();
+      } else {
+        let permission = await checkPermission();
+        if (permission === 'denied') permission = await capped(requestPermission());
+        if (permission === 'deniedForever') await openAppSettings();
+      }
+    } catch {
+      // ignore
+    }
+
+    ref.invalidate(userLocationProvider);
+    ref.invalidate(zoneViewModelProvider);
+    requestingRef.current = false;
+    if (mountedRef.current) setIsRequesting(false);
+  };
+
+  if (!off) return null;
+
+  return (
+    <View
+      style={{
+        width: '100%',
+        backgroundColor: AppColors.primaryDeep,
+        borderRadius,
+        marginBottom: borderRadius > 0 ? h(14) : 0,
+        paddingLeft: w(16),
+        paddingTop: h(12),
+        paddingRight: w(12),
+        paddingBottom: h(12),
+        flexDirection: 'row',
+        alignItems: 'center',
+      }}
+    >
+      <Icon name="my_location_rounded" color={Colors.white} size={sp(20)} />
+      <View style={{ width: w(10) }} />
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: Colors.white, fontSize: sp(14), fontWeight: '800' }}>Location Permission is Off</Text>
+        <View style={{ height: h(2) }} />
+        <Text
+          style={{
+            color: withAlpha(Colors.white, 0.85),
+            fontSize: sp(11.5),
+            lineHeight: sp(11.5) * 1.3,
+            fontWeight: '500',
+          }}
+        >
+          Granting location permission will ensure accurate address and hassle-free delivery
+        </Text>
+      </View>
+      <View style={{ width: w(10) }} />
+      <Pressable
+        disabled={isRequesting}
+        onPress={() => void grant()}
+        style={{
+          backgroundColor: palette.bg(Colors.white),
+          borderRadius: r(6),
+          paddingHorizontal: w(16),
+          paddingVertical: h(8),
+          minHeight: h(36),
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {isRequesting ? (
+          <View style={{ width: w(14), height: w(14), alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator size="small" color={AppColors.primary} style={{ transform: [{ scale: 0.7 }] }} />
+          </View>
+        ) : (
+          <Text style={{ color: AppColors.primaryDeep, fontSize: sp(13), fontWeight: '900', letterSpacing: 0.4 }}>
+            GRANT
+          </Text>
+        )}
+      </Pressable>
+    </View>
+  );
+}

@@ -1,0 +1,273 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
+
+import { FutureProvider, Notifier, NotifierProvider, Provider } from '../../../core/state/riverpod';
+import { addressViewModelProvider } from '../../address/viewmodels/address_viewmodel';
+import { locationServiceProvider } from '../../../di/location_providers';
+
+/** geolocator's `Position` — the fields the app reads. */
+export interface Position {
+  latitude: number;
+  longitude: number;
+  accuracy?: number;
+  timestamp?: number;
+}
+
+export type LatLng = { lat: number; lng: number };
+
+/** Dart records compare by value; JS objects do not. */
+export function sameLatLng(a: LatLng | null | undefined, b: LatLng | null | undefined): boolean {
+  if (a == null || b == null) return a == b;
+  return a.lat === b.lat && a.lng === b.lng;
+}
+
+// Keeps the same object while the value is unchanged, so watchers are not
+// notified of an "equal" record (Dart's `==` on records is by value).
+let _lastPhonePoint: LatLng | null = null;
+let _lastDeliveryPoint: LatLng | null = null;
+function stablePhone(p: LatLng | null): LatLng | null {
+  if (!sameLatLng(p, _lastPhonePoint)) _lastPhonePoint = p;
+  return _lastPhonePoint;
+}
+function stableDelivery(p: LatLng | null): LatLng | null {
+  if (!sameLatLng(p, _lastDeliveryPoint)) _lastDeliveryPoint = p;
+  return _lastDeliveryPoint;
+}
+
+function toPosition(o: Location.LocationObject): Position {
+  return {
+    latitude: o.coords.latitude,
+    longitude: o.coords.longitude,
+    accuracy: o.coords.accuracy ?? undefined,
+    timestamp: o.timestamp,
+  };
+}
+
+function fixWithin(accuracy: Location.Accuracy, ms: number): Promise<Position> {
+  return new Promise<Position>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('TimeoutException')), ms);
+    Location.getCurrentPositionAsync({ accuracy })
+      .then((p) => {
+        clearTimeout(t);
+        resolve(toPosition(p));
+      })
+      .catch((e) => {
+        clearTimeout(t);
+        reject(e);
+      });
+  });
+}
+
+/**
+ * A fresh fix. Network (balanced) first, it is fast indoors; when that cannot
+ * place the phone (location just switched on, or GPS-only mode) GPS gets a
+ * turn, then whatever last fix the OS picked up meanwhile.
+ */
+async function getCurrentPosition(): Promise<Position> {
+  try {
+    return await fixWithin(Location.Accuracy.Balanced, 8000);
+  } catch {
+    try {
+      return await fixWithin(Location.Accuracy.High, 12000);
+    } catch (e) {
+      const last = await Location.getLastKnownPositionAsync().catch(() => null);
+      if (last != null) return toPosition(last);
+      throw e;
+    }
+  }
+}
+
+/**
+ * The device's current position, or null when location is off or denied.
+ *
+ * Shared so the restaurant listing can send `lat`/`lng` alongside zone
+ * detection. Without those params the backend cannot compute `distanceInKm`.
+ *
+ * Cached for [_ttl]: a fresh GPS fix per list request would be slow and drain
+ * battery.
+ */
+export const userLocationProvider = FutureProvider<Position | null>(async (_ref) => {
+  return UserLocation.current({ forceRefresh: true });
+});
+
+/**
+ * Plain lat/lng of the *phone*, for callers that only need the numbers.
+ *
+ * Discovery should use [deliveryPointProvider] instead — see the note there.
+ */
+export const userLatLngProvider = Provider<LatLng | null>((ref) => {
+  const a = ref.watch(userLocationProvider);
+  const p = a.hasValue && !a.hasError ? a.value : null;
+  return stablePhone(p == null ? null : { lat: p.latitude, lng: p.longitude });
+});
+
+/**
+ * Where to look for restaurants: the delivery address the customer picked,
+ * falling back to the phone's own position.
+ *
+ * The listing used to be driven by GPS alone, so ordering to an Indore address
+ * from a phone sitting in Bhiwandi still listed Bhiwandi restaurants — the food
+ * is delivered to the address, so that is what discovery has to follow.
+ *
+ * Also mirrored onto [UserLocation.selectedAddressPoint] for the synchronous
+ * call sites (the repository and the catalog datasource) that cannot read a
+ * provider mid-request.
+ */
+export const deliveryPointProvider = Provider<LatLng | null>((ref) => {
+  // "Use my current location": browse around the phone, whatever address is
+  // saved. Checkout still asks for a real address before ordering.
+  if (ref.watch(exploringHereProvider)) {
+    UserLocation.selectedAddressPoint = null;
+    return stableDelivery(ref.watch(userLatLngProvider));
+  }
+  // Watched for the rebuild, read for the selection rule — `defaultAddress`
+  // already encodes which of the saved addresses is the live one.
+  ref.watch(addressViewModelProvider);
+  const address = ref.read(addressViewModelProvider.notifier).defaultAddress;
+
+  const lat = address?.latitude;
+  const lng = address?.longitude;
+  const point = lat != null && lng != null ? { lat, lng } : null;
+
+  UserLocation.selectedAddressPoint = point;
+  return stableDelivery(point ?? ref.watch(userLatLngProvider));
+});
+
+/**
+ * True while the customer browses by the phone's location ("Use my current
+ * location") rather than a saved address. Picking an address ends it.
+ *
+ * Remembered across restarts: reopening the app used to drop back to the saved
+ * default address, which can be in another city.
+ */
+export class ExploringHere extends Notifier<boolean> {
+  private static readonly _key = 'exploring_here';
+
+  build(): boolean {
+    // Prefs load asynchronously; the first frame uses the saved address and
+    // switches over as soon as the stored choice is read.
+    AsyncStorage.getItem(ExploringHere._key)
+      .then((v) => {
+        if (this.ref.mounted && v === 'true') this.state = true;
+      })
+      .catch(() => {});
+    return false;
+  }
+
+  set(value: boolean) {
+    this.state = value;
+    void AsyncStorage.setItem(ExploringHere._key, value ? 'true' : 'false').catch(() => {});
+  }
+}
+
+export const exploringHereProvider = NotifierProvider<ExploringHere, boolean>(() => new ExploringHere());
+
+/**
+ * The street address of the phone's position while exploring, for the Home
+ * header (it used to say only "Current location"). Null until resolved.
+ */
+export const exploringAddressProvider = FutureProvider<string | null>(async (ref) => {
+  if (!ref.watch(exploringHereProvider)) return null;
+  const point = ref.watch(userLatLngProvider);
+  if (point == null) return null;
+  const r = await ref.read(locationServiceProvider).reverseGeocode(point.lat, point.lng);
+  const text = r.fullAddress.trim();
+  // A failed lookup returns "Lat: …, Lng: …", which is not worth showing.
+  return text.length === 0 || text.startsWith('Lat:') ? null : text;
+});
+
+export class UserLocation {
+  private constructor() {}
+
+  private static readonly _ttl = 5 * 60 * 1000;
+
+  private static _cached: Position | null = null;
+  private static _cachedAt: number | null = null;
+
+  /**
+   * The picked delivery address's coordinates, mirrored here by
+   * [deliveryPointProvider] so synchronous callers can see it too. Null when
+   * no saved address has coordinates.
+   */
+  static selectedAddressPoint: LatLng | null = null;
+
+  /**
+   * The point every catalog request should be made against: the delivery
+   * address first, the phone second.
+   */
+  static get discoveryPoint(): LatLng | null {
+    const picked = UserLocation.selectedAddressPoint;
+    if (picked != null) return picked;
+    const p = UserLocation.lastKnown;
+    return p == null ? null : { lat: p.latitude, lng: p.longitude };
+  }
+
+  /**
+   * Last known position without waiting on the GPS stack. Used by synchronous
+   * call sites (the repository, search) that cannot await a fix mid-request.
+   *
+   * Deliberately ignores [_ttl]: returning null past the TTL made callers
+   * silently omit the coordinates — distances showed on a fresh launch and
+   * then vanished five minutes later. [current] still refreshes on the TTL.
+   */
+  static get lastKnown(): Position | null {
+    return UserLocation._cached;
+  }
+
+  /** TTL-aware view of the cache, used only to decide whether to hit the GPS stack again. */
+  private static get _fresh(): Position | null {
+    const at = UserLocation._cachedAt;
+    if (UserLocation._cached == null || at == null) return null;
+    return Date.now() - at > UserLocation._ttl ? null : UserLocation._cached;
+  }
+
+  static async current({ forceRefresh = false }: { forceRefresh?: boolean } = {}): Promise<Position | null> {
+    if (!forceRefresh) {
+      const fresh = UserLocation._fresh;
+      if (fresh != null) return fresh;
+    } else {
+      UserLocation._cached = null;
+      UserLocation._cachedAt = null;
+    }
+
+    try {
+      if (!(await Location.hasServicesEnabledAsync())) return null;
+
+      let permission = await Location.getForegroundPermissionsAsync();
+      if (permission.status !== Location.PermissionStatus.GRANTED && permission.canAskAgain) {
+        permission = await Location.requestForegroundPermissionsAsync();
+      }
+      if (permission.status !== Location.PermissionStatus.GRANTED) {
+        return null;
+      }
+
+      // A fresh GPS fix can take several seconds, and the home feed waits on
+      // this. The phone's last known position is instant and good enough to
+      // pick the zone and sort by distance; a fresh fix replaces it behind it.
+      const last = await Location.getLastKnownPositionAsync();
+      if (last != null) {
+        UserLocation._cached = toPosition(last);
+        UserLocation._cachedAt = Date.now();
+        void UserLocation._refresh();
+        return UserLocation._cached;
+      }
+
+      const position = await getCurrentPosition();
+      UserLocation._cached = position;
+      UserLocation._cachedAt = Date.now();
+      return position;
+    } catch {
+      return null;
+    }
+  }
+
+  private static async _refresh(): Promise<void> {
+    try {
+      const position = await getCurrentPosition();
+      UserLocation._cached = position;
+      UserLocation._cachedAt = Date.now();
+    } catch {
+      // ignore
+    }
+  }
+}

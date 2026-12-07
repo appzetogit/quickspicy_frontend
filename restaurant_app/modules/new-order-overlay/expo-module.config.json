@@ -1,0 +1,7 @@
+{
+  "name": "new-order-overlay",
+  "platforms": ["android"],
+  "android": {
+    "modulesClassNames": ["expo.modules.neworderoverlay.NewOrderOverlayModule"]
+  }
+}

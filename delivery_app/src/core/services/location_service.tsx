@@ -1,0 +1,253 @@
+import React from 'react';
+import { Linking, Platform, Pressable, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
+import * as TaskManager from 'expo-task-manager';
+
+import { Provider, StreamController, type Stream, type StreamSubscription } from '../state/riverpod';
+import { showDialog } from '../../ui/overlay';
+import { Text } from '../../ui/Text';
+import { AppColors } from '../theme/app_colors';
+
+/** geolocator's `Position`, built from an expo-location fix. */
+export interface Position {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  altitude: number;
+  heading: number;
+  speed: number;
+  timestamp: Date;
+}
+
+function toPosition(l: Location.LocationObject): Position {
+  return {
+    latitude: l.coords.latitude,
+    longitude: l.coords.longitude,
+    accuracy: l.coords.accuracy ?? 0,
+    altitude: l.coords.altitude ?? 0,
+    heading: l.coords.heading ?? 0,
+    speed: l.coords.speed ?? 0,
+    timestamp: new Date(l.timestamp),
+  };
+}
+
+/**
+ * Background location task. Must be defined at module scope so the OS can
+ * deliver fixes while the app is backgrounded; it forwards them to whichever
+ * LocationService is tracking.
+ */
+const LOCATION_TASK = 'quickspicy-rider-location';
+const _taskListeners = new Set<(pos: Position) => void>();
+
+TaskManager.defineTask<{ locations?: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
+  if (error || !data?.locations) return;
+  for (const l of data.locations) {
+    const pos = toPosition(l);
+    for (const listener of [..._taskListeners]) listener(pos);
+  }
+});
+
+/**
+ * Streams GPS positions while the partner is online. On Android this runs
+ * as a foreground service with a persistent notification (via expo-location's
+ * `foregroundService` option) so pings keep flowing when the app is
+ * backgrounded; on iOS it relies on the `location` background mode.
+ */
+export class LocationService {
+  private _positionSubscription: StreamSubscription | null = null;
+  private _positionController = new StreamController<Position>();
+  lastPosition: Position | null = null;
+
+  get positionStream(): Stream<Position> {
+    return this._positionController.stream;
+  }
+  get isTracking(): boolean {
+    return this._positionSubscription != null;
+  }
+
+  private _startupPromptAsked = false;
+
+  /**
+   * Asks for location access once, when the app opens.
+   *
+   * Riders were first prompted only on tapping Online, so the very first
+   * thing a new partner had to do was toggle offline and back on before the
+   * app would even ask.
+   *
+   * Deliberately lighter than [ensurePermissions]: it never force-opens
+   * system settings at launch. A permanent denial or disabled GPS is still
+   * handled there, at the point it actually blocks going online.
+   *
+   * Background location ("Allow all the time") is asked here too, once per
+   * install, after a short explanation — Android 11+ answers that request by
+   * opening the settings page, which is confusing without one.
+   */
+  async promptOnStartup(): Promise<void> {
+    if (this._startupPromptAsked) return;
+    this._startupPromptAsked = true;
+
+    let permission = await Location.getForegroundPermissionsAsync();
+    if (permission.status === Location.PermissionStatus.UNDETERMINED || (!permission.granted && permission.canAskAgain)) {
+      permission = await Location.requestForegroundPermissionsAsync();
+    }
+
+    if (Platform.OS === 'android') {
+      const n = await Notifications.getPermissionsAsync();
+      if (!n.granted && n.canAskAgain) await Notifications.requestPermissionsAsync();
+    }
+
+    if (Platform.OS === 'android' && permission.granted) {
+      await this._offerBackgroundLocation();
+    }
+  }
+
+  private static readonly _backgroundAskedKey = 'background_location_asked';
+
+  private async _offerBackgroundLocation(): Promise<void> {
+    if ((await Location.getBackgroundPermissionsAsync()).granted) return;
+    if ((await AsyncStorage.getItem(LocationService._backgroundAskedKey)) === 'true') return;
+    await AsyncStorage.setItem(LocationService._backgroundAskedKey, 'true');
+
+    const proceed = await showDialog<boolean>({
+      builder: (close) => (
+        <View>
+          <Text style={{ fontSize: 24, color: AppColors.lightTextPrimary }}>Allow location all the time</Text>
+          <View style={{ height: 16 }} />
+          <Text style={{ fontSize: 14, color: AppColors.lightTextSecondary }}>
+            {'Choose "Allow all the time" on the next screen, so new orders and ' +
+              'live tracking keep working while the app is in the background.'}
+          </Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 24, gap: 8 }}>
+            <Pressable onPress={() => close(false)} style={{ paddingHorizontal: 12, paddingVertical: 10 }}>
+              <Text style={{ color: AppColors.primary, fontWeight: '500' }}>Not now</Text>
+            </Pressable>
+            <Pressable onPress={() => close(true)} style={{ paddingHorizontal: 12, paddingVertical: 10 }}>
+              <Text style={{ color: AppColors.primary, fontWeight: '500' }}>Continue</Text>
+            </Pressable>
+          </View>
+        </View>
+      ),
+    });
+    if (proceed === true) await Location.requestBackgroundPermissionsAsync();
+  }
+
+  async ensurePermissions(): Promise<boolean> {
+    // Both checks at once: going online waits on this.
+    const [serviceEnabled, initialPermission] = await Promise.all([
+      Location.hasServicesEnabledAsync(),
+      Location.getForegroundPermissionsAsync(),
+    ]);
+    if (!serviceEnabled) {
+      // RN: geolocator.openLocationSettings.
+      if (Platform.OS === 'android') {
+        // RN's sendIntent never resolves once Settings opens (it only rejects on failure), so cap the wait.
+        await Promise.race([Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS'), new Promise<void>((r) => setTimeout(r, 1000))]).catch(() => Linking.openSettings());
+      } else {
+        await Linking.openSettings();
+      }
+      return false;
+    }
+
+    let permission = initialPermission;
+
+    // deniedForever
+    if (!permission.granted && permission.status === Location.PermissionStatus.DENIED && !permission.canAskAgain) {
+      await Linking.openSettings();
+      return false;
+    }
+
+    if (!permission.granted) {
+      permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted && !permission.canAskAgain) {
+        await Linking.openSettings();
+        return false;
+      }
+    }
+
+    if (!permission.granted) {
+      return false;
+    }
+
+    // Background location and notifications are offered once, at app open
+    // (promptOnStartup). Asking again here made every Offline→Online toggle
+    // raise a prompt; the foreground service keeps tracking alive with
+    // "while in use" alone, so going online does not need them.
+    return true;
+  }
+
+  /**
+   * [ownForegroundService]: run expo-location's own foreground service (and its
+   * notification). Only needed when the app's RiderOnlineService could not
+   * start — otherwise that one already keeps tracking alive, and two services
+   * meant two "online" notifications.
+   */
+  startTracking({ ownForegroundService = true }: { ownForegroundService?: boolean } = {}): void {
+    if (this.isTracking) return;
+
+    const onPosition = (pos: Position) => {
+      this.lastPosition = pos;
+      this._positionController.add(pos);
+    };
+
+    let cancelled = false;
+    let watch: Location.LocationSubscription | null = null;
+
+    if (ownForegroundService) {
+      _taskListeners.add(onPosition);
+      void Location.startLocationUpdatesAsync(LOCATION_TASK, {
+        accuracy: Location.Accuracy.High,
+        distanceInterval: 15,
+        timeInterval: 5000,
+        pausesUpdatesAutomatically: false,
+        showsBackgroundLocationIndicator: true,
+        foregroundService: {
+          notificationTitle: 'You are online',
+          notificationBody: 'Sharing your live location for deliveries',
+          notificationColor: AppColors.primary,
+        },
+      }).catch((e) => console.log(`[LocationService] startLocationUpdatesAsync failed: ${e}`));
+    } else {
+      void Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.High, distanceInterval: 15, timeInterval: 5000 },
+        (l) => onPosition(toPosition(l)),
+      )
+        .then((sub) => {
+          if (cancelled) sub.remove();
+          else watch = sub;
+        })
+        .catch((e) => console.log(`[LocationService] watchPositionAsync failed: ${e}`));
+    }
+
+    this._positionSubscription = {
+      cancel: () => {
+        cancelled = true;
+        if (ownForegroundService) {
+          _taskListeners.delete(onPosition);
+          void Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)
+            .then((started) => (started ? Location.stopLocationUpdatesAsync(LOCATION_TASK) : undefined))
+            .catch(() => {});
+        }
+        watch?.remove();
+        watch = null;
+      },
+    };
+  }
+
+  stopTracking(): void {
+    this._positionSubscription?.cancel();
+    this._positionSubscription = null;
+  }
+
+  dispose(): void {
+    this.stopTracking();
+    this._positionController.close();
+  }
+}
+
+export const locationServiceProvider = Provider<LocationService>((ref) => {
+  const service = new LocationService();
+  ref.onDispose(() => service.dispose());
+  return service;
+});

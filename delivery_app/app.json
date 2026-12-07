@@ -1,0 +1,113 @@
+{
+  "expo": {
+    "name": "QuickSpicy Delivery Partner",
+    "slug": "quickspicy-delivery",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/logo.png",
+    "scheme": "quickspicydelivery",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": false,
+    "splash": {
+      "image": "./assets/images/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#E64100"
+    },
+    "android": {
+      "package": "com.quickspicy.delivery",
+      "versionCode": 1,
+      "splash": {
+        "image": "./assets/images/splash_android.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#E64100"
+      },
+      "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive_icon.png",
+        "backgroundColor": "#FB4302"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "POST_NOTIFICATIONS",
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "INTERNET",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "WAKE_LOCK",
+        "VIBRATE"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ"
+        }
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.quickspicy.delivery",
+      "supportsTablet": false,
+      "config": {
+        "googleMapsApiKey": "AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ"
+      },
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "QuickSpicy Delivery Partner uses your location to find nearby orders and share live delivery tracking.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "QuickSpicy Delivery Partner uses your location in the background to keep sharing live delivery tracking while you are on a trip.",
+        "NSCameraUsageDescription": "Used to take your selfie and document photos.",
+        "NSPhotoLibraryUsageDescription": "Used to upload your profile photo, documents and UPI QR code.",
+        "UIBackgroundModes": [
+          "location",
+          "fetch",
+          "remote-notification"
+        ]
+      },
+      "googleServicesFile": "./GoogleService-Info.plist"
+    },
+    "plugins": [
+      "expo-font",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "locationAlwaysAndWhenInUsePermission": "Allow QuickSpicy Delivery Partner to use your location to receive nearby orders and share live delivery tracking.",
+          "isIosBackgroundLocationEnabled": true
+        }
+      ],
+      "expo-video",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Used to upload your profile photo, documents and UPI QR code.",
+          "cameraPermission": "Used to take your selfie and document photos."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "sounds": [
+            "./assets/audio/new_order.mp3"
+          ]
+        }
+      ],
+      "@react-native-firebase/app",
+      "@react-native-firebase/messaging",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24,
+            "kotlinVersion": "1.9.24"
+          },
+          "ios": {
+            "useFrameworks": "static"
+          }
+        }
+      ],
+      "expo-asset",
+      "./modules/delivery-native/app.plugin.js"
+    ]
+  }
+}

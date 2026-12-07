@@ -1,0 +1,1059 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  AppState,
+  BackHandler,
+  FlatList,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type ViewStyle,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Image as ExpoImage } from 'expo-image';
+import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
+import { StatusBar } from 'expo-status-bar';
+import { useIsFocused, useScrollToTop } from '@react-navigation/native';
+import { ApiConfig } from '../../core/config/api_config';
+import { AppConstants } from '../../core/constants/app_constants';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Haptics } from '../../core/utils/haptics';
+import type { AddressModel } from '../../data/models/address_model';
+import type { CategoryModel } from '../../data/models/category_model';
+import type { PromoBannerModel } from '../../data/models/promo_banner_model';
+import type { RestaurantModel } from '../../data/models/restaurant_model';
+import { AppColors, Colors, lerpColor, usePalette, withAlpha } from '../branding/app_colors';
+import { useAppTheme } from '../branding/app_theme';
+import { useAppRefreshControl } from '../common_widgets/app_refresh_indicator';
+import { ImageCategory, SmartImage } from '../common_widgets/smart_image';
+import { showExitConfirmationDialog } from '../common_widgets/exit_confirmation_dialog';
+import { RouteNames } from '../navigation/route_names';
+import { activeOrderViewModelProvider } from '../orders/viewmodels/active_order_viewmodel';
+import { addressViewModelProvider } from '../address/viewmodels/address_viewmodel';
+import { cartViewModelProvider } from '../cart/viewmodels/cart_viewmodel';
+import { VoiceSearchDialog } from '../search/widgets/voice_search_dialog';
+import { authViewModelProvider } from '../auth/viewmodels/auth_viewmodel';
+import { businessSettingsProvider } from '../cms/viewmodels/business_settings_provider';
+import { notificationInboxProvider } from '../notifications/viewmodels/notification_inbox_viewmodel';
+import {
+  dealBannersProvider,
+  heroBannerModelsProvider,
+  heroBannersProvider,
+  offerBannersProvider,
+  orderablePromoBannersProvider,
+  promoBannersProvider,
+  withoutClosedRestaurants,
+} from './viewmodels/banners_viewmodel';
+import { asDataValue, homeViewModelProvider, withTimeout } from './viewmodels/home_viewmodel';
+import { zoneViewModelProvider } from './viewmodels/zone_viewmodel';
+import { recommendedRestaurantIdsProvider } from './viewmodels/recommended_viewmodel';
+import { vegFilterProvider } from './viewmodels/veg_filter_provider';
+import { OutOfZoneView } from './widgets/out_of_zone_view';
+import { HomeFilterArgs } from './screens/home_filter_screen';
+import { LocationAccessPrompt } from './widgets/location_access_prompt';
+import { AddressPickerSheet } from '../address/widgets/address_picker_sheet';
+import { PromoBannerCarousel } from './widgets/promo_banner_carousel';
+import { RestaurantCard } from './widgets/restaurant_card';
+import { RecommendedRail } from './widgets/recommended_rail';
+import { TopRestaurantCard } from './widgets/top_restaurant_card';
+import { UserLocation, exploringAddressProvider, exploringHereProvider, userLocationProvider } from './viewmodels/user_location_provider';
+import { restaurantMenuProvider } from '../restaurant/viewmodels/restaurant_detail_viewmodel';
+import { tipConfigProvider } from '../checkout/viewmodels/checkout_viewmodel';
+import { useListen, useProviderRef, useWatch } from '../../core/state/riverpod';
+import { usePopScope } from '../../ui/pop_scope';
+import { createScrollDirectionTracker, setBottomNavVisible } from '../../ui/bottom_nav_visibility';
+import { Icon } from '../../ui/Icon';
+import { Text } from '../../ui/Text';
+import { buildLocation, router } from '../../ui/router';
+import { h, r, sp, w } from '../../ui/screen_util';
+
+/** Flutter BoxShadow(black @ alpha, blurRadius, offset(0, dy)). */
+function shadow(alpha: number, blurRadius: number, dy: number, color = '#000000'): ViewStyle {
+  return Platform.select<ViewStyle>({
+    ios: { shadowColor: color, shadowOpacity: alpha, shadowRadius: blurRadius / 2, shadowOffset: { width: 0, height: dy } },
+    default: { elevation: blurRadius / 2, shadowColor: color },
+  });
+}
+
+export function HomeScreen() {
+  const ref = useProviderRef();
+  const theme = useAppTheme();
+  const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
+  const { width: screenWidth } = useWindowDimensions();
+  const isDark = theme.isDark;
+
+  const scrollRef = useRef<ScrollView>(null);
+  // Bottom-nav re-tap scrolls back to the top.
+  useScrollToTop(scrollRef);
+  const [selectedCategoryIndex, setSelectedCategoryIndex] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
+  const [heroMeasured, setHeroMeasured] = useState(0);
+  const [searchY, setSearchY] = useState(0);
+  // Drives the sticky search on the native thread: no re-render while scrolling.
+  const scrollY = useRef(new Animated.Value(0)).current;
+  // Scrolling down hides the bottom nav, scrolling up brings it back.
+  const trackNav = useRef(createScrollDirectionTracker()).current;
+  useEffect(() => {
+    if (!isFocused) setBottomNavVisible(true);
+    return () => setBottomNavVisible(true);
+  }, [isFocused]);
+
+  // A category tap opens its own screen; back on Home the row is showing
+  // everything again, so the selection returns to "All".
+  useEffect(() => {
+    if (isFocused) setSelectedCategoryIndex(0);
+  }, [isFocused]);
+  const mountedRef = useRef(true);
+
+  const addresses = useWatch(addressViewModelProvider) as AddressModel[];
+  const exploring = useWatch(exploringHereProvider);
+  const exploringAddress = useWatch(exploringAddressProvider);
+  const zoneAsync = useWatch(zoneViewModelProvider);
+  const homeState = useWatch(homeViewModelProvider);
+  const promoBanners = useWatch(orderablePromoBannersProvider);
+  const offerBannersAsync = useWatch(offerBannersProvider);
+  const cartHasItems = useWatch(cartViewModelProvider.select((s) => s.items.length > 0));
+  const heroBanners = asDataValue(useWatch(heroBannerModelsProvider)) ?? [];
+  const recommendedIds = asDataValue(useWatch(recommendedRestaurantIdsProvider)) ?? [];
+  const business = useWatch(businessSettingsProvider).value as Record<string, any> | undefined;
+  const unreadCount = useWatch(notificationInboxProvider.select((s) => s.unreadCount));
+  // Veg mode: the listing API has no veg parameter, so pure-veg is filtered here.
+  const vegOnly = useWatch(vegFilterProvider);
+  const vegPass = (r: RestaurantModel) => !vegOnly || r.isPureVeg;
+  const avatarUrl = ApiConfig.resolveMedia(useWatch(authViewModelProvider).value?.avatarUrl ?? '');
+
+  /** Fetches every banner row again. The app's GET cache always asks the server too. */
+  const reloadBanners = useCallback(() => {
+    ref.invalidate(heroBannersProvider);
+    ref.invalidate(heroBannerModelsProvider);
+    ref.invalidate(recommendedRestaurantIdsProvider);
+    ref.invalidate(businessSettingsProvider);
+    ref.invalidate(promoBannersProvider);
+    ref.invalidate(dealBannersProvider);
+    ref.invalidate(offerBannersProvider);
+  }, [ref]);
+
+  /**
+   * Shown once per visit to Home, and only when location came back refused:
+   * the saved addresses are the way to keep going, so they are put in front of
+   * the customer rather than left behind a tap on the header.
+   */
+  const offeredSavedAddresses = useRef(false);
+
+  const offerSavedAddresses = useCallback(async () => {
+    if (!mountedRef.current || offeredSavedAddresses.current) return;
+
+    // Let the first lookup settle before calling location refused — judging it
+    // while the provider is still loading would skip the sheet every time.
+    try {
+      await withTimeout(ref.read(userLocationProvider.future), 4000).catch(() => null);
+    } catch {
+      // ignore
+    }
+
+    if (!mountedRef.current || offeredSavedAddresses.current) return;
+    if (UserLocation.lastKnown != null) return;
+    // Nothing to offer: the empty-state sheet would just be a dead end, and the
+    // full-screen location gate already covers that case. Addresses load after
+    // sign-in, so the listener below calls this again when they arrive.
+    if ((ref.read(addressViewModelProvider) as AddressModel[]).length === 0) return;
+
+    offeredSavedAddresses.current = true;
+    await AddressPickerSheet.show();
+  }, [ref]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    // addPostFrameCallback
+    const raf = requestAnimationFrame(() => {
+      if (!mountedRef.current) return;
+      void ref.read(activeOrderViewModelProvider.notifier).fetchActiveOrder();
+      // Ask for location here rather than leaving the customer on "Select
+      // location" with no way to know what is wrong.
+      void LocationAccessPrompt.ensure().then(() => offerSavedAddresses());
+    });
+
+    /**
+     * Re-checks location when the app comes back to the foreground.
+     *
+     * Without this, a customer who followed the prompt into system settings,
+     * switched GPS on and returned came back to the same unfiltered listing.
+     */
+    let pausedAt: number | null = null;
+    let lastState = AppState.currentState;
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'background' && lastState !== 'background') pausedAt = Date.now();
+      if (next === 'active' && lastState !== 'active') {
+        // Back after a while: banners may have started or ended meanwhile.
+        const away = pausedAt == null ? 0 : Date.now() - pausedAt;
+        if (mountedRef.current && away > 5 * 60 * 1000) reloadBanners();
+        // Restaurants go online and offline all day. Silent refresh — the list
+        // stays on screen while it updates.
+        if (mountedRef.current && away > 5000) {
+          void ref.read(homeViewModelProvider.notifier).loadHomeData({ isRefresh: true });
+        }
+        // Only when we still have no fix — otherwise every tab switch would
+        // re-run zone detection and the whole home feed with it.
+        if (mountedRef.current && UserLocation.lastKnown == null) {
+          ref.invalidate(userLocationProvider);
+          ref.invalidate(zoneViewModelProvider);
+        }
+      }
+      lastState = next;
+    });
+
+    return () => {
+      mountedRef.current = false;
+      cancelAnimationFrame(raf);
+      sub.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Saved addresses arrive over the network after sign-in, so the offer made
+  // on mount can run before there is anything to offer. Retry when the list
+  // lands; offerSavedAddresses only ever opens once.
+  useListen(addressViewModelProvider, (_previous, next) => {
+    if ((next as AddressModel[]).length > 0) void offerSavedAddresses();
+  });
+
+  // PopScope(canPop: false): back on Home asks before leaving the app.
+  usePopScope({
+    canPop: false,
+    onPopInvoked: (didPop) => {
+      if (didPop) return;
+      void showExitConfirmationDialog().then((shouldExit) => {
+        if (shouldExit === true) BackHandler.exitApp();
+      });
+    },
+  });
+
+  const refreshControl = useAppRefreshControl(async () => {
+    // Banners are separate providers that nothing else reloads, so an admin's
+    // banner change only appeared after an app restart.
+    reloadBanners();
+    // Menus and tip settings are cached for the app session too; drop them so
+    // prices and tips the admin changed show now.
+    ref.invalidate(restaurantMenuProvider);
+    ref.invalidate(tipConfigProvider);
+    await ref.read(homeViewModelProvider.notifier).loadHomeData({ isRefresh: true });
+    await ref.read(activeOrderViewModelProvider.notifier).fetchActiveOrder({ isRefresh: true });
+  });
+
+  /**
+   * Where we're delivering to: the user's default saved address if there is
+   * one, otherwise the detected serviceable zone.
+   */
+  const deliveryAddress: AddressModel | null = (() => {
+    for (const a of addresses) {
+      if (a.isDefault) return a;
+    }
+    return addresses.length > 0 ? addresses[addresses.length - 1] : null;
+  })();
+
+  /** The delivery pill's line: the chosen address, else the detected zone. */
+  const locationLine = (): string => {
+    if (exploring) return exploringAddress.value ?? 'Finding your location…';
+    const a = deliveryAddress;
+    if (a != null) {
+      const parts = [a.city, a.state].filter((p) => p != null && p.length > 0);
+      if (parts.length > 0) return parts.join(', ');
+      if (a.title.length > 0) return a.title;
+      if (a.fullAddress.length > 0) return a.fullAddress;
+    }
+    const zone = asDataValue(zoneAsync);
+    return zone?.name ?? 'Select location';
+  };
+
+  /**
+   * Search and Offers are tabs, so they switch branch rather than pushing a
+   * second copy of the shell on top of the current one.
+   */
+  const goTab = (route: string) => {
+    Haptics.light();
+    router.go(route);
+  };
+
+  /** [restaurant] is the tapped model, so the detail screen opens on real data. */
+  const openRestaurantDetail = (restaurant?: RestaurantModel) => {
+    Haptics.light();
+    void router.push(RouteNames.restaurantDetail, restaurant);
+  };
+
+  /**
+   * True when the home feed failed outright and there is nothing cached to
+   * show. Without this every section quietly collapses and the user is left
+   * staring at a blank screen with no idea why.
+   */
+  const homeFailed = (() => {
+    const restaurants = homeState.nearbyRestaurants;
+    return restaurants.hasError && (asDataValue(restaurants) ?? []).length === 0;
+  })();
+
+  const outOfZone = (() => {
+    const zone = zoneAsync.value;
+    return zone != null && zone.status !== 'UNKNOWN' && !zone.isInService;
+  })();
+
+  /**
+   * A banner with no `ctaLink` is decorative and does nothing on tap.
+   * External links open in the browser; in-app links are pushed only when
+   * they match [PromoBannerModel.destination]'s route whitelist.
+   */
+  const openOfferBanner = (banner: PromoBannerModel) => {
+    const dest = banner.destination;
+    if (dest == null) return;
+    if (dest.startsWith('http://') || dest.startsWith('https://')) {
+      void Linking.openURL(dest);
+      return;
+    }
+    void router.push(dest);
+  };
+
+  // Out of every zone: a plain screen with only the message and the
+  // change-address button. Kept out of the feed's scroll view on purpose.
+  if (outOfZone) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: isDark ? AppColors.backgroundDark : '#FAFDFF',
+          paddingTop: insets.top,
+        }}
+      >
+        <OutOfZoneView />
+      </View>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sections
+  // ---------------------------------------------------------------------------
+
+  const ink = isDark ? Colors.white : '#1A1A1A';
+  const muted = isDark ? palette.fg('#94A3B8') : '#6B7280';
+  const pageBg = isDark ? AppColors.backgroundDark : '#FFFFFF';
+
+  /** Brand name from the admin's business settings, for the load-failure message. */
+  const brandName: string = (business?.companyName as string | undefined)?.trim() || AppConstants.appName;
+
+  /** City for "Most loved restaurants in …": the delivery address, else the detected zone. */
+  const cityName: string | null = (() => {
+    if (deliveryAddress != null && deliveryAddress.city.length > 0) return deliveryAddress.city;
+    return asDataValue(zoneAsync)?.name ?? null;
+  })();
+
+  // Sizes are in the reference design's pixels (853 wide), scaled to this screen.
+  const k = screenWidth / 853;
+  const px = (n: number) => n * k;
+  /** Breathing room between home sections (~30dp). */
+  const sectionGap = px(64);
+
+  /**
+   * The header carousel shows only the admin's "Promotional Banners". With
+   * none live (none added, outside their dates, or linked to a closed
+   * restaurant) the header is the plain orange-wave one — no stand-in banners.
+   */
+  const headerBanners = promoBanners;
+
+  /** Delivery address + bell + account, drawn over the header. */
+  const onBanner = headerBanners.length > 0;
+  const headerTopRow = (
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: px(28) }}>
+        {/* Plain text, no card: white with a soft shadow over a banner, ink on the plain header. */}
+        <Pressable
+          hitSlop={8}
+          onPress={() => {
+            Haptics.light();
+            void AddressPickerSheet.show();
+          }}
+          style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center' }}
+        >
+          <Icon name="location_on_rounded" color={onBanner ? Colors.white : AppColors.primary} size={px(46)} />
+          <View style={{ width: px(8) }} />
+          <View style={{ flexShrink: 1 }}>
+            <Text style={[{ fontSize: px(22), lineHeight: px(27), fontWeight: '500', color: onBanner ? Colors.white : muted }, onBanner ? _textShadow : null]}>
+              Deliver to
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text
+                numberOfLines={1}
+                style={[{ flexShrink: 1, fontSize: px(29), lineHeight: px(36), fontWeight: '700', color: onBanner ? Colors.white : ink }, onBanner ? _textShadow : null]}
+              >
+                {locationLine()}
+              </Text>
+              <Icon name="keyboard_arrow_down_rounded" color={onBanner ? Colors.white : ink} size={px(38)} />
+            </View>
+          </View>
+        </Pressable>
+
+        <View style={{ flex: 1, minWidth: px(20) }} />
+
+        <Pressable
+          hitSlop={10}
+          onPress={() => {
+            Haptics.light();
+            void router.push(RouteNames.notifications);
+          }}
+          style={[
+            { width: px(68), height: px(68), borderRadius: px(34), alignItems: 'center', justifyContent: 'center' },
+            { backgroundColor: isDark ? AppColors.surfaceDark : Colors.white },
+            shadow(0.15, 8, 2),
+          ]}
+        >
+          <Icon name="notifications_none_rounded" color={ink} size={px(38)} />
+          {unreadCount > 0 && (
+            <View
+              style={{
+                position: 'absolute',
+                top: px(12),
+                right: px(13),
+                width: px(14),
+                height: px(14),
+                borderRadius: px(7),
+                backgroundColor: '#EF4444',
+                borderWidth: 1,
+                borderColor: isDark ? AppColors.surfaceDark : Colors.white,
+              }}
+            />
+          )}
+        </Pressable>
+        <View style={{ width: px(18) }} />
+        <Pressable
+          hitSlop={10}
+          onPress={() => goTab(RouteNames.profile)}
+          style={[
+            { width: px(68), height: px(68), borderRadius: px(34), alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+            { backgroundColor: isDark ? AppColors.surfaceDark : Colors.white },
+            shadow(0.15, 8, 2),
+          ]}
+        >
+          {avatarUrl.length > 0 ? (
+            <ExpoImage source={{ uri: avatarUrl }} contentFit="cover" style={{ width: '100%', height: '100%' }} />
+          ) : (
+            <Icon name="person_outline_rounded" color={ink} size={px(40)} />
+          )}
+        </Pressable>
+      </View>
+  );
+
+  /** How far the search pill reaches up into the header. */
+  const searchOverlap = px(56);
+  // Sticky search geometry: the bar starts at its place in the page (its top is
+  // searchOverlap above the measured slot) and docks just under the status bar.
+  const pinnedTop = insets.top + 8;
+  const pinTravel = Math.max(1, searchY - searchOverlap - pinnedTop);
+  // A fixed, tall header (68% of the width below the status bar); each banner covers it.
+  const headerBannerHeight = insets.top + screenWidth * 0.68;
+
+  /**
+   * 1. Header: the promotional banners fill it edge to edge, from under the
+   * status bar down to the search pill, with the address row over the top.
+   * Without any banner it falls back to the plain orange-wave header.
+   */
+  const hero =
+    headerBanners.length > 0 ? (
+      <View style={{ height: headerBannerHeight }}>
+        <PromoBannerCarousel
+          banners={headerBanners}
+          onBannerTap={openOfferBanner}
+          bleedHeight={headerBannerHeight}
+          dotsBottom={searchOverlap + px(16)}
+        />
+        {/* Darkens the top so the status bar and the address row read over any banner. */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0.15)', 'rgba(0,0,0,0)']}
+          locations={[0, 0.55, 1]}
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top + px(150) }}
+        />
+        <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + px(14), left: 0, right: 0 }}>
+          {headerTopRow}
+        </View>
+      </View>
+    ) : (
+      <View
+        style={{ overflow: 'hidden', paddingTop: insets.top + px(14), paddingBottom: px(64) }}
+        onLayout={(e) => {
+          const hgt = Math.round(e.nativeEvent.layout.height);
+          if (hgt !== heroMeasured) setHeroMeasured(hgt);
+        }}
+      >
+        <LinearGradient
+          colors={isDark ? [AppColors.backgroundDark, AppColors.backgroundDark] : ['#FFEDE3', '#FFF8F4', '#FFFFFF']}
+          locations={[0, 0.45, 1]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0.7, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+        {heroMeasured > 0 && (
+          <Svg width={screenWidth} height={heroMeasured} style={StyleSheet.absoluteFill}>
+            <Defs>
+              <SvgGradient id="wave" x1="0" y1="0.6" x2="1" y2="0.2">
+                <Stop offset="0" stopColor={lerpColor(AppColors.primary, '#FF8A3D', 0.3)} />
+                <Stop offset="1" stopColor={lerpColor(AppColors.primary, '#9A2400', 0.3)} />
+              </SvgGradient>
+            </Defs>
+            <Path d={wavePath(screenWidth, heroMeasured)} fill="url(#wave)" />
+          </Svg>
+        )}
+        {headerTopRow}
+      </View>
+    );
+
+  /** 2. Search pill overlapping the hero's bottom edge. Opens the Search tab. */
+  const renderSearchBar = (marginTop: number) => (
+    <Pressable
+      onPress={() => goTab(RouteNames.search)}
+      style={[
+        {
+          marginTop,
+          marginHorizontal: px(33),
+          height: px(112),
+          borderRadius: px(56),
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingLeft: px(34),
+          paddingRight: px(22),
+          backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+          borderWidth: isDark ? 1 : 0,
+          borderColor: AppColors.borderDark,
+        },
+        shadow(0.1, 14, 3),
+      ]}
+    >
+      <Icon name="search_rounded" color={AppColors.primary} size={px(50)} />
+      <View style={{ width: px(22) }} />
+      <Text numberOfLines={1} style={{ flex: 1, fontSize: px(27), color: muted, fontWeight: '400' }}>
+        Search for restaurants, dishes & cuisines
+      </Text>
+      <View style={{ width: 1, height: px(48), backgroundColor: palette.bg('#E5E7EB'), marginLeft: px(10), marginRight: px(18) }} />
+      <Pressable
+        hitSlop={10}
+        onPress={async () => {
+          const spoken = await VoiceSearchDialog.show();
+          if (spoken == null || spoken.trim().length === 0 || !mountedRef.current) return;
+          goTab(buildLocation(RouteNames.search, { q: spoken.trim() }));
+        }}
+      >
+        <Icon name="mic_none_rounded" color={AppColors.primary} size={px(46)} />
+      </Pressable>
+      <View style={{ width: 1, height: px(48), backgroundColor: palette.bg('#E5E7EB'), marginLeft: px(18), marginRight: px(14) }} />
+      {/* Veg mode switch, like Zomato's: shows only pure-veg restaurants. */}
+      <Pressable
+        hitSlop={8}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: vegOnly }}
+        accessibilityLabel="Veg mode"
+        onPress={() => {
+          Haptics.light();
+          ref.read(vegFilterProvider.notifier).toggle();
+        }}
+        style={{ alignItems: 'center' }}
+      >
+        <Text style={{ fontSize: px(17), lineHeight: px(20), fontWeight: '800', color: vegOnly ? '#16A34A' : muted, letterSpacing: 0.5 }}>
+          VEG
+        </Text>
+        <View
+          style={{
+            width: px(62),
+            height: px(32),
+            borderRadius: px(16),
+            padding: px(3),
+            marginTop: px(3),
+            justifyContent: 'center',
+            alignItems: vegOnly ? 'flex-end' : 'flex-start',
+            backgroundColor: vegOnly ? '#16A34A' : palette.bg('#D1D5DB'),
+          }}
+        >
+          <View
+            style={{
+              width: px(26),
+              height: px(26),
+              borderRadius: px(13),
+              backgroundColor: Colors.white,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <View style={{ width: px(10), height: px(10), borderRadius: px(5), backgroundColor: vegOnly ? '#16A34A' : '#9CA3AF' }} />
+          </View>
+        </View>
+      </Pressable>
+    </Pressable>
+  );
+
+  /** Section title with an optional subtitle and an orange "See All →" link, in design pixels. */
+  const sectionHeader = (opts: {
+    title: string;
+    subtitle?: string | null;
+    action: string;
+    onAction: () => void;
+    leading?: React.ReactNode;
+    spark?: boolean;
+    titleSize?: number;
+  }) => (
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: px(30) }}>
+      {opts.leading}
+      <View style={{ flex: 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1, fontSize: opts.titleSize ?? px(37), lineHeight: (opts.titleSize ?? px(37)) * 1.25, fontWeight: '700', color: ink }}
+          >
+            {opts.title}
+          </Text>
+          {opts.spark === true && <Spark color={AppColors.primary} size={px(34)} />}
+        </View>
+        {opts.subtitle != null && opts.subtitle.length > 0 && (
+          <Text numberOfLines={1} style={{ fontSize: px(23), lineHeight: px(30), color: isDark ? muted : '#4B5563', fontWeight: '500' }}>
+            {opts.subtitle}
+          </Text>
+        )}
+      </View>
+      <Pressable
+        hitSlop={10}
+        onPress={() => {
+          Haptics.light();
+          opts.onAction();
+        }}
+        style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: px(14) }}
+      >
+        <Text style={{ fontSize: px(25), fontWeight: '600', color: AppColors.primary }}>{opts.action}</Text>
+        <View style={{ width: px(8) }} />
+        <Icon name="arrow_forward_rounded" color={AppColors.primary} size={px(30)} />
+      </Pressable>
+    </View>
+  );
+
+  /** 3. Categories: rounded tiles, the selected one tinted. */
+  const categoriesSection = (() => {
+    const async = homeState.categories;
+    const categories: CategoryModel[] = asDataValue(async) ?? [];
+    if (categories.length === 0) {
+      return async.isLoading ? (
+        <View style={{ height: 120, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={AppColors.primary} />
+        </View>
+      ) : null;
+    }
+    return (
+      <View>
+        {sectionHeader({ title: 'Categories', action: 'See All', spark: true, onAction: () => goTab(RouteNames.search) })}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: px(30), paddingTop: px(14), paddingBottom: px(10) }}
+        >
+          {/* "All" first: Home already lists everything, so it only takes the selection. */}
+          {[null, ...categories].map((cat, index) => {
+            const isSelected = selectedCategoryIndex === index;
+            return (
+              <Pressable
+                key={cat == null ? 'all' : `${cat.id}_${index}`}
+                onPress={() => {
+                  Haptics.light();
+                  setSelectedCategoryIndex(index);
+                  if (cat == null) return;
+                  const n = cat.name.toLowerCase();
+                  void router.push(
+                    RouteNames.homeFilter,
+                    new HomeFilterArgs({
+                      title: cat.name,
+                      categoryId: cat.id || null,
+                      emptyMessage: `No restaurants serving ${cat.name} near you right now.`,
+                      matches: (r: RestaurantModel) =>
+                        r.name.toLowerCase().includes(n) ||
+                        r.tags.some((t: string) => t.toLowerCase().includes(n)) ||
+                        r.restaurantTags.some((t: string) => t.toLowerCase().includes(n)),
+                    }),
+                  );
+                }}
+                style={[
+                  {
+                    width: px(126),
+                    // Room for a two-line name under the 106 image (160 clipped it).
+                    height: px(176),
+                    marginRight: px(12),
+                    paddingTop: px(10),
+                    paddingHorizontal: px(4),
+                    borderRadius: px(24),
+                    alignItems: 'center',
+                    backgroundColor: isSelected
+                      ? isDark
+                        ? AppColors.primaryTintDarkStrong
+                        : AppColors.primaryTintStrong
+                      : isDark
+                        ? AppColors.surfaceDark
+                        : Colors.white,
+                  },
+                  shadow(isSelected ? 0.04 : 0.07, 8, 2),
+                ]}
+              >
+                <View style={{ width: px(106), height: px(106), borderRadius: px(53), overflow: 'hidden' }}>
+                  {cat == null ? (
+                    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: AppColors.primary }}>
+                      <Icon name="grid_view_rounded" color={Colors.white} size={px(50)} />
+                    </View>
+                  ) : (
+                    <SmartImage url={cat.imageUrl} category={ImageCategory.category} width={px(106)} height={px(106)} />
+                  )}
+                </View>
+                <View style={{ flex: 1, justifyContent: 'center' }}>
+                  <Text numberOfLines={2} style={{ textAlign: 'center', fontSize: px(21), fontWeight: '500', color: ink, lineHeight: px(24) }}>
+                    {cat == null ? 'All' : cat.name}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+    );
+  })();
+
+  /**
+   * 3b. Recommended For You — the admin's picks (Landing settings →
+   * Recommended), matched against this customer's restaurant feed so only
+   * restaurants that deliver here and are open show, with their live offer,
+   * rating and time. Until the admin picks any, the open restaurants nearby,
+   * best rated first. Laid out in the reference screenshot's pixels (738 wide).
+   */
+  const recommendedSection = (() => {
+    const all = (asDataValue(homeState.nearbyRestaurants) ?? []).filter((r) => r.isOpen && vegPass(r));
+    if (all.length === 0) return null;
+    const byId = new Map(all.map((r) => [r.id, r] as const));
+    const picked = recommendedIds.map((id) => byId.get(id)).filter((r): r is RestaurantModel => r != null);
+    const list = picked.length > 0 ? picked : [...all].sort((a, b) => b.rating - a.rating);
+
+    return (
+      <View>
+        {sectionHeader({
+          title: 'Recommended For You',
+          action: 'View All',
+          onAction: () => {
+            const ids = new Set(list.map((r) => r.id));
+            void router.push(
+              RouteNames.homeFilter,
+              new HomeFilterArgs({
+                title: 'Recommended For You',
+                emptyMessage: 'No recommended restaurants near you right now.',
+                matches: (r: RestaurantModel) => ids.has(r.id),
+              }),
+            );
+          },
+        })}
+        <RecommendedRail restaurants={list} onTap={openRestaurantDetail} inset={px(30)} />
+      </View>
+    );
+  })();
+
+  /** Material ElevatedButton-style retry when the feed failed outright. */
+  const loadFailure = (
+    <View style={{ paddingHorizontal: w(32), paddingVertical: h(64), alignItems: 'center' }}>
+      <Icon name="wifi_off_rounded" size={sp(56)} color={withAlpha(AppColors.primary, 0.35)} />
+      <View style={{ height: h(16) }} />
+      <Text style={{ textAlign: 'center', fontSize: sp(16), fontWeight: '800', color: ink }}>
+        {`Couldn't load ${brandName}`}
+      </Text>
+      <View style={{ height: h(6) }} />
+      <Text style={{ textAlign: 'center', fontSize: sp(13), color: muted }}>Check your internet connection and try again.</Text>
+      <View style={{ height: h(20) }} />
+      <Pressable
+        onPress={() => void ref.read(homeViewModelProvider.notifier).loadHomeData({ isRefresh: true })}
+        style={({ pressed }) => [
+          {
+            backgroundColor: AppColors.primary,
+            paddingHorizontal: w(28),
+            paddingVertical: h(12),
+            borderRadius: r(12),
+            opacity: pressed ? 0.9 : 1,
+          },
+          shadow(0.2, 2, 1),
+        ]}
+      >
+        <Text style={{ color: Colors.white, fontWeight: '800' }}>Retry</Text>
+      </Pressable>
+    </View>
+  );
+
+  /**
+   * 4. Banner carousel — the admin's hero banners, then any Home Promotion
+   * banners. Hidden when the server has none.
+   */
+  /** Offer Banners ("Promotions Management → Offer Banners"). Hidden when there are none. */
+  const offerBannersSection = (() => {
+    const offerBanners = withoutClosedRestaurants(
+      asDataValue(offerBannersAsync) ?? [],
+      asDataValue(homeState.nearbyRestaurants) ?? null,
+    );
+    if (offerBanners.length === 0) return null;
+    return (
+      <View style={{ paddingHorizontal: 16, marginTop: 20 }}>
+        <PromoBannerCarousel banners={offerBanners} onBannerTap={openOfferBanner} compact autoScroll={false} />
+      </View>
+    );
+  })();
+
+  /** 5. Top Restaurants: two rows, three cards across, scrolling sideways. */
+  // One row, two cards across, the rest one swipe away (a sliver of the third shows it scrolls).
+  const topGap = px(21);
+  const cardWidth = (screenWidth - px(30) * 2 - topGap) / 2.12;
+  const topRestaurantsSection = (() => {
+    const async = homeState.nearbyRestaurants;
+    // A closed restaurant cannot take the order it is promoted for.
+    const restaurants = (asDataValue(async) ?? []).filter((r) => r.isOpen && vegPass(r));
+    // Room for the free-delivery pill only when some card has one.
+    // The card is drawn in 250-wide design units, so its height scales with its width.
+    const cardHeight = (cardWidth / 250) * (restaurants.some((r) => r.freeDeliveryAbove != null) ? 242 : 212);
+    if (restaurants.length === 0 && !async.isLoading) return null;
+
+
+    return (
+      <View>
+        {sectionHeader({
+          title: 'Top Restaurants',
+          subtitle: cityName != null ? `Most loved restaurants in ${cityName}` : 'Most loved restaurants near you',
+          action: 'View All',
+          onAction: () =>
+            void router.push(
+              RouteNames.homeFilter,
+              new HomeFilterArgs({
+                title: 'Top Restaurants',
+                emptyMessage: 'No top restaurants available near you right now.',
+                matches: (r: RestaurantModel) => r.isOpen,
+              }),
+            ),
+        })}
+        {async.isLoading && restaurants.length === 0 ? (
+          <View style={{ height: cardHeight, alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator size="large" color={AppColors.primary} />
+          </View>
+        ) : (
+          <FlatList
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            data={restaurants}
+            keyExtractor={(r) => r.id}
+            contentContainerStyle={{ paddingHorizontal: px(30), paddingTop: px(18), paddingBottom: px(12) }}
+            ItemSeparatorComponent={() => <View style={{ width: topGap }} />}
+            renderItem={({ item: rest, index }) => (
+              <View style={{ width: cardWidth, height: cardHeight }}>
+                <TopRestaurantCard
+                  restaurant={rest}
+                  index={index}
+                  width={cardWidth}
+                  onTap={() => openRestaurantDetail(rest)}
+                />
+              </View>
+            )}
+          />
+        )}
+      </View>
+    );
+  })();
+
+  /** 6. Every restaurant near the customer. */
+  const allRestaurantsSection = (() => {
+    const async = homeState.nearbyRestaurants;
+    const unfiltered = asDataValue(async) ?? [];
+    const restaurants = unfiltered.filter(vegPass);
+    if (restaurants.length === 0 && !async.isLoading) {
+      // Veg mode hid everything: say so instead of a blank page.
+      if (vegOnly && unfiltered.length > 0) {
+        return (
+          <View style={{ alignItems: 'center', paddingHorizontal: px(40), paddingVertical: px(40) }}>
+            <Icon name="eco_rounded" color="#16A34A" size={px(64)} />
+            <View style={{ height: px(12) }} />
+            <Text style={{ textAlign: 'center', fontSize: px(30), fontWeight: '700', color: ink }}>No pure veg restaurants near you</Text>
+            <View style={{ height: px(6) }} />
+            <Text style={{ textAlign: 'center', fontSize: px(24), color: muted }}>Turn off Veg mode to see all restaurants.</Text>
+          </View>
+        );
+      }
+      return null;
+    }
+
+    return (
+      <View>
+        {sectionHeader({
+          title: `${restaurants.length} Restaurants near you`,
+          titleSize: px(38),
+          subtitle: 'Explore restaurants close to your location',
+          action: 'View All',
+          leading: (
+            <View style={{ width: px(44), alignItems: 'center', marginRight: px(12) }}>
+              <Icon name="location_on_rounded" color={AppColors.primary} size={px(50)} />
+              <View style={{ width: px(40), height: px(12), borderRadius: px(6), backgroundColor: palette.bg('#E5E7EB'), marginTop: -px(8) }} />
+            </View>
+          ),
+          onAction: () =>
+            void router.push(
+              RouteNames.homeFilter,
+              new HomeFilterArgs({
+                title: 'Restaurants near you',
+                emptyMessage: 'No restaurants near you right now.',
+                matches: () => true,
+              }),
+            ),
+        })}
+        <View style={{ height: px(26) }} />
+        {async.isLoading && restaurants.length === 0 ? (
+          <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+            <ActivityIndicator size="large" color={AppColors.primary} />
+          </View>
+        ) : (
+          restaurants.map((rest, index) => <RestaurantCard key={`${rest.id}_${index}`} restaurant={rest} index={index} />)
+        )}
+      </View>
+    );
+  })();
+
+  return (
+    <View style={{ flex: 1, backgroundColor: pageBg }}>
+      {isFocused && (
+        <StatusBar
+          style={isDark || (headerBanners.length > 0 && !scrolled) ? 'light' : 'dark'}
+          backgroundColor="transparent"
+          translucent
+        />
+      )}
+      <Animated.ScrollView
+        ref={scrollRef as any}
+        alwaysBounceVertical
+        refreshControl={refreshControl as any}
+        contentContainerStyle={{ flexGrow: 1 }}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+          useNativeDriver: true,
+          listener: (e: any) => {
+            const y = e.nativeEvent.contentOffset.y;
+            const next = y > insets.top;
+            if (next !== scrolled) setScrolled(next);
+            trackNav(y);
+          },
+        })}
+      >
+        {hero}
+        {/* Keeps the search bar's place in the page; the visible bar is the
+            sticky copy below, which starts exactly here. */}
+        <View
+          onLayout={(e) => setSearchY(e.nativeEvent.layout.y)}
+          style={{ opacity: searchY > 0 ? 0 : 1 }}
+          pointerEvents={searchY > 0 ? 'none' : 'auto'}
+        >
+          {renderSearchBar(-searchOverlap)}
+        </View>
+        <View style={{ height: px(40) }} />
+        {homeFailed && loadFailure}
+        {categoriesSection}
+        <View style={{ height: sectionGap }} />
+        {recommendedSection}
+        <View style={{ height: sectionGap }} />
+        {topRestaurantsSection}
+        {offerBannersSection}
+        <View style={{ height: sectionGap }} />
+        {allRestaurantsSection}
+        <View style={{ height: cartHasItems ? h(90) : h(24) }} />
+      </Animated.ScrollView>
+      {/* Once the hero scrolls away, back the status bar so content does not run under the icons. */}
+      {scrolled && (
+        <View
+          pointerEvents="none"
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: pageBg }}
+        />
+      )}
+      {/* Sticky search: rides up with the page from its own place and stops
+          under the status bar — one continuous motion, no pop-in. */}
+      {searchY > 0 && (
+        <Animated.View
+          pointerEvents="box-none"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            transform: [
+              {
+                translateY: scrollY.interpolate({
+                  inputRange: [0, pinTravel],
+                  outputRange: [pinTravel, 0],
+                  extrapolate: 'clamp',
+                }),
+              },
+            ],
+          }}
+        >
+          {/* The white band fades in over the last stretch before the bar docks. */}
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: pageBg },
+              shadow(0.08, 8, 2),
+              {
+                opacity: scrollY.interpolate({
+                  inputRange: [Math.max(0, pinTravel - 28), pinTravel],
+                  outputRange: [0, 1],
+                  extrapolate: 'clamp',
+                }),
+              },
+            ]}
+          />
+          <View style={{ paddingTop: pinnedTop, paddingBottom: 10 }}>{renderSearchBar(0)}</View>
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * The orange wave behind the header: it covers the top-right corner and
+ * sweeps down to the left third of the header's bottom edge.
+ */
+function wavePath(width: number, height: number): string {
+  const p = (fx: number, fy: number) => `${(width * fx).toFixed(1)} ${(height * fy).toFixed(1)}`;
+  return [
+    `M ${p(0.55, 0)}`,
+    `C ${p(0.51, 0.17)}, ${p(0.59, 0.36)}, ${p(0.55, 0.52)}`,
+    `C ${p(0.52, 0.69)}, ${p(0.39, 0.75)}, ${p(0.37, 1)}`,
+    `L ${p(1, 1)}`,
+    `L ${p(1, 0)} Z`,
+  ].join(' ');
+}
+
+/** Three short strokes fanning out — the accent beside headings. */
+function Spark({ color, size }: { color: string; size: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" style={{ marginLeft: 4 }}>
+      <Path d="M5 10 L9 3" stroke={color} strokeWidth={2.6} strokeLinecap="round" />
+      <Path d="M10 13 L18 9" stroke={color} strokeWidth={2.6} strokeLinecap="round" />
+      <Path d="M8 19 L15 18" stroke={color} strokeWidth={2.6} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+/** Keeps white header text legible over any banner photo. */
+const _textShadow = { textShadowColor: 'rgba(0,0,0,0.55)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 };
+
+const styles = StyleSheet.create({
+  roundButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  unreadDot: {
+    position: 'absolute',
+    top: 8,
+    right: 9,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#EF4444',
+    borderWidth: 1.5,
+  },
+});
