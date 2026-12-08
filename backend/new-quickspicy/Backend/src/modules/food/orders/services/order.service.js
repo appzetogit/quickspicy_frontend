@@ -617,14 +617,46 @@ const orderCouponCode = (order) =>
  * The use is handed back by releaseCouponUsageWith when the order is cancelled
  * or an unpaid order is removed.
  */
-async function claimCouponUsage(pricing, userId) {
+async function claimCouponUsage(pricing, userId, restaurantId = null) {
   const couponCode = orderCouponCode(pricing);
   if (!couponCode || !(Number(pricing?.discount) > 0)) return;
   await prisma.$transaction(async (tx) => {
+    // One claim at a time per customer. "First order" and "new to this
+    // restaurant" were judged at pricing, before either order existed, so two
+    // orders placed at the same moment both got the first-order discount. They
+    // are judged again here, counting the first-order coupons this customer
+    // has already claimed (a claim is saved before its order row exists).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`coupon_user:${userId}`}))`;
     const [offer] = await tx.$queryRaw`
-      SELECT "id", "usageLimit", "usedCount", "perUserLimit"
+      SELECT "id", "usageLimit", "usedCount", "perUserLimit",
+             "customerScope"::text AS "customerScope", "isFirstOrderOnly", "newToRestaurantOnly"
       FROM "food_offers" WHERE "couponCode" = ${couponCode} FOR UPDATE`;
     if (!offer) return;
+    const uid = String(userId);
+    if (offer.customerScope === "first_time" || offer.customerScope === "first-time" || offer.isFirstOrderOnly === true) {
+      const [orders, claimed] = await Promise.all([
+        tx.foodOrder.count({ where: { userId: uid } }),
+        tx.foodOfferUsage.count({
+          where: {
+            userId: uid,
+            count: { gt: 0 },
+            offer: { OR: [{ customerScope: "first_time" }, { isFirstOrderOnly: true }] },
+          },
+        }),
+      ]);
+      if (orders > 0 || claimed > 0) {
+        throw new ValidationError("This coupon is for your first order only. Remove the coupon to continue.");
+      }
+    }
+    if (offer.newToRestaurantOnly === true && isId(restaurantId)) {
+      const [ordersHere, usedThis] = await Promise.all([
+        tx.foodOrder.count({ where: { userId: uid, restaurantId: String(restaurantId) } }),
+        tx.foodOfferUsage.count({ where: { userId: uid, offerId: offer.id, count: { gt: 0 } } }),
+      ]);
+      if (ordersHere > 0 || usedThis > 0) {
+        throw new ValidationError("This coupon is for your first order from this restaurant. Remove the coupon to continue.");
+      }
+    }
     if (Number(offer.usageLimit) > 0 && Number(offer.usedCount) >= Number(offer.usageLimit)) {
       throw new ValidationError("This coupon has just been fully used. Remove the coupon or review your cart to continue.");
     }
@@ -968,7 +1000,7 @@ export async function createOrder(userId, rawDto) {
 
     // Taken now, before the row exists; every later failure removes the order
     // through purgeOrderWith, which hands the use back.
-    await claimCouponUsage(normalizedPricing, userId);
+    await claimCouponUsage(normalizedPricing, userId, restaurantId);
     let created;
     try {
       created = await createOrderRow({
@@ -1515,6 +1547,38 @@ async function buildRestaurantFinanceView(order) {
   }
 }
 
+/**
+ * The cohort each order belongs to, for the admin order screens, as
+ * { id, name, code, label: "Name (CHT001)", current }. The snapshot taken when
+ * a rider was first given the order wins; before that it is the cohort the
+ * order's zone (or its restaurant's zone) is in now (current: true). Null when
+ * the zone is in no cohort. Keyed by row id.
+ */
+async function orderCohortsOf(rows = []) {
+  const out = new Map();
+  const snapIds = [...new Set(rows.map((r) => r?.cohortId).filter(isId))];
+  const zoneOf = (r) => r?.zoneId || r?.restaurant?.zoneId || null;
+  const zoneIds = [...new Set(rows.filter((r) => !r?.cohortId).map(zoneOf).filter(isId))];
+  const [snaps, links] = await Promise.all([
+    snapIds.length
+      ? prisma.foodRiderCohort.findMany({ where: { id: { in: snapIds } }, select: { id: true, name: true, code: true } })
+      : [],
+    zoneIds.length
+      ? prisma.foodRiderCohortZone.findMany({
+        where: { zoneId: { in: zoneIds }, cohort: { deletedAt: null } },
+        select: { zoneId: true, cohort: { select: { id: true, name: true, code: true } } },
+      })
+      : [],
+  ]);
+  const byId = new Map(snaps.map((c) => [c.id, c]));
+  const byZone = new Map(links.map((l) => [l.zoneId, l.cohort]));
+  for (const r of rows) {
+    const c = r?.cohortId ? byId.get(r.cohortId) : byZone.get(zoneOf(r));
+    out.set(r.id, c ? { id: c.id, name: c.name, code: c.code, label: `${c.name} (${c.code})`, current: !r?.cohortId } : null);
+  }
+  return out;
+}
+
 export async function getOrderById(
   orderId,
   { userId, restaurantId, deliveryPartnerId, admin } = {},
@@ -1533,6 +1597,7 @@ export async function getOrderById(
   if (admin) {
     const out = normalizeOrderForClient(order);
     out.transaction = await buildAdminTransactionView(order.id);
+    out.orderCohort = (await orderCohortsOf([row])).get(row.id) || null;
     return out;
   }
 
@@ -1707,32 +1772,48 @@ const MAX_HUNTS_RESUMED_PER_PASS = 25;
 export async function recoverStuckOrders() {
   const now = Date.now();
   const FIVE_MIN = 5 * 60 * 1000;
-  const TWO_MIN = 2 * 60 * 1000;
 
   try {
-    // 1. Stuck in 'assigned' (partner never accepted) for > 2m
+    // 1. Offers nobody answered, well past their accept window. Normally the
+    //    offer's own timeout job does this; this catches the ones whose job was
+    //    lost. It used to take back every offer older than a fixed 2 minutes
+    //    with a blind write: live offers (windows go up to 5 min, 15 for
+    //    manual) were pulled from under the rider, and a rider accepting at
+    //    that moment left the order accepted but unassigned, stuck for good.
+    //    Now only past the window plus a minute's grace, through the same
+    //    conditional expiry the timeout job uses, one order at a time.
+    const windows = await getDispatchSettings().catch(() => ({}));
+    const riderWindowMs = (Number(windows.riderAcceptWindowSeconds) || 60) * 1000;
+    const manualWindowMs = (Number(windows.manualAcceptWindowSeconds) || 120) * 1000;
+    const GRACE_MS = 60 * 1000;
     const stuckAssigned = await prisma.foodOrder.findMany({
       where: {
         dispatchStatus: 'assigned',
         dispatchAcceptedAt: null,
-        dispatchAssignedAt: { lt: new Date(now - TWO_MIN) },
-        orderStatus: { notIn: ['delivered', 'cancelled_by_user', 'cancelled_by_restaurant'] },
+        dispatchAssignedAt: { lt: new Date(now - Math.min(riderWindowMs, manualWindowMs) - GRACE_MS) },
+        orderStatus: { notIn: ['delivered', 'cancelled_by_user', 'cancelled_by_restaurant', 'cancelled_by_admin'] },
       },
-      select: { id: true },
+      select: { id: true, order_id: true, dispatchDeliveryPartnerId: true, dispatchAssignedAt: true, awaitingManualAt: true },
       orderBy: { dispatchAssignedAt: 'asc' },
       take: 50,
     });
 
-    if (stuckAssigned.length > 0) {
-      logger.info(`Watchdog: Healing ${stuckAssigned.length} stuck assigned orders.`);
-      for (const order of stuckAssigned) {
-        await prisma.foodOrder.update({
-          where: { id: order.id },
-          data: { dispatchStatus: 'unassigned', dispatchDeliveryPartnerId: null },
-        });
+    let healed = 0;
+    for (const order of stuckAssigned) {
+      // An admin's assignment has the manual window; an automatic offer the rider's.
+      const windowMs = order.awaitingManualAt ? manualWindowMs : riderWindowMs;
+      if (now - new Date(order.dispatchAssignedAt).getTime() < windowMs + GRACE_MS) continue;
+      try {
+        const expired = await dispatchService.expireRiderOffer(order, order.dispatchDeliveryPartnerId);
+        if (!expired) continue; // accepted or changed meanwhile: leave it
+        healed += 1;
         await tryAutoAssign(order.id);
+      } catch (err) {
+        // One order must not stop the rest of the watchdog.
+        logger.error(`Watchdog: could not heal ${order.order_id || order.id}: ${err?.message || err}`);
       }
     }
+    if (healed) logger.info(`Watchdog: healed ${healed} offer(s) nobody answered.`);
 
     // 2. Clear old dispatching locks (cleanup in case of crash)
     await prisma.foodOrder.updateMany({
@@ -2928,8 +3009,12 @@ export async function listOrdersAdmin(query) {
     prisma.foodOrder.count({ where }),
   ]);
 
+  const cohorts = await orderCohortsOf(rows);
   const paginated = buildPaginatedResult({
-    docs: toOrders(rows).map((order) => normalizeOrderForClient(order)),
+    docs: toOrders(rows).map((order, i) => ({
+      ...normalizeOrderForClient(order),
+      orderCohort: cohorts.get(rows[i].id) || null,
+    })),
     total,
     page,
     limit,

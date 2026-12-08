@@ -617,6 +617,13 @@ export const adminAPI = {
   // Promotional/offer banners and admin coupons ending within the alert window.
   getEndingSoonAlerts: () =>
     apiClient.get("/food/admin/alerts/ending-soon", { contextModule: "admin" }),
+  // Every alert sent to this admin (kept by the server when it is sent).
+  getAdminAlertInbox: (params = {}) =>
+    apiClient.get("/food/admin/alerts/inbox", { params, contextModule: "admin" }),
+  dismissAdminAlert: (id) =>
+    apiClient.delete(`/food/admin/alerts/inbox/${encodeURIComponent(id)}`, { contextModule: "admin" }),
+  dismissAllAdminAlerts: () =>
+    apiClient.delete("/food/admin/alerts/inbox", { contextModule: "admin" }),
   getExpiredFssaiNotifications: (params = {}) =>
     apiClient.get("/food/admin/notifications/fssai-expired", {
       params,
@@ -1024,6 +1031,8 @@ export const adminAPI = {
   /** Body: any of { name, description, zoneIds, isActive }, plus expectedUpdatedAt. */
   updateCohort: (id, body) => apiClient.patch(`/food/admin/cohorts/${String(id)}`, body ?? {}, { contextModule: "admin" }),
   deleteCohort: (id) => apiClient.delete(`/food/admin/cohorts/${String(id)}`, { contextModule: "admin" }),
+  /** Archived cohort back: { zoneIds (2+, picked again), name?, description?, isActive? }. */
+  restoreCohort: (id, body) => apiClient.post(`/food/admin/cohorts/${String(id)}/restore`, body ?? {}, { contextModule: "admin" }),
   /** Restaurant report (admin). */
   getRestaurantReport: (params = {}) =>
     apiClient.get("/food/admin/reports/restaurants", {
@@ -1497,6 +1506,9 @@ export const adminAPI = {
     apiClient.get("/food/restaurant/onboarding-status"),
   getCities: (params = {}) =>
     apiClient.get("/food/admin/cities", { params, contextModule: "admin" }),
+  /** One city with its zones (shape, colour, counts, cohort). */
+  getCity: (id) =>
+    apiClient.get(`/food/admin/cities/${String(id)}`, { contextModule: "admin" }),
   createCity: (body = {}) =>
     apiClient.post("/food/admin/cities", body ?? {}, { contextModule: "admin" }),
   updateCity: (id, body = {}) =>

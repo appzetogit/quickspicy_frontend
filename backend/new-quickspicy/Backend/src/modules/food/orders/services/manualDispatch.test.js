@@ -357,12 +357,109 @@ test("a rider in another city's cohort is never assignable here, not even with a
 
     const id = await confirmedOrder();
     const { riders: list } = await listEligibleRiders(id);
-    const row = list.find((r) => r.id === shiva.id);
-    assert.ok(row, 'listed, so the admin sees why');
-    assert.equal(row.assignable, false);
-    assert.match(row.notAssignableReason, /cohort/);
+    // The picker lists only the zone's and its cohort's riders (195).
+    assert.ok(!list.some((r) => r.id === shiva.id), "another cohort's rider is not listed");
     await assert.rejects(() => assignRiderManually(id, shiva.id, null), /cohort/);
     await assert.rejects(() => assignRiderManually(id, shiva.id, null, { force: true, reason: 'short staffed' }), /cohort/);
     // A rider with no cohort in the same spot can still be given it.
     assert.doesNotMatch(list.find((r) => r.id === riders.amit.id)?.notAssignableReason || "", /cohort/);
+});
+
+test("the picker lists the zone's own riders, not other zones' riders of the city (195)", async () => {
+    const other = await prisma.foodZone.create({ data: { name: `${tag} Other`, coordinates: ELSEWHERE.ring, isActive: true } });
+    created.zones.push(other.id);
+    // A zone with no city record: the picker used to match riders by its name as the city.
+    const city = `${tag} Zone`;
+    const away = await makeRider(`Away${Date.now()}`, { at: ELSEWHERE });
+    await prisma.foodDeliveryPartner.update({ where: { id: away.id }, data: { city, zoneId: other.id } });
+    const home = await makeRider(`Home${Date.now()}`, { at: ELSEWHERE });
+    await prisma.foodDeliveryPartner.update({ where: { id: home.id }, data: { city, zoneId } });
+
+    const id = await confirmedOrder();
+    const ids = (await listEligibleRiders(id)).riders.map((r) => r.id);
+    assert.ok(ids.includes(home.id), "a rider of the order's zone is listed wherever they are");
+    assert.ok(!ids.includes(away.id), "another zone's rider is not");
+});
+
+test('a manual assignment is a real offer: the rider lists it with its id and expiry (200)', async () => {
+    const id = await confirmedOrder();
+    const rider = await makeRider(`Offer${Date.now()}`);
+    const res = await assignRiderManually(id, rider.id, null);
+    assert.ok(res.offerId);
+    const offer = (await orderRow(id)).dispatchOffers.find((o) => o.id === res.offerId);
+    assert.equal(offer?.action, 'offered');
+    assert.ok(offer.expiresAt && offer.expiresAt > offer.at, 'the offer runs out like an automatic one');
+
+    const list = await listOrdersAvailableDelivery(rider.id, {});
+    const mine = (list.data || []).find((o) => String(o._id || o.id) === id);
+    assert.ok(mine, 'the rider sees the request');
+    assert.equal(mine.offerId, res.offerId);
+    assert.ok(mine.offerExpiresAt, 'with the time left to accept');
+    await withdrawManualAssignment(id, null);
+});
+
+test("a Quick Spicy rider's number is refused as an outside rider (200)", async () => {
+    const id = await confirmedOrder();
+    const rider = await makeRider(`Own${Date.now()}`);
+    await assert.rejects(
+        () => assignExternalRider(id, 'admin-test', { name: 'Someone', phone: rider.phone }),
+        /Quick Spicy rider/,
+    );
+    assert.equal((await orderRow(id)).externalRiderName, null);
+});
+
+test('De-assign & Resend works before the rider has answered, and on an outside rider (202)', async () => {
+    const { deassignAndResendOrderAdmin } = await import('../../delivery/services/orderEmergencyRequest.service.js');
+
+    const pending = await confirmedOrder();
+    const rider = await makeRider(`Pending${Date.now()}`);
+    await assignRiderManually(pending, rider.id, null);
+    const res = await deassignAndResendOrderAdmin(pending, null);
+    assert.equal(res.deliveryPartnerId, rider.id);
+    const row = await orderRow(pending);
+    assert.notEqual(row.dispatchDeliveryPartnerId, rider.id);
+    assert.ok(row.dispatchOffers.some((o) => o.partnerId === rider.id && o.action === 'deassigned'), 'not asked again');
+    await assert.rejects(() => acceptOrderDelivery(pending, rider.id));
+
+    const outside = await confirmedOrder();
+    await assignExternalRider(outside, 'admin-test', { provider: 'Rapido', name: 'Ravi Kumar', phone: uniquePhone('7') });
+    await deassignAndResendOrderAdmin(outside, null);
+    const after = await orderRow(outside);
+    assert.equal(after.externalRiderName, null);
+    assert.notEqual(after.dispatchStatus, 'accepted');
+});
+
+test('admin order screens show the order cohort as "Name (CHT...)" (207)', async () => {
+    const { listOrdersAdmin, getOrderById } = await import('./order.service.js');
+    const id = await confirmedOrder();
+    const row = await orderRow(id);
+
+    // The zone is in no cohort: none.
+    assert.equal((await getOrderById(id, { admin: true })).orderCohort, null);
+
+    const city = await prisma.foodCity.create({ data: { name: `${tag} Ref City`, nameKey: `${tag} ref city`.toLowerCase() } });
+    created.cities.push(city.id);
+    const cohort = await prisma.foodRiderCohort.create({ data: { name: `${tag} Ref Cohort`, cityId: city.id } });
+    created.cohorts.push(cohort.id);
+    await prisma.foodRiderCohortZone.create({ data: { zoneId, cohortId: cohort.id } });
+    try {
+        // Not snapshotted yet: the cohort the zone is in now.
+        const live = (await getOrderById(id, { admin: true })).orderCohort;
+        assert.equal(live.label, `${cohort.name} (${cohort.code})`);
+        assert.match(live.code, /^CHT[0-9]{3,}$/);
+        assert.equal(live.current, true);
+        const listed = (await listOrdersAdmin({ search: row.orderId, limit: 5 })).orders.find((o) => o.orderId === row.orderId);
+        assert.equal(listed?.orderCohort?.code, cohort.code);
+
+        // The snapshot taken at dispatch wins over the zone's cohort now.
+        const other = await prisma.foodRiderCohort.create({ data: { name: `${tag} Old Cohort`, cityId: city.id } });
+        created.cohorts.push(other.id);
+        await prisma.foodOrder.update({ where: { id }, data: { cohortId: other.id } });
+        const snap = (await getOrderById(id, { admin: true })).orderCohort;
+        assert.equal(snap.code, other.code);
+        assert.equal(snap.current, false);
+    } finally {
+        await prisma.foodRiderCohortZone.deleteMany({ where: { zoneId } });
+        await prisma.foodOrder.update({ where: { id }, data: { cohortId: null } });
+    }
 });

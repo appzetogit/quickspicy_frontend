@@ -113,8 +113,11 @@ export const requestUserOtp = async (phone) => {
 
   const otp = await createOrUpdateOtp(phone);
   // TODO: integrate SMS provider here
-  const shouldExposeOtp =
-    config.nodeEnv !== "production" || config.useDefaultOtp;
+  // Only with the fixed test OTP switched on (USE_DEFAULT_OTP), where the code
+  // is no secret anyway. It used to be returned whenever NODE_ENV was not
+  // "production": on staging, or a mistyped NODE_ENV, anyone could read any
+  // account's login code from the response.
+  const shouldExposeOtp = config.useDefaultOtp;
   return shouldExposeOtp ? { otp } : {};
 };
 
@@ -145,11 +148,13 @@ export const applyUserReferral = async (userDoc, rawCode) => {
 
   const referrerId = referrer.id;
   const reward = Math.max(0, Number(settingsDoc.referralRewardUser) || 0);
+  // QA #122: the new customer used to get nothing. Their own reward, if set.
+  const refereeReward = Math.max(0, Number(settingsDoc.referralRewardReferee) || 0);
   const limit = Math.max(0, Number(settingsDoc.referralLimitUser) || 0);
 
-  if (reward <= 0 || limit <= 0 || Number(referrer.referralCount || 0) >= limit) {
+  if ((reward <= 0 && refereeReward <= 0) || limit <= 0 || Number(referrer.referralCount || 0) >= limit) {
     const reason =
-      reward <= 0 ? "reward_disabled" : limit <= 0 ? "limit_disabled" : "limit_reached";
+      reward <= 0 && refereeReward <= 0 ? "reward_disabled" : limit <= 0 ? "limit_disabled" : "limit_reached";
     await prisma.foodReferralLog.create({
       data: {
         referrerId,
@@ -186,8 +191,14 @@ export const applyUserReferral = async (userDoc, rawCode) => {
       refereeId: userDoc.id,
       referralLogId: log.id,
     }),
+    creditReferralReward(userDoc.id, refereeReward, {
+      role: "USER",
+      as: "referee",
+      referrerId,
+      referralLogId: log.id,
+    }),
   ]);
-  return { applied: true, reward, userDoc: updated };
+  return { applied: true, reward, refereeReward, userDoc: updated };
 };
 
 export const verifyUserOtpAndLogin = async (
@@ -348,8 +359,11 @@ export const requestRestaurantOtp = async (phone) => {
   await assertRestaurantLoginAllowed(phone);
   const otp = await createOrUpdateOtp(phone);
   // Only expose OTP in response when in default/dev mode — never in production with real SMS
-  const shouldExposeOtp =
-    config.nodeEnv !== "production" || config.useDefaultOtp;
+  // Only with the fixed test OTP switched on (USE_DEFAULT_OTP), where the code
+  // is no secret anyway. It used to be returned whenever NODE_ENV was not
+  // "production": on staging, or a mistyped NODE_ENV, anyone could read any
+  // account's login code from the response.
+  const shouldExposeOtp = config.useDefaultOtp;
   return shouldExposeOtp ? { otp } : {};
 };
 
@@ -497,8 +511,11 @@ export const requestDeliveryOtp = async (phone) => {
   await assertDeliveryLoginAllowed(phone);
   const otp = await createOrUpdateOtp(phone);
   // Only expose OTP in response when in default/dev mode — never in production with real SMS
-  const shouldExposeOtp =
-    config.nodeEnv !== "production" || config.useDefaultOtp;
+  // Only with the fixed test OTP switched on (USE_DEFAULT_OTP), where the code
+  // is no secret anyway. It used to be returned whenever NODE_ENV was not
+  // "production": on staging, or a mistyped NODE_ENV, anyone could read any
+  // account's login code from the response.
+  const shouldExposeOtp = config.useDefaultOtp;
   return shouldExposeOtp ? { otp } : {};
 };
 
@@ -1146,6 +1163,19 @@ export const refreshAccessToken = async (token) => {
     if (u.isActive === false) {
       // Same words as the login screen, so the app can show why.
       throw blockedAccountError(AuthError, await blockedAccountMessage(u.banReason), u.banReason);
+    }
+  }
+
+  // A removed or switched-off admin gets no new access token (the refresh used
+  // to slide forever, so a deleted sub-admin stayed signed in).
+  if (payload?.role === "ADMIN") {
+    const admin = await prisma.foodAdmin.findUnique({
+      where: { id: String(payload.userId) },
+      select: { isActive: true, isDeleted: true },
+    });
+    if (!admin || admin.isDeleted || admin.isActive === false) {
+      await prisma.foodRefreshToken.deleteMany({ where: { token } }).catch(() => {});
+      throw new AuthError("Your admin account is no longer active");
     }
   }
 

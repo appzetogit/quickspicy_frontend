@@ -79,6 +79,12 @@ router.use(async (req, _res, next) => {
             })
             : null;
         req.adminAccess = admin;
+        // A deleted or switched-off admin is out at once, not when their token
+        // runs out: the paths no permission covers (orders, restaurants, zones,
+        // search) used to stay readable to a removed sub-admin.
+        if (!admin || admin.isDeleted || admin.isActive === false) {
+            return next(new AuthError('Your admin account is no longer active'));
+        }
         // A sub-admin's whole request runs inside their city scope, which the
         // Prisma extension applies to every query on a city-bound model.
         // The zone picked in the admin header narrows what screens show, never
@@ -705,6 +711,7 @@ router.get('/cohorts/:id', cohortReaders, foundations.getCohort);
 router.post('/cohorts', requireAdminPermission('system_settings', 'create'), foundations.createCohort);
 router.patch('/cohorts/:id', requireAdminPermission('system_settings', 'edit'), foundations.updateCohort);
 router.delete('/cohorts/:id', requireAdminPermission('system_settings', 'delete'), foundations.deleteCohort);
+router.post('/cohorts/:id/restore', requireAdminPermission('system_settings', 'edit'), foundations.restoreCohort);
 router.patch('/delivery/:id/service-area', requireAdminPermission('delivery_management', 'edit'), foundations.setRiderServiceArea);
 router.get('/delivery/:id/documents', requireAdminPermission('delivery_management', 'view'), foundations.getRiderDocuments);
 router.patch('/delivery/:id/documents/:key', requireAdminPermission('delivery_management', 'edit'), foundations.reviewRiderDocument);
@@ -902,6 +909,23 @@ router.get('/alerts/ending-soon', async (req, res, next) => {
         return next(error);
     }
 });
+
+// Every alert sent to admins (notifyAdminsSafely keeps one row per admin), for
+// the bell and the Notifications page. Any admin, own rows only.
+const adminInbox = (fn) => async (req, res, next) => {
+    try {
+        const svc = await import('../../../../core/notifications/notification.service.js');
+        const owner = { ownerType: 'ADMIN', ownerId: String(req.user?.userId || '') };
+        return res.status(200).json({ success: true, message: 'OK', data: await fn(svc, owner, req) });
+    } catch (error) {
+        return next(error);
+    }
+};
+router.get('/alerts/inbox', adminInbox((svc, owner, req) =>
+    svc.getInboxNotifications({ ...owner, page: req.query.page, limit: req.query.limit || 50 })));
+router.delete('/alerts/inbox', adminInbox((svc, owner) => svc.dismissAllNotifications(owner)));
+router.delete('/alerts/inbox/:id', adminInbox((svc, owner, req) =>
+    svc.dismissNotification({ ...owner, notificationId: req.params.id })));
 
 // Order bill, running late, change to wallet, company UPI collection (opsMoney.routes.js).
 router.use(opsMoneyRoutes);

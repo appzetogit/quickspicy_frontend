@@ -30,6 +30,25 @@ New admin endpoints, for the admin panel or any admin tool. All are under
 - DELETE takes `:id` out of its group. A group left with a single restaurant is dissolved.
 - Customers see the other outlets at `GET /food/restaurant/restaurants/:id/outlets`. List cards carry `outletCount`.
 
+## Cities — `system_settings` (changes: super admin only)
+
+A **city has many zones**. Cities are made on Admin → Cities (`/admin/food/cities`); a city's page shows all its zones on one map, with Add Zone for that city and a link to its cohorts. Zone Setup lists zones grouped under their city. The zone form only picks an existing city (`cityId`); it no longer creates one.
+
+| Method | Path | Body / query | Returns |
+|---|---|---|---|
+| GET | `/cities` | `?q&isActive=true&limit` | `{ cities: [city] }` |
+| GET | `/cities/:id` | — | `{ city: { …city, zones: [{ id, name, isActive, color, coordinates, restaurantCount, riderCount, cohort: { id, code, name } \| null }] } }` |
+| POST | `/cities` | `{ name, state? }` | `{ city }` |
+| PATCH | `/cities/:id` | any of `{ name, state, isActive }` | `{ city }` — renaming also renames the city on its zones |
+| DELETE | `/cities/:id` | — | `{ id }` |
+
+`city` = `{ id, name, state, isActive, zoneCount, activeZoneCount, cohortCount, createdAt, updatedAt }`. Counts leave out deleted zones and cohorts.
+
+- Names are unique ignoring case and spaces ("Indore" and " indore " are one city). Max 80 characters.
+- A switched-off city takes no new zones ("… is switched off. Switch it on in Cities before adding zones to it.") or cohorts. Its existing zones keep working until each zone is switched off.
+- Delete is refused while the city has zones, and also when it only has deleted zones or cohorts that past orders and reports still refer to: switch it off instead.
+- A sub-admin sees only their own cities, read-only.
+
 ## Zones — `zone_setup` / `delivery_management`
 
 **Zones are flat (Dec 2026):** each city has its own zones, and cohorts group them for riders. A zone can't be drawn inside another: POST/PUT `/zones` and POST `/zones/bulk` with a non-null `parentZoneId` are 400 "Zones can't be drawn inside other zones. Draw it as a zone of its own and group zones with a cohort." (`parentZoneId: null` is still accepted.) Every small zone that existed was made a zone of its own by migration `20261202100000_flat_zones`; where it overlaps the zone it used to be inside, a point is matched to the smaller zone. The rest of this section describes the old small-zone rules, which only apply to rows that still have a `parentZoneId`.
@@ -94,7 +113,7 @@ For every automatic offer, in the manual picker, and again when a rider accepts:
 - The order's zone (the restaurant's) is looked up through its main zone. **In an active cohort:** only that cohort's riders (the picker's `zoneBlock` says why others are out: "In another cohort, not …", "Not in cohort …"). **In a switched-off cohort:** nobody automatically, and admins are alerted. **In no cohort:** not limited by cohorts.
 - A rider with no cohort only gets orders from zones in no cohort, and a rider in a cohort only from their cohort's zones: never from a zone in no cohort or in another city, however close (picker: "In a cohort that does not include this zone"). While their cohort is switched off they get no automatic offers at all.
 - Small zones and "riders from this zone only" still apply on top; a cohort rider counts as serving every main zone of their cohort.
-- Admins can still assign by hand outside the cohort with a reason (logged). A rider accepting an offer after their cohort changed is refused: "This order is no longer in your delivery area."
+- Manual assign lists only riders who can serve the order: the zone's own riders, its cohort's riders and riders inside the zone (an order with no zone: the city's). Another cohort's riders are never listed or accepted. A rider outside the zone may still be assigned with a reason (logged); an outside (non-Quick Spicy) rider gets no app request. A rider accepting an offer after their cohort changed is refused: "This order is no longer in your delivery area."
 - The order stores `cohortId` the first time a rider is given it.
 
 ## Zone-restricted dispatch — `delivery_management`

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { MapPin, ArrowLeft, Save, X, Shapes, Search, Plus } from "lucide-react"
 import { adminAPI } from "@food/api"
-import CityPicker from "@food/components/admin/zones/CityPicker"
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@food/components/ui/dialog"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Loader } from "@googlemaps/js-api-loader"
 import { PlaceDetails, PlaceSuggestions } from "@food/utils/placesNew"
@@ -19,6 +19,18 @@ export default function AddZone() {
   const isEditMode = !!id && !window.location.pathname.includes('/view/')
   // Zones are flat (no zones inside zones), so a new zone never has a parent.
   const presetParent = ""
+  // Coming from a city's page ("Add zone in <city>"): that city is chosen.
+  const presetCityId = (() => {
+    try {
+      const v = new URLSearchParams(window.location.search).get("cityId") || ""
+      return /^[0-9a-f]{24}$/i.test(v) ? v : ""
+    } catch {
+      return ""
+    }
+  })()
+  // Cities come from the Cities screen; a zone only picks one of them.
+  const [cityOptions, setCityOptions] = useState([])
+  const [cityLoadError, setCityLoadError] = useState("")
   const mapRef = useRef(null)
   const mapInstanceRef = useRef(null)
   const polygonRef = useRef(null)
@@ -28,19 +40,45 @@ export default function AddZone() {
   const polygonListenersRef = useRef([])
   const isDrawingRef = useRef(false)
   const coordinatesRef = useRef([])
+  const savedBoundaryRef = useRef([])
+  const savedNameRef = useRef("")
   
   const [googleMapsApiKey, setGoogleMapsApiKey] = useState("")
   const [mapLoading, setMapLoading] = useState(true)
   const [loading, setLoading] = useState(false)
+  const [saveMessage, setSaveMessage] = useState("")
+  const [recentlySavedZones, setRecentlySavedZones] = useState([])
+  const [boundaryChange, setBoundaryChange] = useState(null)
+  // A zone saved earlier on this Add Zone page whose points were dragged:
+  // { zone, coords }. Same confirm dialog as editing a saved zone.
+  const [savedZoneChange, setSavedZoneChange] = useState(null)
+  const [boundaryError, setBoundaryError] = useState("")
   
+  useEffect(() => {
+    let alive = true
+    adminAPI
+      .getCities({ limit: 500 })
+      .then((res) => {
+        if (!alive) return
+        const list = res?.data?.data?.cities || []
+        setCityOptions(list)
+        // The city from the link: fill in its name too.
+        const preset = list.find((c) => String(c.id || c._id) === presetCityId)
+        if (preset) setFormData((prev) => (prev.cityId === presetCityId ? { ...prev, city: preset.name } : prev))
+      })
+      .catch(() => alive && setCityLoadError("Could not load cities"))
+    return () => {
+      alive = false
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Form state
   const [formData, setFormData] = useState({
     country: "India",
     zoneName: "",
     unit: "kilometer",
     city: "",
-    cityId: "",
-    createCity: false,
+    cityId: presetCityId,
     // "" means follow the platform switch, which is not the same as off.
     codEnabled: "",
     codMinDeliveredOrders: "0",
@@ -139,16 +177,11 @@ export default function AddZone() {
     }
   }, [mapLoading])
 
-  // Draw existing polygon when in edit mode and coordinates are loaded
+  // Draw the saved boundary when both the map and the zone have loaded.
   useEffect(() => {
-    if (isEditMode && coordinates.length >= 3 && mapInstanceRef.current && window.google && !mapLoading) {
-      debugLog("Drawing existing polygon in edit mode, coordinates:", coordinates.length)
-      setTimeout(() => {
-        if (mapInstanceRef.current && window.google) {
-          setIsDrawing(false)
-          drawExistingPolygon(window.google, mapInstanceRef.current, coordinates)
-        }
-      }, 500)
+    if (isEditMode && coordinates.length >= 3 && !mapLoading && !isDrawingRef.current &&
+        !polygonRef.current && mapInstanceRef.current && window.google) {
+      drawExistingPolygon(window.google, mapInstanceRef.current, coordinates)
     }
   }, [isEditMode, coordinates.length, mapLoading])
 
@@ -175,12 +208,13 @@ export default function AddZone() {
       const response = await adminAPI.getZoneById(id)
       if (response.data?.success && response.data.data?.zone) {
         const zoneData = response.data.data.zone
+        savedBoundaryRef.current = zoneData.coordinates || []
+        savedNameRef.current = zoneData.name || zoneData.zoneName || ""
         setFormData({
           country: zoneData.country || "India",
           zoneName: zoneData.name || zoneData.zoneName || "",
           city: zoneData.cityRef?.name || zoneData.city || "",
           cityId: zoneData.cityId || "",
-          createCity: false,
           // null is a real stored value here, so it must not collapse to "off".
           codEnabled:
             zoneData.codEnabled === true
@@ -343,21 +377,36 @@ export default function AddZone() {
       const isParent = parentId && String(zone._id || zone.id) === parentId
       const isSibling = parentId && String(zone.parentZoneId || "") === parentId
       const color = zoneColor(zone, existingZones.indexOf(zone))
+      // A zone saved a moment ago on this page: its points can be dragged
+      // (not while a new zone is being drawn), and a change asks to be saved.
+      const justSaved = !isEditMode && !isDrawing &&
+        recentlySavedZones.some((z) => String(z.id || z._id) === String(zone.id || zone._id))
       const polygon = new google.maps.Polygon({
         paths: path,
         strokeColor: color,
-        strokeOpacity: isParent || isSibling ? 0.95 : 0.6,
-        strokeWeight: isParent ? 4 : isSibling ? 3 : 2,
+        strokeOpacity: justSaved || isParent || isSibling ? 0.95 : 0.6,
+        strokeWeight: isParent ? 4 : isSibling || justSaved ? 3 : 2,
         fillColor: color,
-        fillOpacity: isParent ? 0.04 : 0.15, // Lighter opacity so new zone stands out
-        editable: false, // Not editable
+        fillOpacity: isParent ? 0.04 : justSaved ? 0.25 : 0.15, // Lighter opacity so new zone stands out
+        editable: justSaved,
         draggable: false,
         clickable: true,
-        zIndex: isParent ? 0 : 1 // The new zone still appears on top
+        zIndex: isParent ? 0 : justSaved ? 2 : 1 // The new zone still appears on top
       })
 
       polygon.setMap(map)
       existingZonesPolygonsRef.current.push(polygon)
+      if (justSaved) {
+        const onEdit = () => {
+          if (isDrawingRef.current) return
+          setBoundaryError("")
+          setSavedZoneChange({ zone, coords: extractCoordinatesFromPath(polygon.getPath()) })
+        }
+        const ring = polygon.getPath()
+        google.maps.event.addListener(ring, 'set_at', onEdit)
+        google.maps.event.addListener(ring, 'insert_at', onEdit)
+        google.maps.event.addListener(ring, 'remove_at', onEdit)
+      }
 
       // Add info window on click
       const infoWindow = new google.maps.InfoWindow({
@@ -388,7 +437,7 @@ export default function AddZone() {
     if (!mapLoading && mapInstanceRef.current && existingZones.length > 0 && window.google) {
       drawExistingZonesOnMap(window.google, mapInstanceRef.current)
     }
-  }, [existingZones, mapLoading, formData.zoneType, formData.parentZoneId])
+  }, [existingZones, mapLoading, formData.zoneType, formData.parentZoneId, recentlySavedZones, isDrawing])
 
   // Zones drawn earlier in this session, in their colours. Not editable; a
   // click on one while drawing is a point of the new zone, as with saved ones.
@@ -417,15 +466,29 @@ export default function AddZone() {
   }, [drafts, draftErrors, mapLoading])
 
   const resetCurrentZone = () => {
-    clearDrawing()
+    resetBoundary()
     setFormData((prev) => ({ ...prev, zoneName: "", color: "" }))
     setHexDraft("")
+  }
+
+  const continueAfterCreate = (savedZones, message) => {
+    const cityZone = savedZones[0]
+    setExistingZones((prev) => [...prev, ...savedZones])
+    setRecentlySavedZones(savedZones)
+    setDrafts([])
+    setDraftErrors({})
+    resetCurrentZone()
+    if (cityZone.cityId) {
+      setFormData((prev) => ({ ...prev, cityId: cityZone.cityId, city: cityZone.city }))
+    }
+    setSaveMessage(`${message}. You can draw another zone in the same city.`)
   }
 
   // "Add Another Zone": the zone on the form joins the list, the form is
   // cleared for the next one (next palette colour).
   const addCurrentToDrafts = () => {
     if (!formData.zoneName.trim()) return alert("Enter this zone's name first")
+    if (isDrawingRef.current) return alert("Finish Shape before adding another zone")
     if (coordinatesRef.current.length < 3) return alert("Draw at least 3 points for this zone first")
     if (hexDraft.trim() && !normalizeHex(hexDraft)) return alert("Zone colour must be a HEX code like #FF6B00")
     draftKeyRef.current += 1
@@ -444,6 +507,7 @@ export default function AddZone() {
 
   // Back onto the form to fix it; whatever is on the form goes into the list.
   const editDraft = (key) => {
+    if (isDrawingRef.current) return alert("Finish Shape or stop drawing before switching zones")
     const d = drafts.find((x) => x.key === key)
     if (!d) return
     const hasCurrent = formData.zoneName.trim() && coordinatesRef.current.length >= 3
@@ -456,7 +520,7 @@ export default function AddZone() {
       rest = [...rest, { key: `d${draftKeyRef.current}`, name: formData.zoneName.trim(), color: drawColor, coordinates: coordinatesRef.current.map((c) => ({ ...c })) }]
     }
     setDrafts(rest)
-    clearDrawing()
+    resetBoundary()
     setFormData((prev) => ({ ...prev, zoneName: d.name, color: d.color }))
     setHexDraft(d.color)
     setDraftErrors((prev) => {
@@ -534,16 +598,18 @@ export default function AddZone() {
     }
   }
 
-  // While drawing, the first point closes the shape once there are three; it
-  // is drawn larger and green then. The other points let clicks through to
-  // the map, so a click near one still adds a point instead of vanishing.
+  // Every point can be dragged. Clicking the green first point still closes
+  // the shape once there are at least three points.
   const createVertexMarker = (google, map, position, index, canClose) => {
     const closer = index === 0 && canClose
+    const drawing = isDrawingRef.current
+    const polygon = polygonRef.current
     const marker = new google.maps.Marker({
       position,
       map,
-      clickable: closer,
-      cursor: closer ? "pointer" : undefined,
+      clickable: true,
+      draggable: true,
+      cursor: "grab",
       icon: {
         path: google.maps.SymbolPath.CIRCLE,
         scale: closer ? 11 : 8,
@@ -553,9 +619,35 @@ export default function AddZone() {
         strokeWeight: 2
       },
       zIndex: closer ? 1001 : 1000,
-      title: closer ? "Click to close the shape" : `Point ${index + 1}`
+      title: closer ? "Drag to move or click to close the shape" : `Drag point ${index + 1} to move it`
     })
     if (closer) marker.addListener('click', () => handleFinishDrawing())
+    if (drawing) {
+      const isCurrentDraftPoint = () => isDrawingRef.current && pathMarkersRef.current[index] === marker
+      marker.addListener("drag", (event) => {
+        if (isCurrentDraftPoint() && event.latLng) {
+          draftPolylineRef.current?.getPath().setAt(index, event.latLng)
+        }
+      })
+      marker.addListener("dragend", (event) => {
+        if (!isCurrentDraftPoint() || !event.latLng) return
+        const moved = {
+          latitude: Number(event.latLng.lat().toFixed(6)),
+          longitude: Number(event.latLng.lng().toFixed(6)),
+        }
+        const nextCoords = coordinatesRef.current.map((coord, i) => i === index ? moved : coord)
+        coordinatesRef.current = nextCoords
+        setCoordinates(nextCoords)
+        updateDraftPath(google, map, nextCoords)
+        checkShapeOverlap(nextCoords)
+      })
+    } else if (polygon) {
+      marker.addListener("dragend", (event) => {
+        if (polygonRef.current === polygon && event.latLng) {
+          polygon.getPath().setAt(index, event.latLng)
+        }
+      })
+    }
     return marker
   }
 
@@ -678,9 +770,11 @@ export default function AddZone() {
 
     const handlePolygonEdit = () => {
       const nextCoords = extractCoordinatesFromPath(polygon.getPath())
+      coordinatesRef.current = nextCoords
       setCoordinates(nextCoords)
       renderPathMarkers(google, map, nextCoords)
       checkShapeOverlap(nextCoords)
+      if (isEditMode) reviewBoundaryChange(nextCoords)
     }
 
     const polygonPath = polygon.getPath()
@@ -732,7 +826,7 @@ export default function AddZone() {
       strokeWeight: 3,
       fillColor: drawColorRef.current,
       fillOpacity: 0.35,
-      editable: true,
+      editable: !isEditMode,
       draggable: false,
       clickable: false
     })
@@ -740,11 +834,6 @@ export default function AddZone() {
     polygon.setMap(map)
     polygonRef.current = polygon
     
-    // Ensure polygon is editable
-    polygon.setEditable(true)
-    polygon.setDraggable(false)
-    debugLog("Polygon created and set to editable:", polygon.getEditable())
-
     // Fit map to polygon bounds
     const bounds = new google.maps.LatLngBounds()
     path.forEach(latLng => bounds.extend(latLng))
@@ -824,6 +913,86 @@ export default function AddZone() {
     setIsDrawing(false)
     drawExistingPolygon(window.google, mapInstanceRef.current, coordinatesRef.current)
     checkShapeOverlap(coordinatesRef.current)
+    if (isEditMode) reviewBoundaryChange(coordinatesRef.current)
+  }
+
+  const reviewBoundaryChange = (coords) => {
+    const saved = savedBoundaryRef.current
+    if (saved.length === coords.length && coords.every((point, index) =>
+      point.latitude === saved[index].latitude && point.longitude === saved[index].longitude
+    )) return
+    setBoundaryError("")
+    setBoundaryChange(coords)
+  }
+
+  const cancelBoundaryChange = () => {
+    const saved = savedBoundaryRef.current
+    coordinatesRef.current = saved
+    setCoordinates(saved)
+    setBoundaryChange(null)
+    setBoundaryError("")
+    if (window.google && mapInstanceRef.current) {
+      drawExistingPolygon(window.google, mapInstanceRef.current, saved)
+      checkShapeOverlap(saved)
+    }
+  }
+
+  const confirmBoundaryChange = async () => {
+    if (!boundaryChange || loading) return
+    setLoading(true)
+    setBoundaryError("")
+    try {
+      const response = await adminAPI.updateZone(id, {
+        coordinates: boundaryChange,
+        ...(loadedVersion ? { expectedUpdatedAt: loadedVersion } : {}),
+      })
+      const { zone, restaurantsOutside = [] } = response.data.data
+      savedBoundaryRef.current = zone.coordinates
+      setLoadedVersion(zone.updatedAt)
+      setBoundaryChange(null)
+      setSaveMessage(restaurantsOutside.length
+        ? `Boundary saved. ${restaurantsOutside.length} assigned restaurant(s) are now outside the boundary.`
+        : "Zone boundary saved.")
+    } catch (error) {
+      setBoundaryError(error?.response?.data?.message || "Could not save the boundary. Try again or cancel.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Cancel: the zone goes back to its saved shape.
+  const cancelSavedZoneChange = () => {
+    setSavedZoneChange(null)
+    setBoundaryError("")
+    if (window.google && mapInstanceRef.current) drawExistingZonesOnMap(window.google, mapInstanceRef.current)
+  }
+
+  // Confirm: save the dragged shape. A save from an old copy is refused by the
+  // server (expectedUpdatedAt), like any other zone edit.
+  const confirmSavedZoneChange = async () => {
+    if (!savedZoneChange || loading) return
+    const { zone, coords } = savedZoneChange
+    const zoneId = String(zone.id || zone._id)
+    setLoading(true)
+    setBoundaryError("")
+    try {
+      const response = await adminAPI.updateZone(zoneId, {
+        coordinates: coords,
+        ...(zone.updatedAt ? { expectedUpdatedAt: zone.updatedAt } : {}),
+      })
+      const { zone: saved, restaurantsOutside = [] } = response.data.data
+      const swap = (list) => list.map((z) => (String(z.id || z._id) === zoneId ? { ...z, ...saved } : z))
+      setExistingZones(swap)
+      setRecentlySavedZones(swap)
+      setSavedZoneChange(null)
+      setSaveMessage(restaurantsOutside.length
+        ? `${saved.name || zone.name} saved. ${restaurantsOutside.length} assigned restaurant(s) are now outside its boundary.`
+        : `${saved.name || zone.name} boundary saved.`)
+    } catch (error) {
+      setBoundaryError(error?.response?.data?.message || "Could not save the boundary. Try again or cancel.")
+    } finally {
+      setLoading(false)
+    }
   }
 
   // Enter closes the shape while drawing.
@@ -861,6 +1030,10 @@ export default function AddZone() {
     if (!isDrawingRef.current && coordinatesRef.current.length >= 3) {
       if (!window.confirm("Remove this zone's boundary from the map? You will need to draw it again before saving.")) return
     }
+    resetBoundary()
+  }
+
+  const resetBoundary = () => {
     previousShapeRef.current = null
     coordinatesRef.current = []
     isDrawingRef.current = false
@@ -943,7 +1116,7 @@ export default function AddZone() {
   const handleSaveAll = async () => {
     const isSmall = formData.zoneType === "small"
     if (isSmall && !formData.parentZoneId) return alert("Pick the main zone these small zones are inside")
-    if (!isSmall && !formData.cityId && !formData.createCity) return alert("Pick the city these zones are in, or add it as a new city")
+    if (!isSmall && !formData.cityId) return alert("Pick the city these zones are in. A new city is added in Cities.")
     const hasCurrent = formData.zoneName.trim() || coordinatesRef.current.length > 0
     if (hasCurrent && hexDraft.trim() && !normalizeHex(hexDraft)) return alert("Zone colour must be a HEX code like #FF6B00")
     const list = [
@@ -960,9 +1133,7 @@ export default function AddZone() {
         unit: formData.unit || "kilometer",
         ...(isSmall
           ? { parentZoneId: formData.parentZoneId }
-          : formData.cityId
-            ? { cityId: formData.cityId }
-            : { city: formData.city.trim(), createCity: formData.createCity }),
+          : { cityId: formData.cityId }),
         codEnabled: formData.codEnabled === "on" ? true : formData.codEnabled === "off" ? false : null,
         codMinDeliveredOrders: Number(formData.codMinDeliveredOrders) || 0,
         zones: list.map((z) => ({
@@ -972,8 +1143,7 @@ export default function AddZone() {
         })),
       }
       const response = await adminAPI.createZonesBulk(body)
-      alert(response?.data?.message || `${list.length} zones created`)
-      navigate("/admin/food/zone-setup")
+      continueAfterCreate(response.data.data.zones, response.data.message)
     } catch (error) {
       const errors = error?.response?.data?.data?.errors
       if (Array.isArray(errors) && errors.length) {
@@ -993,6 +1163,9 @@ export default function AddZone() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (loading) return
+    setSaveMessage("")
+    if (isDrawingRef.current) return alert("Finish Shape before saving")
 
     if (!isEditMode && drafts.length > 0) return handleSaveAll()
 
@@ -1026,8 +1199,8 @@ export default function AddZone() {
         return
       }
       // A small zone takes its main zone's city.
-      if (!isSmall && !formData.cityId && !formData.createCity) {
-        alert("Pick the city this zone is in, or add it as a new city")
+      if (!isSmall && !formData.cityId) {
+        alert("Pick the city this zone is in. A new city is added in Cities.")
         setLoading(false)
         return
       }
@@ -1055,13 +1228,8 @@ export default function AddZone() {
         country: formData.country,
         unit: formData.unit || "kilometer",
         coordinates: validCoordinates,
-        // An existing city by id, or a typed name the server matches to one;
-        // createCity only when the admin chose to add a new city.
-        ...(isSmall
-          ? {}
-          : formData.cityId
-            ? { cityId: formData.cityId }
-            : { city: formData.city.trim(), createCity: formData.createCity }),
+        // Always an existing city, by id: cities are made in Cities.
+        ...(isSmall ? {} : { cityId: formData.cityId }),
         parentZoneId: isSmall ? formData.parentZoneId : null,
         // Three states, and null is one of them: "not decided here, follow
         // the platform". Sending false instead would switch COD off in every
@@ -1097,7 +1265,8 @@ export default function AddZone() {
         // Create new zone
         const response = await adminAPI.createZone(zoneData)
         debugLog("Zone created successfully:", response)
-        alert("Zone created successfully!")
+        continueAfterCreate([response.data.data.zone], response.data.message)
+        return
       }
       navigate("/admin/food/zone-setup")
     } catch (error) {
@@ -1155,6 +1324,32 @@ export default function AddZone() {
           </div>
         </div>
 
+        {saveMessage && (
+          <div className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
+            <p role="status">{saveMessage}</p>
+            {recentlySavedZones.map((zone) => (
+              <a key={zone.id} href={`/admin/food/zone-setup/edit/${zone.id}`} className="mr-4 inline-block font-medium underline">
+                Edit {zone.name}
+              </a>
+            ))}
+          </div>
+        )}
+        <Dialog open={Boolean(boundaryChange || savedZoneChange)} onOpenChange={(open) => {
+          if (!open && !loading) (savedZoneChange ? cancelSavedZoneChange : cancelBoundaryChange)()
+        }}>
+          <DialogContent className="max-w-md bg-white">
+            <DialogTitle>
+              You have made changes to {savedZoneChange ? (savedZoneChange.zone.name || savedZoneChange.zone.zoneName) : savedNameRef.current}. Do you want to save changes?
+            </DialogTitle>
+            {boundaryError && <p role="alert" className="text-sm text-red-700">{boundaryError}</p>}
+            <DialogFooter>
+              <button type="button" disabled={loading} onClick={savedZoneChange ? cancelSavedZoneChange : cancelBoundaryChange} className="rounded-lg border px-4 py-2">Cancel</button>
+              <button type="button" disabled={loading} onClick={savedZoneChange ? confirmSavedZoneChange : confirmBoundaryChange} className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
+                {loading ? "Saving..." : "Confirm"}
+              </button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <form onSubmit={handleSubmit}>
           <div className="grid grid-cols-1 gap-6 xl:h-[calc(100vh-220px)] xl:grid-rows-[2fr_3fr]">
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
@@ -1249,15 +1444,31 @@ export default function AddZone() {
                   <label className="block text-sm font-semibold text-slate-700 mb-2">
                     City <span className="text-red-500">*</span>
                   </label>
-                  <CityPicker
-                    value={{ cityId: formData.cityId, name: formData.city, createCity: formData.createCity }}
-                    onChange={(c) =>
-                      setFormData((prev) => ({ ...prev, city: c.name, cityId: c.cityId, createCity: c.createCity }))
-                    }
-                  />
+                  <select
+                    value={formData.cityId}
+                    onChange={(e) => {
+                      const c = cityOptions.find((x) => String(x.id || x._id) === e.target.value)
+                      setFormData((prev) => ({ ...prev, cityId: e.target.value, city: c?.name || "" }))
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    required
+                  >
+                    <option value="">Choose a city…</option>
+                    {cityOptions
+                      // Switched-off cities take no new zones; a zone already in one keeps it.
+                      .filter((c) => c.isActive || String(c.id || c._id) === String(formData.cityId))
+                      .map((c) => (
+                        <option key={c.id || c._id} value={c.id || c._id}>
+                          {c.name}{c.state ? `, ${c.state}` : ""} ({c.zoneCount || 0} zone{c.zoneCount === 1 ? "" : "s"}){c.isActive ? "" : " — inactive"}
+                        </option>
+                      ))}
+                  </select>
                   <p className="mt-1 text-xs text-slate-500">
-                    Each zone is drawn on its own in the city. Group zones for riders on the Cohorts page.
+                    A city has many zones; this zone is one area of it. City missing?{" "}
+                    <a href="/admin/food/cities" target="_blank" rel="noreferrer" className="text-blue-700 underline">Add it in Cities</a>
+                    , then reload this list.
                   </p>
+                  {cityLoadError ? <p className="mt-1 text-xs text-red-600">{cityLoadError}</p> : null}
                 </div>
 
                 <div>
@@ -1427,8 +1638,12 @@ export default function AddZone() {
                       </p>
                     </div>
                   </div>
-                  <p className={`mt-4 text-sm font-medium ${coordinates.length < 3 || overlapNotice ? "text-amber-700" : "text-emerald-700"}`}>
-                    {coordinates.length < 3 ? "Minimum 3 points required" : overlapNotice ? "Overlaps another zone" : "Polygon ready to save"}
+                  <p className={`mt-4 text-sm font-medium ${isDrawing || coordinates.length < 3 || overlapNotice ? "text-amber-700" : "text-emerald-700"}`}>
+                    {coordinates.length < 3
+                      ? "Minimum 3 points required"
+                      : overlapNotice
+                        ? "Overlaps another zone"
+                        : isDrawing ? "Add more points or select Finish Shape" : "Polygon ready to save"}
                   </p>
                   {overlapNotice ? (
                     <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -1442,7 +1657,7 @@ export default function AddZone() {
                   <div className="mt-3 space-y-3 text-sm leading-6 text-slate-600">
                     <p>Use Start Drawing to begin a new boundary. To change a saved one, drag its points; Redraw Boundary replaces it.</p>
                     <p>Use Undo Point to remove the most recent click.</p>
-                    <p>Close the shape by clicking the green first point, pressing Enter, or Finish Shape.</p>
+                    <p>Drag any point to adjust the boundary while drawing. Click the green first point, press Enter, or select Finish Shape to close it.</p>
                     <p>Then drag the polygon's points directly on the map.</p>
                   </div>
                 </div>
@@ -1506,6 +1721,7 @@ export default function AddZone() {
                       type="submit"
                       disabled={
                         loading ||
+                        isDrawing ||
                         !formData.country ||
                         (!isEditMode && drafts.length > 0 ? false : coordinates.length < 3 || !formData.zoneName)
                       }
@@ -1562,7 +1778,7 @@ export default function AddZone() {
               onClick={() => navigate("/admin/food/zone-setup")}
               className="px-6 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors"
             >
-              Cancel
+              {saveMessage ? "Back to Zone Setup" : "Cancel"}
             </button>
           </div>
         </form>

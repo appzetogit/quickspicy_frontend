@@ -257,6 +257,22 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
               </div>
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                  <Package className="w-4 h-4" />
+                  Order Cohort
+                </p>
+                <p className="text-sm font-medium text-slate-900">
+                  {order.orderCohort ? (
+                    <>
+                      {order.orderCohort.name}{" "}
+                      <span className="font-mono text-xs text-slate-600">({order.orderCohort.code})</span>
+                    </>
+                  ) : (
+                    <span className="text-slate-500">No cohort (zone not in a cohort)</span>
+                  )}
+                </p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-2">
                   <Calendar className="w-4 h-4" />
                   Order Date
                 </p>
@@ -630,7 +646,14 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
                 {order.deliveryPartnerName && (
                   <div className="space-y-1">
                     <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Name</p>
-                    <p className="text-sm font-medium text-slate-900">{order.deliveryPartnerName}</p>
+                    <p className="text-sm font-medium text-slate-900">
+                      {order.deliveryPartnerName}
+                      {order.isOutsideRider ? (
+                        <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                          Outside rider{order.outsideRiderProvider ? ` · ${order.outsideRiderProvider}` : ""}
+                        </span>
+                      ) : null}
+                    </p>
                   </div>
                 )}
                 {order.deliveryPartnerPhone && (

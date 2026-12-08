@@ -723,6 +723,8 @@ export default function OrdersPage({ statusKey = "all" }) {
         order.deliveryPartnerPhone ||
         dp?.phone ||
         ""
+      // An outside rider (Rapido, Shadowfax...) an admin gave the order to (201).
+      const outsideRider = order.dispatch?.externalRider || (dp?.isExternal ? dp : null)
 
       const items = Array.isArray(order.items)
         ? order.items.map((item) => ({
@@ -779,6 +781,10 @@ export default function OrdersPage({ statusKey = "all" }) {
         })(),
         deliveryPartnerName,
         deliveryPartnerPhone,
+        isOutsideRider: Boolean(outsideRider),
+        outsideRiderProvider: outsideRider?.provider || "",
+        // "Name (CHT001)": the cohort the order belongs to (null: zone in no cohort).
+        orderCohort: order.orderCohort || null,
         deliveryType: order.deliveryType || "Home Delivery",
         orderOtp: order.deliveryOtp,
         address: order.address || order.customerAddress || order.deliveryAddress,
