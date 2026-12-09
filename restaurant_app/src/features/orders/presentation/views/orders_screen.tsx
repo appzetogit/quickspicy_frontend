@@ -264,17 +264,22 @@ export function OrdersScreen() {
             <View
               pointerEvents="none"
               style={{
+                // Sits on the bell's top-right corner (bell spans 12–36 in this 48 box) so the icon stays visible.
                 position: 'absolute',
-                right: 12,
-                top: 12,
-                padding: 4,
-                backgroundColor: AppColors.primary,
-                borderRadius: 999,
+                right: 4,
+                top: 4,
+                height: 18,
                 minWidth: 18,
+                paddingHorizontal: 4,
+                backgroundColor: AppColors.primary,
+                borderRadius: 9,
+                borderWidth: 1.5,
+                borderColor: Colors.white,
                 alignItems: 'center',
+                justifyContent: 'center',
               }}
             >
-              <Text style={{ color: Colors.white, fontSize: 10, fontWeight: 'bold', lineHeight: 12 }}>
+              <Text style={{ color: Colors.white, fontSize: 9, fontWeight: 'bold', lineHeight: 11 }}>
                 {unreadCount > 9 ? '9+' : `${unreadCount}`}
               </Text>
             </View>

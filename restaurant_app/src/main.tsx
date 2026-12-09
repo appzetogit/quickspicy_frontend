@@ -36,10 +36,8 @@ export function main() {
   // 'Uncaught zone error: …' path.
   const defaultHandler = ErrorUtils.getGlobalHandler();
   ErrorUtils.setGlobalHandler((error, isFatal) => {
-    if (__DEV__) {
-      console.log(`Uncaught error: ${error}\n${(error as Error | null)?.stack ?? ''}`);
-      defaultHandler(error, isFatal);
-    }
+    console.error(`Uncaught error (fatal=${isFatal}): ${error}\n${(error as Error | null)?.stack ?? ''}`);
+    if (__DEV__) defaultHandler(error, isFatal);
   });
 
   try {
@@ -58,7 +56,7 @@ export function main() {
   });
 
   return function Root() {
-    const [loaded] = useFonts({
+    const [loaded, fontError] = useFonts({
       Poppins_100Thin,
       Poppins_200ExtraLight,
       Poppins_300Light,
@@ -69,6 +67,7 @@ export function main() {
       Poppins_800ExtraBold,
       Poppins_900Black,
     });
+    if (fontError) console.error(`Font load failed: ${fontError}`);
     React.useEffect(() => {
       if (loaded) void SplashScreenNative.hideAsync().catch(() => {});
     }, [loaded]);

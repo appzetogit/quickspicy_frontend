@@ -43,7 +43,7 @@ export function main() {
     .catch(() => {});
 
   return function Root() {
-    const [loaded] = useFonts({
+    const [loaded, fontError] = useFonts({
       Poppins_100Thin,
       Poppins_200ExtraLight,
       Poppins_300Light,
@@ -54,6 +54,7 @@ export function main() {
       Poppins_800ExtraBold,
       Poppins_900Black,
     });
+    if (fontError) console.error(`Font load failed: ${fontError}`);
     React.useEffect(() => {
       if (loaded) void SplashScreenNative.hideAsync().catch(() => {});
     }, [loaded]);

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions, type TextStyle } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Text } from '../../../../ui/Text';
@@ -146,7 +147,6 @@ export function OnboardingScreen() {
         </Text>
         <View style={{ flex: 1 }} />
         <StartButton
-          animating={isButtonAnimating}
           onTap={() => void handleStartTap()}
           onSurface={onSurface}
           surface={theme.colorScheme.surface}
@@ -224,79 +224,89 @@ export function OnboardingScreen() {
   );
 }
 
+const KNOB = 48;
+
+/** Slide-to-start: drag the knob right past 70% of the track to continue; otherwise it springs back. */
 function StartButton({
-  animating,
   onTap,
   onSurface,
   surface,
   labelStyle,
 }: {
-  animating: boolean;
   onTap: () => void;
   onSurface: string;
   surface: string;
   labelStyle: TextStyle;
 }) {
-  const [maxWidth, setMaxWidth] = useState(0);
-  const right = useSharedValue(0);
-  useEffect(() => {
-    right.value = withTiming(animating ? 8 : maxWidth - 56, { duration: 300, easing: Easing.inOut(Easing.ease) });
-  }, [animating, maxWidth, right]);
-  const knobStyle = useAnimatedStyle(() => ({ right: right.value }));
+  const maxX = useSharedValue(0);
+  const x = useSharedValue(0);
+
+  const pan = Gesture.Pan()
+    .activeOffsetX([-10, 10])
+    .onChange((e) => {
+      x.value = Math.min(maxX.value, Math.max(0, x.value + e.changeX));
+    })
+    .onEnd(() => {
+      if (maxX.value > 0 && x.value > maxX.value * 0.7) {
+        x.value = withTiming(maxX.value, { duration: 150 }, () => {
+          runOnJS(onTap)();
+          x.value = withDelay(400, withTiming(0, { duration: 0 }));
+        });
+      } else {
+        x.value = withSpring(0, { damping: 18, stiffness: 200 });
+      }
+    });
+
+  const knobStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  // The label and chevrons fade out as the knob travels, so the track reads as "slide me".
+  const hintStyle = useAnimatedStyle(() => ({ opacity: maxX.value > 0 ? 1 - x.value / maxX.value : 1 }));
 
   return (
-    <Pressable
-      onPress={onTap}
+    <View
       style={{
         width: '100%',
         height: 64,
-        paddingHorizontal: 8,
-        paddingVertical: 8,
+        padding: 8,
         backgroundColor: withAlpha(onSurface, 0.05),
         borderRadius: 32,
+        justifyContent: 'center',
+      }}
+      onLayout={(e) => {
+        maxX.value = e.nativeEvent.layout.width - 16 - KNOB;
       }}
     >
-      <View
-        style={{ flex: 1, justifyContent: 'center' }}
-        onLayout={(e) => {
-          const w = e.nativeEvent.layout.width;
-          if (maxWidth === 0) right.value = w - 56;
-          setMaxWidth(w);
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <View style={{ width: 56 }} />
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text style={labelStyle}>Start</Text>
-          </View>
-          <View style={{ flexDirection: 'row' }}>
-            <Icon name="arrow_forward_ios" size={16} color={withAlpha(onSurface, 0.3)} />
-            <Icon name="arrow_forward_ios" size={16} color={withAlpha(onSurface, 0.6)} />
-            <Icon name="arrow_forward_ios" size={16} color={onSurface} />
-          </View>
-          <View style={{ width: 16 }} />
+      <Animated.View style={[{ flexDirection: 'row', alignItems: 'center' }, hintStyle]}>
+        <View style={{ width: KNOB }} />
+        <View style={{ flex: 1, alignItems: 'center' }}>
+          <Text style={labelStyle}>Start</Text>
         </View>
-        {maxWidth > 0 && (
-          <Animated.View
-            style={[
-              {
-                position: 'absolute',
-                left: 8,
-                top: 0,
-                bottom: 0,
-                backgroundColor: onSurface,
-                borderRadius: 24,
-                alignItems: 'flex-end',
-                justifyContent: 'center',
-                paddingRight: 12,
-              },
-              knobStyle,
-            ]}
-          >
-            <Icon name="room_service" color={surface} />
-          </Animated.View>
-        )}
-      </View>
-    </Pressable>
+        <View style={{ flexDirection: 'row' }}>
+          <Icon name="arrow_forward_ios" size={16} color={withAlpha(onSurface, 0.3)} />
+          <Icon name="arrow_forward_ios" size={16} color={withAlpha(onSurface, 0.6)} />
+          <Icon name="arrow_forward_ios" size={16} color={onSurface} />
+        </View>
+        <View style={{ width: 16 }} />
+      </Animated.View>
+      <GestureDetector gesture={pan}>
+        <Animated.View
+          style={[
+            {
+              position: 'absolute',
+              left: 8,
+              top: 8,
+              width: KNOB,
+              height: KNOB,
+              backgroundColor: onSurface,
+              borderRadius: KNOB / 2,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+            knobStyle,
+          ]}
+        >
+          <Icon name="room_service" color={surface} />
+        </Animated.View>
+      </GestureDetector>
+    </View>
   );
 }
