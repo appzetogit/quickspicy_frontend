@@ -42,11 +42,13 @@
           "data": [
             {
               "scheme": "https",
-              "host": "mintofood.com"
+              "host": "api-new.quickspicy.in",
+              "pathPrefix": "/food-detail"
             },
             {
               "scheme": "https",
-              "host": "www.mintofood.com"
+              "host": "api-new.quickspicy.in",
+              "pathPrefix": "/restaurant-detail"
             }
           ],
           "category": [

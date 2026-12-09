@@ -68,11 +68,18 @@ function handleDeepLink(link: PushDeepLink) {
   openLink(link);
 }
 
-/** https://mintofood.com/<path> app links → in-app routes. */
+/**
+ * Incoming links → in-app routes:
+ *   https://<host>/food-detail?id=…   → /food-detail?id=…
+ *   mintofood://food-detail?id=…      → /food-detail?id=…  (custom scheme: first segment sits in the host slot)
+ */
 function handleIncomingUrl(url: string | null) {
   if (!url) return;
-  const m = /^[a-z]+:\/\/[^/]*(\/.*)?$/i.exec(url);
-  const path = m?.[1];
+  const m = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)([^#]*)/i.exec(url);
+  if (!m) return;
+  const [, scheme, host, rest] = m;
+  const s = scheme.toLowerCase();
+  const path = s === 'https' || s === 'http' ? rest : s === 'mintofood' ? `/${host}${rest}` : '';
   if (!path || path === '/') return;
   const go = () => {
     if (router.currentPath === RouteNames.splash) {
