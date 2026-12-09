@@ -56,6 +56,7 @@ import { recommendedRestaurantIdsProvider } from './viewmodels/recommended_viewm
 import { vegFilterProvider } from './viewmodels/veg_filter_provider';
 import { OutOfZoneView } from './widgets/out_of_zone_view';
 import { HomeFilterArgs } from './screens/home_filter_screen';
+import { openCategory } from './screens/all_categories_screen';
 import { LocationAccessPrompt } from './widgets/location_access_prompt';
 import { AddressPickerSheet } from '../address/widgets/address_picker_sheet';
 import { PromoBannerCarousel } from './widgets/promo_banner_carousel';
@@ -91,6 +92,8 @@ export function HomeScreen() {
   const isDark = theme.isDark;
 
   const scrollRef = useRef<ScrollView>(null);
+  // Where "N Restaurants near you" starts in the page; the "All" category scrolls here.
+  const [allRestaurantsY, setAllRestaurantsY] = useState(0);
   // Bottom-nav re-tap scrolls back to the top.
   useScrollToTop(scrollRef);
   const [selectedCategoryIndex, setSelectedCategoryIndex] = useState(0);
@@ -647,13 +650,13 @@ export function HomeScreen() {
     }
     return (
       <View>
-        {sectionHeader({ title: 'Categories', action: 'See All', spark: true, onAction: () => goTab(RouteNames.search) })}
+        {sectionHeader({ title: 'Categories', action: 'See All', spark: true, onAction: () => void router.push(RouteNames.allCategories) })}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: px(30), paddingTop: px(14), paddingBottom: px(10) }}
         >
-          {/* "All" first: Home already lists everything, so it only takes the selection. */}
+          {/* "All" first: scrolls down to the full restaurant list on this page. */}
           {[null, ...categories].map((cat, index) => {
             const isSelected = selectedCategoryIndex === index;
             return (
@@ -662,20 +665,12 @@ export function HomeScreen() {
                 onPress={() => {
                   Haptics.light();
                   setSelectedCategoryIndex(index);
-                  if (cat == null) return;
-                  const n = cat.name.toLowerCase();
-                  void router.push(
-                    RouteNames.homeFilter,
-                    new HomeFilterArgs({
-                      title: cat.name,
-                      categoryId: cat.id || null,
-                      emptyMessage: `No restaurants serving ${cat.name} near you right now.`,
-                      matches: (r: RestaurantModel) =>
-                        r.name.toLowerCase().includes(n) ||
-                        r.tags.some((t: string) => t.toLowerCase().includes(n)) ||
-                        r.restaurantTags.some((t: string) => t.toLowerCase().includes(n)),
-                    }),
-                  );
+                  if (cat == null) {
+                    // Land the list's title just under the docked search bar.
+                    scrollRef.current?.scrollTo({ y: Math.max(0, allRestaurantsY - pinnedTop - px(140)), animated: true });
+                    return;
+                  }
+                  openCategory(cat);
                 }}
                 style={[
                   {
@@ -962,7 +957,7 @@ export function HomeScreen() {
         {topRestaurantsSection}
         {offerBannersSection}
         <View style={{ height: sectionGap }} />
-        {allRestaurantsSection}
+        <View onLayout={(e) => setAllRestaurantsY(e.nativeEvent.layout.y)}>{allRestaurantsSection}</View>
         <View style={{ height: cartHasItems ? h(90) : h(24) }} />
       </Animated.ScrollView>
       {/* Once the hero scrolls away, back the status bar so content does not run under the icons. */}

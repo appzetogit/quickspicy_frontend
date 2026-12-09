@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import React, { useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useScrollToTop } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -340,7 +340,8 @@ export function AllOffersScreen() {
           return (
             <Pressable
               key={cat.name}
-              style={{ flex: 1, alignItems: 'center' }}
+              // A sixth of the row each, so a row with only a few categories stays left-aligned instead of stretching.
+              style={{ width: `${100 / categories.length}%`, alignItems: 'center' }}
               onPress={() => {
                 Haptics.light();
                 setSelectedCategoryIndex(index);
@@ -519,6 +520,53 @@ export function AllOffersScreen() {
     </View>
   );
 
+  const noOffers = allOffers.length === 0;
+  const emptyState = (
+    <View style={{ alignItems: 'center', paddingHorizontal: 24, paddingTop: 48, paddingBottom: 24 }}>
+      {offersAsync.isLoading ? (
+        <ActivityIndicator size="large" color={AppColors.primary} />
+      ) : (
+        <>
+          <View
+            style={{
+              width: 112,
+              height: 112,
+              borderRadius: 56,
+              backgroundColor: isDark ? withAlpha(AppColors.primary, 0.15) : '#FFF1EA',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Icon name={offersAsync.hasError ? 'wifi_off_rounded' : 'local_offer_outlined'} color={AppColors.primary} size={52} />
+          </View>
+          <View style={{ height: 20 }} />
+          <Text style={{ fontSize: 19, fontWeight: '900', color: ink, textAlign: 'center' }}>
+            {offersAsync.hasError ? "Couldn't load offers" : 'No offers right now'}
+          </Text>
+          <View style={{ height: 8 }} />
+          <Text style={{ fontSize: 13.5, lineHeight: 20, fontWeight: '500', color: muted, textAlign: 'center', maxWidth: 280 }}>
+            {offersAsync.hasError
+              ? 'Check your internet connection and try again.'
+              : 'New coupons and deals will show up here. Check back soon — or pull down to refresh.'}
+          </Text>
+          <View style={{ height: 24 }} />
+          <Pressable
+            onPress={() => {
+              Haptics.light();
+              if (offersAsync.hasError) ref.invalidate(offersProvider);
+              else router.go(RouteNames.home);
+            }}
+            style={{ paddingHorizontal: 28, height: 46, borderRadius: 23, backgroundColor: AppColors.primary, justifyContent: 'center' }}
+          >
+            <Text style={{ fontSize: 14.5, fontWeight: '800', color: Colors.white }}>
+              {offersAsync.hasError ? 'Try again' : 'Explore restaurants'}
+            </Text>
+          </Pressable>
+        </>
+      )}
+    </View>
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: isDark ? AppColors.backgroundDark : palette.bg('#FAFDFF'), paddingTop: insets.top }}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
@@ -535,16 +583,22 @@ export function AllOffersScreen() {
             <View style={{ height: 12 }} />
             {/* 2. Free Delivery Progress Card */}
             {freeDeliveryCard}
-            <View style={{ height: 20 }} />
-            {/* 3. "Best Offers for You 🎉" Carousel */}
-            {bestOffersSection}
-            <View style={{ height: 24 }} />
-            {/* 4. "Top Coupon Categories" Grid */}
-            {topCategoriesSection}
-            <View style={{ height: 24 }} />
-            {/* 5. "More Savings for You" List Cards */}
-            {moreSavingsSection}
-            <View style={{ height: 20 }} />
+            {noOffers ? (
+              emptyState
+            ) : (
+              <>
+                <View style={{ height: 20 }} />
+                {/* 3. "Best Offers for You 🎉" Carousel */}
+                {bestOffersSection}
+                <View style={{ height: 24 }} />
+                {/* 4. "Top Coupon Categories" Grid */}
+                {topCategoriesSection}
+                <View style={{ height: 24 }} />
+                {/* 5. "More Savings for You" List Cards */}
+                {moreSavingsSection}
+                <View style={{ height: 20 }} />
+              </>
+            )}
             {/* 7. Trust / Value Badges Row */}
             <View style={{ height: 28 }} />
           </ScrollView>

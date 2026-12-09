@@ -28,6 +28,7 @@ export class RouteNames {
   static readonly wallet = '/wallet';
   static readonly chat = '/chat';
   static readonly homeFilter = '/home-filter';
+  static readonly allCategories = '/all-categories';
   static readonly reorder = '/reorder';
   static readonly webView = '/webview';
   static readonly about = '/about';

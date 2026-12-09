@@ -52,6 +52,7 @@ import { ReferralTicketResultScreen } from '../referral/screens/referral_ticket_
 import { WalletScreen } from '../wallet/screens/wallet_screen';
 import { ChatScreen, ChatArgs } from '../chat/screens/chat_screen';
 import { HomeFilterScreen, HomeFilterArgs } from '../home/screens/home_filter_screen';
+import { AllCategoriesScreen } from '../home/screens/all_categories_screen';
 import { ReorderScreen } from '../orders/screens/reorder_screen';
 import { WebViewScreen } from '../common/webview_screen';
 import { EditProfileScreen } from '../profile/screens/edit_profile_screen';
@@ -197,6 +198,7 @@ export const appRoutes: RouteDef[] = [
   },
   { name: 'reorder', path: RouteNames.reorder, build: () => <ReorderScreen /> },
   { name: 'homeFilter', path: RouteNames.homeFilter, build: (s) => <HomeFilterScreen args={s.extra as HomeFilterArgs} /> },
+  { name: 'allCategories', path: RouteNames.allCategories, build: () => <AllCategoriesScreen /> },
   {
     name: 'orderSuccess',
     path: '/orders/success/:id',
