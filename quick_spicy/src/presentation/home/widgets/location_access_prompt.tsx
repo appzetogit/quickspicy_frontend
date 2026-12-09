@@ -8,7 +8,7 @@ import { useAppTheme } from '../../branding/app_theme';
 import { homeViewModelProvider } from '../viewmodels/home_viewmodel';
 import { UserLocation, userLocationProvider } from '../viewmodels/user_location_provider';
 import { zoneViewModelProvider } from '../viewmodels/zone_viewmodel';
-import { Provider, invalidate, useProviderRef, useWatch } from '../../../core/state/riverpod';
+import { invalidate, useProviderRef, useWatch } from '../../../core/state/riverpod';
 import { Text } from '../../../ui/Text';
 import { Icon } from '../../../ui/Icon';
 import { router } from '../../../ui/router';
@@ -51,6 +51,63 @@ async function openAppSettings(): Promise<void> {
 }
 
 const isGranted = (p: LocationPermission) => p === 'whileInUse' || p === 'always';
+
+/**
+ * What a "Grant / Enable location" tap does:
+ *  1. Location turned off → Google's in-app "Turn on location" dialog (Android),
+ *     falling back to the Location settings page.
+ *  2. Permission missing → always ask Android first. expo's `canAskAgain` also reads
+ *     false after a dismissed dialog, so trusting it sent people to App info for
+ *     nothing. App info opens only when Android answers instantly without showing a
+ *     dialog — the real "don't ask again" case, where Settings is the only way.
+ */
+async function requestLocationAccess(): Promise<void> {
+  if (!(await isLocationServiceEnabled())) {
+    if (Platform.OS === 'android') {
+      try {
+        await Location.enableNetworkProviderAsync();
+      } catch {
+        // Dismissed or unavailable: let them flip it in Settings instead.
+        await openLocationSettings();
+        return;
+      }
+    } else {
+      await openLocationSettings();
+      return;
+    }
+    if (!(await isLocationServiceEnabled())) return;
+  }
+  if (isGranted(await checkPermission())) return;
+  const askedAt = Date.now();
+  const permission = await capped(requestPermission());
+  // ponytail: 500ms "no dialog was shown" heuristic; Android exposes no direct signal for it.
+  if (!isGranted(permission) && Date.now() - askedAt < 500) await openAppSettings();
+}
+
+/**
+ * Asked once, right after the splash: turn location on (Google's in-app dialog),
+ * then the location permission. Never sends anyone to Settings — that only
+ * happens from a tap on the strip or the location screen.
+ */
+export async function askStartupLocation(): Promise<void> {
+  UserLocation.mayAsk = true;
+  try {
+    if (!(await isLocationServiceEnabled())) {
+      if (Platform.OS !== 'android') return;
+      await Location.enableNetworkProviderAsync().catch(() => {});
+      if (!(await isLocationServiceEnabled())) return;
+    }
+    let permission = await checkPermission();
+    // Not just 'denied': expo's canAskAgain can wrongly read false, and Android silently refuses a real "don't ask again".
+    if (!isGranted(permission)) permission = await capped(requestPermission());
+    if (isGranted(permission)) {
+      invalidate(userLocationProvider);
+      invalidate(zoneViewModelProvider);
+    }
+  } catch {
+    // A failed ask leaves the strip / location screen to offer it again.
+  }
+}
 
 /** A permission request made while the app is in the background never answers; never let one hold the screen. */
 function capped<T>(p: Promise<T>, ms = 15000): Promise<T> {
@@ -158,14 +215,7 @@ export function LocationRequiredView() {
     if (checkingRef.current) return;
     setChecking(true);
     try {
-      const serviceEnabled = await isLocationServiceEnabled();
-      if (!serviceEnabled) {
-        await openLocationSettings();
-      } else {
-        let permission = await checkPermission();
-        if (permission === 'denied') permission = await capped(requestPermission());
-        if (permission === 'deniedForever') await openAppSettings();
-      }
+      await requestLocationAccess();
     } catch {
       // ignore
     }
@@ -287,10 +337,10 @@ export function LocationRequiredView() {
 export class LocationAccessPrompt {
   private constructor() {}
 
+  /** Refreshes the location once it is usable. Asking happens once, right after the splash (askStartupPermissions). */
   static async ensure(): Promise<void> {
     const serviceEnabled = await isLocationServiceEnabled();
-    let permission = await checkPermission();
-    if (permission === 'denied') permission = await requestPermission();
+    const permission = await checkPermission();
 
     if (serviceEnabled && isGranted(permission)) {
       invalidate(userLocationProvider);
@@ -298,19 +348,6 @@ export class LocationAccessPrompt {
     }
   }
 }
-
-/**
- * True when the phone cannot place the customer — location off, or permission
- * refused, with no last known fix.
- *
- * Distinct from having nowhere to deliver: a saved address still gives the app
- * a point to work from (see `deliveryPointProvider`), so this only drives the
- * "turn it on" prompt, never a block.
- */
-export const locationPermissionOffProvider = Provider<boolean>((ref) => {
-  const async = ref.watch(userLocationProvider);
-  return async.hasValue && async.value == null && UserLocation.lastKnown == null;
-});
 
 // ---------------------------------------------------------------------------
 // LocationPermissionBanner
@@ -326,14 +363,25 @@ export const locationPermissionOffProvider = Provider<boolean>((ref) => {
 export function LocationPermissionBanner({ borderRadius = 0 }: { borderRadius?: number }) {
   const ref = useProviderRef();
   const palette = usePalette();
-  const off = useWatch(locationPermissionOffProvider);
+  // Shown only while the phone's location is switched off; a missing permission is asked for after the splash instead.
+  const [serviceOff, setServiceOff] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
   const requestingRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
+    const check = () =>
+      void isLocationServiceEnabled()
+        .then((on) => mountedRef.current && setServiceOff(!on))
+        .catch(() => {});
+    check();
+    // expo-location has no service-status stream, so the toggle is polled while the strip is on screen.
+    const poll = setInterval(check, 2000);
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && check());
     return () => {
       mountedRef.current = false;
+      clearInterval(poll);
+      sub.remove();
     };
   }, []);
 
@@ -342,14 +390,7 @@ export function LocationPermissionBanner({ borderRadius = 0 }: { borderRadius?: 
     requestingRef.current = true;
     setIsRequesting(true);
     try {
-      if (!(await isLocationServiceEnabled())) {
-        // The app cannot turn the radio on; only Settings can.
-        await openLocationSettings();
-      } else {
-        let permission = await checkPermission();
-        if (permission === 'denied') permission = await capped(requestPermission());
-        if (permission === 'deniedForever') await openAppSettings();
-      }
+      await requestLocationAccess();
     } catch {
       // ignore
     }
@@ -360,7 +401,7 @@ export function LocationPermissionBanner({ borderRadius = 0 }: { borderRadius?: 
     if (mountedRef.current) setIsRequesting(false);
   };
 
-  if (!off) return null;
+  if (!serviceOff) return null;
 
   return (
     <View
@@ -380,7 +421,7 @@ export function LocationPermissionBanner({ borderRadius = 0 }: { borderRadius?: 
       <Icon name="my_location_rounded" color={Colors.white} size={sp(20)} />
       <View style={{ width: w(10) }} />
       <View style={{ flex: 1 }}>
-        <Text style={{ color: Colors.white, fontSize: sp(14), fontWeight: '800' }}>Location Permission is Off</Text>
+        <Text style={{ color: Colors.white, fontSize: sp(14), fontWeight: '800' }}>Location is Off</Text>
         <View style={{ height: h(2) }} />
         <Text
           style={{
@@ -390,7 +431,7 @@ export function LocationPermissionBanner({ borderRadius = 0 }: { borderRadius?: 
             fontWeight: '500',
           }}
         >
-          Granting location permission will ensure accurate address and hassle-free delivery
+          Turn on location for an accurate address and hassle-free delivery
         </Text>
       </View>
       <View style={{ width: w(10) }} />
@@ -413,7 +454,7 @@ export function LocationPermissionBanner({ borderRadius = 0 }: { borderRadius?: 
           </View>
         ) : (
           <Text style={{ color: AppColors.primaryDeep, fontSize: sp(13), fontWeight: '900', letterSpacing: 0.4 }}>
-            GRANT
+            TURN ON
           </Text>
         )}
       </Pressable>

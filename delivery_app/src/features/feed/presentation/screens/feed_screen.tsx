@@ -15,7 +15,6 @@ import { confirmGoOffline } from '../../../../core/widgets/confirm_go_offline';
 import { AppConstants } from '../../../../core/constants/app_constants';
 import { fcmServiceProvider } from '../../../../core/services/fcm_service';
 import { HapticService } from '../../../../core/services/haptic_service';
-import { locationServiceProvider } from '../../../../core/services/location_service';
 import { authControllerProvider } from '../../../auth/application/auth_controller';
 import { AuthAuthenticated } from '../../../auth/application/auth_state';
 import { mainTabIndexProvider } from '../../../main/presentation/screens/main_screen';
@@ -145,16 +144,8 @@ export function FeedScreen() {
       }
     });
 
-    // Ask for location as soon as the rider lands in the app, rather than
-    // leaving the first prompt until they tap Online. Guarded inside the
-    // service so returning to this tab does not re-prompt.
-    const frame = requestAnimationFrame(() => {
-      if (mounted.current) ref.read(locationServiceProvider).promptOnStartup();
-    });
-
     return () => {
       mounted.current = false;
-      cancelAnimationFrame(frame);
       fcmSub.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

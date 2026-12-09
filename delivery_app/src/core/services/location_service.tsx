@@ -3,6 +3,7 @@ import { Linking, Platform, Pressable, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
+import messaging from '@react-native-firebase/messaging';
 import * as TaskManager from 'expo-task-manager';
 
 import { Provider, StreamController, type Stream, type StreamSubscription } from '../state/riverpod';
@@ -88,14 +89,18 @@ export class LocationService {
     if (this._startupPromptAsked) return;
     this._startupPromptAsked = true;
 
-    let permission = await Location.getForegroundPermissionsAsync();
-    if (permission.status === Location.PermissionStatus.UNDETERMINED || (!permission.granted && permission.canAskAgain)) {
-      permission = await Location.requestForegroundPermissionsAsync();
-    }
-
+    // Notifications first, then location — one dialog at a time.
     if (Platform.OS === 'android') {
       const n = await Notifications.getPermissionsAsync();
-      if (!n.granted && n.canAskAgain) await Notifications.requestPermissionsAsync();
+      // Not gated on canAskAgain: it can wrongly read false, and Android silently refuses a real "don't ask again".
+      if (!n.granted) await Notifications.requestPermissionsAsync();
+    } else {
+      await messaging().requestPermission({ alert: true, badge: true, sound: true }).catch(() => {});
+    }
+
+    let permission = await Location.getForegroundPermissionsAsync();
+    if (!permission.granted) {
+      permission = await Location.requestForegroundPermissionsAsync();
     }
 
     if (Platform.OS === 'android' && permission.granted) {

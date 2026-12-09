@@ -14,6 +14,7 @@ import { themeColorProvider } from './presentation/branding/theme_color_provider
 import { AppNavigator } from './presentation/navigation/app_router';
 import { RouteNames } from './presentation/navigation/route_names';
 import { pushServiceProvider } from './di/push_providers';
+import { askStartupLocation } from './presentation/home/widgets/location_access_prompt';
 import type { PushDeepLink } from './platform/notifications/push_service';
 import { authViewModelProvider } from './presentation/auth/viewmodels/auth_viewmodel';
 import { read, useListen, useWatch } from './core/state/riverpod';
@@ -106,10 +107,14 @@ export function FoodUserApplication() {
 
     void (async () => {
       const pushService = read(pushServiceProvider);
-      await pushService.initialize({
-        onDeepLink: handleDeepLink,
-        onPermanentlyDenied: showPermissionExplanationDialog,
-      });
+      // Every permission dialog waits until the splash is gone — notifications first, then location —
+      // but not for push setup below (token fetch + server save take seconds).
+      void (async () => {
+        while (router.currentPath === RouteNames.splash) await new Promise((r) => setTimeout(r, 200));
+        await pushService.askPermission(showPermissionExplanationDialog);
+        await askStartupLocation();
+      })();
+      await pushService.initialize({ onDeepLink: handleDeepLink, askPermission: false });
       const user = read(authViewModelProvider).value ?? null;
       await pushService.performAppStartCheck({ isLoggedIn: user != null, user });
     })();

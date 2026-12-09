@@ -215,13 +215,57 @@ Order ID: ${link.trackableOrderId ?? 'N/A'}
 Notification Type: ${link.type}`);
   }
 
-  /** Wires listeners & requests notification permission automatically on startup. */
+  /** Shows the notification permission dialog (or reports a permanent denial). */
+  async askPermission(onPermanentlyDenied?: (() => void) | null): Promise<void> {
+    try {
+      // expo's canAskAgain also reads false after a dismissed dialog, so it is not
+      // trusted: ask whenever not granted. Android answers at once, without a
+      // dialog, only when the user chose "Don't ask again" — then Settings is the way.
+      this._log('Permission Requested');
+      const status = await Notifications.getPermissionsAsync();
+      if (status.status === Notifications.PermissionStatus.GRANTED) {
+        this._log('Permission Result: granted');
+        this._permissionGranted = true;
+      } else {
+        const askedAt = Date.now();
+        const requested = await Notifications.requestPermissionsAsync();
+        if (requested.status === Notifications.PermissionStatus.GRANTED) {
+          this._log('Permission Result: granted');
+          this._permissionGranted = true;
+        } else if (Date.now() - askedAt < 500) {
+          // ponytail: 500ms "no dialog was shown" heuristic; Android gives no direct signal.
+          this._log('Permission Result: permanentlyDenied');
+          onPermanentlyDenied?.();
+        } else {
+          this._log('Permission Result: denied');
+        }
+      }
+
+      const fcmStatus = await this._messaging.requestPermission({ alert: true, badge: true, sound: true });
+      if (
+        fcmStatus === messaging.AuthorizationStatus.AUTHORIZED ||
+        fcmStatus === messaging.AuthorizationStatus.PROVISIONAL
+      ) {
+        this._permissionGranted = true;
+      }
+    } catch (e) {
+      this._log(`Permission request failed: ${e}`);
+    }
+  }
+
+  /**
+   * Wires listeners and fetches the token. Asks for notification permission only
+   * when [askPermission] is true; the app root passes false and calls
+   * [askPermission] itself once the splash is gone, so no dialog covers the splash.
+   */
   async initialize({
     onDeepLink,
     onPermanentlyDenied,
+    askPermission = true,
   }: {
     onDeepLink?: PushDeepLinkHandler | null;
     onPermanentlyDenied?: (() => void) | null;
+    askPermission?: boolean;
   } = {}): Promise<void> {
     this._onDeepLink = onDeepLink ?? null;
 
@@ -262,42 +306,7 @@ Notification Type: ${link.type}`);
         });
       }
 
-      // STEP 2: NOTIFICATION PERMISSION
-      // RN: permission_handler's denied / permanentlyDenied map onto expo's
-      // status + canAskAgain.
-      this._log('Permission Requested');
-      const status = await Notifications.getPermissionsAsync();
-      if (status.status !== Notifications.PermissionStatus.GRANTED && status.canAskAgain) {
-        const requested = await Notifications.requestPermissionsAsync();
-        const name =
-          requested.status === Notifications.PermissionStatus.GRANTED
-            ? 'granted'
-            : requested.canAskAgain
-              ? 'denied'
-              : 'permanentlyDenied';
-        this._log(`Permission Result: ${name}`);
-        if (requested.status === Notifications.PermissionStatus.GRANTED) {
-          this._permissionGranted = true;
-        } else if (!requested.canAskAgain) {
-          onPermanentlyDenied?.();
-        }
-      } else if (status.status !== Notifications.PermissionStatus.GRANTED) {
-        this._log('Permission Result: permanentlyDenied');
-        onPermanentlyDenied?.();
-      } else {
-        const provisional =
-          status.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL ? 'provisional' : 'granted';
-        this._log(`Permission Result: ${provisional}`);
-        this._permissionGranted = true;
-      }
-
-      const fcmStatus = await this._messaging.requestPermission({ alert: true, badge: true, sound: true });
-      if (
-        fcmStatus === messaging.AuthorizationStatus.AUTHORIZED ||
-        fcmStatus === messaging.AuthorizationStatus.PROVISIONAL
-      ) {
-        this._permissionGranted = true;
-      }
+      if (askPermission) await this.askPermission(onPermanentlyDenied);
 
       // STEP 3: TOKEN GENERATION
       this._log('Fetching FCM token...');

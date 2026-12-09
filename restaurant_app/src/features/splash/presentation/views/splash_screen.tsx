@@ -1,4 +1,4 @@
-import { flushPendingNotificationTarget } from '../../../../core/services/fcm_service';
+import { fcmServiceProvider, flushPendingNotificationTarget } from '../../../../core/services/fcm_service';
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -81,6 +81,8 @@ export function SplashScreen() {
     });
     return () => {
       mountedRef.current = false;
+      // Every permission dialog comes once the splash is gone, never over it.
+      void ref.read(fcmServiceProvider).askNotificationPermission();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

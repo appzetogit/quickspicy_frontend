@@ -440,8 +440,7 @@ export class FcmService {
   async initialize(): Promise<void> {
     await ensureFirebaseInitialized();
     messaging().setBackgroundMessageHandler(firebaseMessagingBackgroundHandler);
-
-    await messaging().requestPermission({ alert: true, badge: true, sound: true });
+    // The notification permission is asked right after the splash (LocationService.promptOnStartup), not here.
 
     // Foreground notifications are shown as heads-up, like the Flutter plugin —
     // but only for a signed-in rider. A push that slips through after logout

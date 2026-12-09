@@ -13,6 +13,7 @@ import { RouteScreen } from '../../../../config/router/app_router';
 import { tokenStorageProvider } from '../../../../core/providers/core_providers';
 import { AdminCancelAlert } from '../../../../core/services/admin_cancel_alert';
 import { audioServiceProvider } from '../../../../core/services/audio_service';
+import { fcmServiceProvider } from '../../../../core/services/fcm_service';
 import { orderCancelledProvider } from '../../../../core/services/socket_service';
 import { useListen, useProviderRef } from '../../../../core/state/riverpod';
 import { BatteryOptimizationDialog } from '../../../../core/widgets/battery_optimization_dialog';
@@ -51,7 +52,11 @@ export function MainLayoutScreen() {
     mountedRef.current = true;
     const raf = requestAnimationFrame(() => {
       showAdminCancels();
-      void maybeShowBatteryPrompt();
+      // New-order alert settings first, then the battery dialog.
+      void ref
+        .read(fcmServiceProvider)
+        .askOrderAlertPermissions()
+        .then(() => maybeShowBatteryPrompt());
     });
     // Cancellations queued while the app was closed (see AdminCancelAlert).
     const sub = AppState.addEventListener('change', (state) => {

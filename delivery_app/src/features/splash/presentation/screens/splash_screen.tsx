@@ -1,3 +1,4 @@
+import { locationServiceProvider } from '../../../../core/services/location_service';
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -109,6 +110,8 @@ export function SplashScreen() {
       mountedRef.current = false;
       if (timer.current) clearTimeout(timer.current);
       animationController.stopAnimation();
+      // Every permission dialog comes once the splash is gone, whichever way it left (incl. router redirects).
+      void ref.read(locationServiceProvider).promptOnStartup();
     };
   }, [animationController]);
 

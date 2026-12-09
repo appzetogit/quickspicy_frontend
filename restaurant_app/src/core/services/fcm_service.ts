@@ -415,18 +415,20 @@ export class FcmService {
     if (this._foregroundHandlingWired) return;
     this._foregroundHandlingWired = true;
 
+    // No prompts here: this runs inside checkSession while the splash is still up.
+    // askNotificationPermission (after splash) and askOrderAlertPermissions (Orders) ask instead.
     await LocalNotificationService.instance.initialize({
       onResponse: (r) => this._handleNotificationResponse(r),
+      requestPermission: false,
     });
-
-    void this._askForOverlayPermissionOnce();
 
     // The OS can rotate the FCM token at any time (rare, but it happens) —
     // keep the backend's copy in sync or pushes silently stop working.
     this.listenForTokenRefresh(() => void this.saveTokenToServer());
 
-    // Explicitly save the token on initialization in case it wasn't saved yet
-    await this.saveTokenToServer();
+    // Explicitly save the token on initialization in case it wasn't saved yet.
+    // Not awaited: its retries (up to ~6s) used to hold the splash.
+    void this.saveTokenToServer();
 
     this._messaging.onMessage(async (message) => {
       const data = _dataOf(message);
@@ -533,11 +535,42 @@ export class FcmService {
    * restaurant who declines would otherwise be thrown into Settings on every
    * single launch. They can still turn it on from the app's own settings.
    */
-  private async _askForOverlayPermissionOnce(): Promise<void> {
-    if (await NewOrderOverlayBridge.hasPermission()) return;
-    if ((await AsyncStorage.getItem(FcmService._overlayPromptShownKey)) === 'true') return;
+  private async _askForOverlayPermissionOnce(): Promise<boolean> {
+    if (await NewOrderOverlayBridge.hasPermission()) return false;
+    if ((await AsyncStorage.getItem(FcmService._overlayPromptShownKey)) === 'true') return false;
     await AsyncStorage.setItem(FcmService._overlayPromptShownKey, 'true');
     await NewOrderOverlayBridge.requestPermission();
+    return true;
+  }
+
+  /** The notification dialog — asked right after the splash, for everyone. */
+  async askNotificationPermission(): Promise<void> {
+    try {
+      const n = await Notifications.getPermissionsAsync();
+      // Not gated on canAskAgain: it can wrongly read false, and Android silently refuses a real "don't ask again".
+      if (!n.granted) await Notifications.requestPermissionsAsync();
+    } catch {
+      // A failed prompt must not stop the app.
+    }
+    await this.requestPermission();
+  }
+
+  /**
+   * The new-order alert permissions, both Settings pages on Android: full-screen
+   * intent (Android 14+) and "display over other apps". At most one page per
+   * launch so they never stack; asked from Orders, once signed in.
+   */
+  async askOrderAlertPermissions(): Promise<void> {
+    if (Platform.OS !== 'android') return;
+    try {
+      if (!(await NewOrderOverlayBridge.hasFullScreenIntentPermission())) {
+        await NewOrderOverlayBridge.requestFullScreenIntentPermission();
+        return;
+      }
+      await this._askForOverlayPermissionOnce();
+    } catch {
+      // Best-effort: missing these only downgrades the alert to a heads-up banner.
+    }
   }
 
   private static readonly _overlayPromptShownKey = 'overlay_permission_prompt_shown';

@@ -221,6 +221,13 @@ export class UserLocation {
     return Date.now() - at > UserLocation._ttl ? null : UserLocation._cached;
   }
 
+  /**
+   * False until the splash is gone: lookups made while it plays (zone warm-up)
+   * only use a permission already granted, so no dialog covers the splash.
+   * `askStartupPermissions` turns it on after asking.
+   */
+  static mayAsk = false;
+
   static async current({ forceRefresh = false }: { forceRefresh?: boolean } = {}): Promise<Position | null> {
     if (!forceRefresh) {
       const fresh = UserLocation._fresh;
@@ -234,7 +241,7 @@ export class UserLocation {
       if (!(await Location.hasServicesEnabledAsync())) return null;
 
       let permission = await Location.getForegroundPermissionsAsync();
-      if (permission.status !== Location.PermissionStatus.GRANTED && permission.canAskAgain) {
+      if (permission.status !== Location.PermissionStatus.GRANTED && permission.canAskAgain && UserLocation.mayAsk) {
         permission = await Location.requestForegroundPermissionsAsync();
       }
       if (permission.status !== Location.PermissionStatus.GRANTED) {
