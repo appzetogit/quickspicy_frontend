@@ -17,7 +17,7 @@ import type { CategoryModel } from '../../../menu_categories/domain/category_mod
 import type { AddonModel } from '../../../addons/domain/addon_model';
 import { addonControllerProvider } from '../../../addons/presentation/controllers/addon_controller';
 import { showAddonFormSheet } from '../../../addons/presentation/widgets/addon_form_sheet';
-import { pickImageWithSourceSheet } from '../../../registration/presentation/widgets/image_picker_tile';
+import { askImageSource, pickImageWithSourceSheet } from '../../../registration/presentation/widgets/image_picker_tile';
 import { LabeledTextField } from '../../../registration/presentation/widgets/labeled_text_field';
 import { SegmentedOption, SegmentedToggle } from '../../../registration/presentation/widgets/segmented_toggle';
 import { restaurantRepositoryProvider } from '../../../restaurant_profile/data/restaurant_repository';
@@ -183,7 +183,12 @@ export function FoodItemFormSheet({ existing }: FoodItemFormSheetProps) {
   };
 
   const pickVideo = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], videoMaxDuration: 60 });
+    const source = await askImageSource({ video: true });
+    if (source == null) return;
+    if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return;
+    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['videos'], videoMaxDuration: 60 };
+    const result =
+      source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
     if (result.canceled || result.assets.length === 0) return;
     const file = result.assets[0];
     const fileName = (file.fileName ?? file.uri.split('/').pop() ?? '').toLowerCase();

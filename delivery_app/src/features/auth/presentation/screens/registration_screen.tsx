@@ -250,19 +250,31 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
     }
   };
 
+  /** With no [source], asks: take a photo or choose from the gallery. The selfie passes camera + front. */
   const pickImage = async (
     onPicked: (f: PickedFile) => void,
-    { source = 'gallery' }: { source?: 'gallery' | 'camera' } = {},
+    { source, front = false }: { source?: 'gallery' | 'camera'; front?: boolean } = {},
   ) => {
+    const chosen =
+      source ??
+      (await showModalBottomSheet<'gallery' | 'camera'>({
+        builder: (close) => (
+          <View style={{ paddingBottom: insets.bottom + 8, paddingTop: 8 }}>
+            <PhotoSourceTile icon="photo_camera_outlined" title="Take a photo" onTap={() => close('camera')} />
+            <PhotoSourceTile icon="photo_library_outlined" title="Choose from gallery" onTap={() => close('gallery')} />
+          </View>
+        ),
+      }));
+    if (chosen == null) return;
     // RN: expo-image-picker has no maxWidth; quality 0.8 matches imageQuality: 80.
     let res: ImagePicker.ImagePickerResult;
-    if (source === 'camera') {
+    if (chosen === 'camera') {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) return;
       res = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
         quality: 0.8,
-        cameraType: ImagePicker.CameraType.front,
+        cameraType: front ? ImagePicker.CameraType.front : ImagePicker.CameraType.back,
       });
     } else {
       res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
@@ -923,7 +935,7 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
           isUploaded={profilePhoto != null}
           error={cardError('selfie')}
           buttonLabel="Verify"
-          onTap={() => void pickImage((file) => setProfilePhoto(file), { source: 'camera' })}
+          onTap={() => void pickImage((file) => setProfilePhoto(file), { source: 'camera', front: true })}
         />
 
         <View style={{ height: h(14) }} />
@@ -1253,6 +1265,16 @@ function KycDocumentCard({
           <Icon name="chevron_right_rounded" size={sp(20)} color={subtitleColor} />
         </View>
       )}
+    </Pressable>
+  );
+}
+
+function PhotoSourceTile({ icon, title, onTap }: { icon: string; title: string; onTap: () => void }) {
+  return (
+    <Pressable onPress={onTap} style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20 }}>
+      <Icon name={icon} color={AppColors.lightTextPrimary} />
+      <View style={{ width: 16 }} />
+      <Text style={{ fontSize: 16, color: AppColors.lightTextPrimary }}>{title}</Text>
     </Pressable>
   );
 }

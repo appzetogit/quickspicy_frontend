@@ -15,7 +15,7 @@ import { AppConstants } from '../../../../config/constants/app_constants';
 import { AppColors } from '../../../../config/theme/app_colors';
 import { ApiException } from '../../../../core/network/api_exception';
 import type { PendingChange, RestaurantModel } from '../../../auth/domain/restaurant_model';
-import { ImagePickerTile, pickImageWithSourceSheet } from '../../../registration/presentation/widgets/image_picker_tile';
+import { askImageSource, ImagePickerTile, pickImageWithSourceSheet } from '../../../registration/presentation/widgets/image_picker_tile';
 import { LabeledTextField } from '../../../registration/presentation/widgets/labeled_text_field';
 import type { XFile } from '../../../registration/domain/registration_form_data';
 import { restaurantRepositoryProvider } from '../../../restaurant_profile/data/restaurant_repository';
@@ -726,11 +726,18 @@ function MediaCard() {
               {media.galleryImages.length < media.maxGalleryImages && (
                 <Pressable
                   onPress={async () => {
-                    const picked = await ImagePicker.launchImageLibraryAsync({
-                      mediaTypes: ['images'],
-                      allowsMultipleSelection: true,
-                      selectionLimit: media.maxGalleryImages - media.galleryImages.length,
-                    });
+                    const source = await askImageSource();
+                    if (source == null) return;
+                    if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return;
+                    // Camera adds one photo at a time; the gallery can add several.
+                    const picked =
+                      source === 'camera'
+                        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.82 })
+                        : await ImagePicker.launchImageLibraryAsync({
+                            mediaTypes: ['images'],
+                            allowsMultipleSelection: true,
+                            selectionLimit: media.maxGalleryImages - media.galleryImages.length,
+                          });
                     const images = picked.canceled ? [] : picked.assets;
                     if (images.length === 0) return;
                     try {

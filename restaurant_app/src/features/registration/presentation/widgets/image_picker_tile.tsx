@@ -12,7 +12,16 @@ import type { XFile } from '../../domain/registration_form_data';
 
 type ImageSource = 'camera' | 'gallery';
 
-function SourceSheet({ close }: { close: (v?: ImageSource) => void }) {
+/** "Take a photo / Choose from gallery" (or "Record a video" for video). Null when dismissed. */
+export function askImageSource({ video = false }: { video?: boolean } = {}): Promise<ImageSource | null | undefined> {
+  return showModalBottomSheet<ImageSource>({
+    backgroundColor: Colors.white,
+    borderRadius: 20,
+    builder: (close) => <SourceSheet close={close} video={video} />,
+  });
+}
+
+function SourceSheet({ close, video = false }: { close: (v?: ImageSource) => void; video?: boolean }) {
   const insets = useSafeAreaInsets();
   const tile = (icon: string, title: string, value: ImageSource) => (
     <Pressable
@@ -26,18 +35,14 @@ function SourceSheet({ close }: { close: (v?: ImageSource) => void }) {
   );
   return (
     <View style={{ paddingBottom: insets.bottom }}>
-      {tile('photo_camera_outlined', 'Take a photo', 'camera')}
+      {video ? tile('videocam_outlined', 'Record a video', 'camera') : tile('photo_camera_outlined', 'Take a photo', 'camera')}
       {tile('photo_library_outlined', 'Choose from gallery', 'gallery')}
     </View>
   );
 }
 
 export async function pickImageWithSourceSheet(): Promise<XFile | null> {
-  const source = await showModalBottomSheet<ImageSource>({
-    backgroundColor: Colors.white,
-    borderRadius: 20,
-    builder: (close) => <SourceSheet close={close} />,
-  });
+  const source = await askImageSource();
   if (source == null) return null;
   // Camera sensors on modern phones commonly output 12-108MP photos.
   // imageQuality alone only re-encodes at that same resolution — decoding
