@@ -9,7 +9,7 @@ import { zoneLabel } from "@food/utils/entityLabels"
 import RiderRegistrationExtras, { DocThumb } from "@food/components/admin/deliveryman/RiderRegistrationExtras"
 import DeliveryDutyLog from "@food/components/admin/DeliveryDutyLog"
 import RiderZonePicker, { mainZoneOfRider } from "@food/components/admin/zones/RiderZonePicker"
-import RiderCohortPicker, { zonesOfCohort } from "@food/components/admin/zones/RiderCohortPicker"
+import RiderCohortPicker from "@food/components/admin/zones/RiderCohortPicker"
 const debugError = () => {}
 
 
@@ -44,6 +44,8 @@ export default function DeliverymanList() {
   const [detailsForm, setDetailsForm] = useState({})
   const [cities, setCities] = useState([])
   const [detailsCohorts, setDetailsCohorts] = useState([])
+  // A rider is assigned by cohort or by zone, never both.
+  const [detailsAssign, setDetailsAssign] = useState("zone")
 
   // Cities, so the Edit dialog can list the rider's city's cohorts.
   useEffect(() => {
@@ -551,6 +553,7 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
     // admin changed it in the meantime.
     form.cohortId = deliveryman?.cohortId || ""
     form.expectedCohortId = deliveryman?.cohortId || ""
+    setDetailsAssign(deliveryman?.cohortId ? "cohort" : "zone")
     setDetailsForm(form)
     setDetailsMainZoneId(mainZoneOfRider(zones, form))
   }
@@ -581,6 +584,17 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
     return hit.length ? hit : zones
   }
 
+  const switchAssign = (mode) => {
+    if (mode === detailsAssign) return
+    setDetailsAssign(mode)
+    if (mode === "cohort") {
+      setDetailsMainZoneId("")
+      setDetailsForm((f) => ({ ...f, zoneId: "", serviceZoneIds: [] }))
+    } else {
+      setDetailsForm((f) => ({ ...f, cohortId: "" }))
+    }
+  }
+
   const zoneNames = (zoneId, serviceZoneIds) =>
     [zoneId, ...(serviceZoneIds || [])]
       .filter(Boolean)
@@ -592,9 +606,14 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
     if (!id) return
     try {
       setSavingDetails(true)
-      const response = await adminAPI.updateDeliveryPartnerProfile(id, detailsForm)
-      const zone = zones.find((z) => String(z.id || z._id) === String(detailsForm.zoneId))
-      const { expectedCohortId, ...saved } = detailsForm
+      // Only the chosen way of assigning is sent: a rider saved with both
+      // before keeps working, and ends up with just this one.
+      const form = detailsAssign === "cohort"
+        ? { ...detailsForm, zoneId: "", serviceZoneIds: [] }
+        : { ...detailsForm, cohortId: "" }
+      const response = await adminAPI.updateDeliveryPartnerProfile(id, form)
+      const zone = zones.find((z) => String(z.id || z._id) === String(form.zoneId))
+      const { expectedCohortId, ...saved } = form
       patchRow(id, { ...saved, cohortId: saved.cohortId || null, zoneName: zone?.name || "", zone: zone?.name || detailsForm.city || "" })
       toast.success(response?.data?.message || "Delivery partner updated")
       setDetailsFor(null)
@@ -1506,6 +1525,27 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="text-xs font-medium text-slate-600 sm:col-span-2">
+                Assign by
+                <div className="mt-1 inline-flex rounded-lg border border-slate-300 bg-slate-50 p-1" role="radiogroup" aria-label="Assign by">
+                  {[["cohort", "Cohort"], ["zone", "Zone"]].map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={detailsAssign === mode}
+                      onClick={() => switchAssign(mode)}
+                      className={`rounded-md px-4 py-1.5 text-sm font-medium ${detailsAssign === mode ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span className="mt-1 block text-[11px] font-normal text-slate-400">
+                  A rider has a cohort or a zone, not both. A cohort rider gets orders from all the cohort's zones; a zone rider from that zone.
+                </span>
+              </div>
+              {detailsAssign === "cohort" ? (
+              <div className="text-xs font-medium text-slate-600 sm:col-span-2">
                 Cohort
                 <div className="mt-1 font-normal">
                   <RiderCohortPicker
@@ -1514,11 +1554,7 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                     value={detailsForm.cohortId || ""}
                     currentCohortId={detailsFor?.cohortId || ""}
                     onCohorts={setDetailsCohorts}
-                    onChange={(cohortId, cohort) => {
-                      const keep = !cohort || zonesOfCohort(zones, cohort).some((z) => String(z.id || z._id) === String(detailsMainZoneId))
-                      if (!keep) setDetailsMainZoneId("")
-                      setDetailsForm((f) => ({ ...f, cohortId, ...(keep ? {} : { zoneId: "", serviceZoneIds: [] }) }))
-                    }}
+                    onChange={(cohortId) => setDetailsForm((f) => ({ ...f, cohortId }))}
                     inputClass="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
                   />
                 </div>
@@ -1529,11 +1565,12 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                   </p>
                 ) : null}
               </div>
+              ) : (
               <div className="text-xs font-medium text-slate-600 sm:col-span-2">
-                Zones
+                Zone
                 <div className="mt-1">
                   <RiderZonePicker
-                    zones={zonesOfCohort(zonesOfCity(detailsForm.city), detailsCohorts.find((c) => String(c.id) === String(detailsForm.cohortId)) || null)}
+                    zones={zonesOfCity(detailsForm.city)}
                     mainZoneId={detailsMainZoneId}
                     onMainZoneChange={setDetailsMainZoneId}
                     value={{ zoneId: detailsForm.zoneId || "", serviceZoneIds: detailsForm.serviceZoneIds || [] }}
@@ -1549,7 +1586,13 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                     then follows the new zones only. Not possible while they have an order in progress.
                   </p>
                 ) : null}
+                {String(detailsFor?.cohortId || "") ? (
+                  <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-normal text-amber-800">
+                    Saving with a zone takes this rider out of their cohort.
+                  </p>
+                ) : null}
               </div>
+              )}
               <label className="text-xs font-medium text-slate-600">
                 Payment type
                 <select
