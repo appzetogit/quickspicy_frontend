@@ -41,7 +41,7 @@ export class AppConstants {
   }
 
   /** Google Maps API key (Maps SDK for Android/iOS + Geocoding API enabled). */
-  static mapKey = 'AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ';
+  static mapKey = 'AIzaSyAlnT1BOIPkuOup3aIsBwCsUhMY7xi_tXg';
 
   static readonly stripPublishKey = '';
 

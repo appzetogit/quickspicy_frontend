@@ -58,7 +58,7 @@ export class AppConstants {
    * reads its key from the native config, not from here.
    */
   static readonly mapKey: string =
-    process.env.EXPO_PUBLIC_MAPS_API_KEY ?? 'AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ';
+    process.env.EXPO_PUBLIC_MAPS_API_KEY ?? 'AIzaSyAlnT1BOIPkuOup3aIsBwCsUhMY7xi_tXg';
 
   // ==================== FIREBASE ====================
   // Firebase project for this app (Android, `com.quickspicy.delivery`).

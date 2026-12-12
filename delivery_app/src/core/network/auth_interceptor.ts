@@ -60,6 +60,11 @@ export class AuthInterceptor {
     const statusCode = err.response?.status;
     const requestPath = err.config.url ?? '';
 
+    // A request sent without a token (a rider mid-KYC has none) is refused
+    // by design: that is no dead session, and clearing storage here wiped the
+    // registration token, so KYC submit bounced to the login screen.
+    if (statusCode === 401 && !err.config.headers?.Authorization) throw err;
+
     if (statusCode === 401 && !this._isNoAuth(requestPath)) {
       const newAccessToken = await this._refreshAccessToken();
       // Could not reach the server to renew: a dropped connection, not a dead

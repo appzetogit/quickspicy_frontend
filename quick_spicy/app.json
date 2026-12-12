@@ -32,7 +32,7 @@
       ],
       "config": {
         "googleMaps": {
-          "apiKey": "AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ"
+          "apiKey": "AIzaSyAlnT1BOIPkuOup3aIsBwCsUhMY7xi_tXg"
         }
       },
       "intentFilters": [
@@ -62,7 +62,7 @@
       "bundleIdentifier": "com.quickspicy.user",
       "supportsTablet": false,
       "config": {
-        "googleMapsApiKey": "AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ"
+        "googleMapsApiKey": "AIzaSyAlnT1BOIPkuOup3aIsBwCsUhMY7xi_tXg"
       },
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "We use your location to show restaurants that deliver to you.",

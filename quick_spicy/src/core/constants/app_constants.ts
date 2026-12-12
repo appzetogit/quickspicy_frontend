@@ -98,7 +98,7 @@ export class AppConstants {
   static firebaseDatabaseUrl: string = 'https://quick-spicy-default-rtdb.asia-southeast1.firebasedatabase.app';
 
   /** Google Maps API key (Maps SDK + Geocoding API). */
-  static mapKey: string = 'AIzaSyA5ckk37WN_-961FlZZFOoJ6ZWlYk34mWQ';
+  static mapKey: string = 'AIzaSyAlnT1BOIPkuOup3aIsBwCsUhMY7xi_tXg';
 
   /** Payment Gateway keys. */
   static readonly stripePublishKey: string = '';
