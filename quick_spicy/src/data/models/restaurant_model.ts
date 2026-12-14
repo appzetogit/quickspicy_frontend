@@ -1,5 +1,6 @@
 import { nextOpeningLabel } from './next_opening';
 import { ApiConfig } from '../../core/config/api_config';
+import { Deliverability } from '../../core/state/deliverability';
 import { asBool, asList, asString, isMap, str, tryParseDouble, type Json } from './json_utils';
 
 /**
@@ -73,6 +74,8 @@ export interface RestaurantModelParams {
   highlightBadgeLabel?: string | null;
   freeDeliveryAbove?: number | null;
   logoUrl?: string;
+  isDeliverable?: boolean;
+  notDeliverableReason?: string | null;
 }
 
 export class RestaurantModel {
@@ -136,6 +139,16 @@ export class RestaurantModel {
    */
   readonly logoUrl: string;
 
+  /**
+   * False when the restaurant is in the customer's zone but cannot deliver to
+   * their address (too far). Listed greyed out, after the ones that can.
+   * True when the server did not say (older servers): never hide by guess.
+   */
+  readonly isDeliverable: boolean;
+
+  /** The server's reason, e.g. "You're 7.2 km away; X delivers within 5 km." */
+  readonly notDeliverableReason: string | null;
+
   constructor(p: RestaurantModelParams) {
     this.id = p.id;
     this.name = p.name;
@@ -164,6 +177,8 @@ export class RestaurantModel {
     this.highlightBadgeLabel = p.highlightBadgeLabel ?? null;
     this.freeDeliveryAbove = p.freeDeliveryAbove ?? null;
     this.logoUrl = p.logoUrl ?? '';
+    this.isDeliverable = p.isDeliverable ?? true;
+    this.notDeliverableReason = p.notDeliverableReason ?? null;
   }
 
   /** Extracts locality / area name from backend restaurant JSON. */
@@ -331,6 +346,11 @@ export class RestaurantModel {
 
     const totalRatings = _numOrNull(json['totalRatings']);
     const reviewCountN = _numOrNull(json['reviewCount']);
+
+    // Too far to deliver here: noted so the cart refuses it wherever Add is tapped.
+    const deliverable = asBool(json['isDeliverable']);
+    const notDeliverableReason = asString(json['notDeliverableReason']);
+    Deliverability.note(restId, deliverable, notDeliverableReason);
     const cuisines = asList(json['cuisines']);
     const tagsList = asList(json['tags']);
 
@@ -380,6 +400,8 @@ export class RestaurantModel {
       highlightBadgeLabel: _highlightBadgeLabel(json),
       freeDeliveryAbove: _numOrNull(json['freeDeliveryAbove']),
       logoUrl: ApiConfig.resolveMedia(imageUrlRaw),
+      isDeliverable: deliverable ?? true,
+      notDeliverableReason: deliverable === false ? notDeliverableReason : null,
     });
   }
 
@@ -414,6 +436,8 @@ export class RestaurantModel {
       highlightBadgeLabel: _highlightBadgeLabel(json),
       freeDeliveryAbove: _numOrNull(json['freeDeliveryAbove']),
       logoUrl: asString(json['logoUrl']) ?? '',
+      isDeliverable: asBool(json['isDeliverable']) ?? true,
+      notDeliverableReason: asString(json['notDeliverableReason']),
     });
   }
 
@@ -446,6 +470,8 @@ export class RestaurantModel {
       highlightBadgeLabel: this.highlightBadgeLabel,
       freeDeliveryAbove: this.freeDeliveryAbove,
       logoUrl: this.logoUrl,
+      isDeliverable: this.isDeliverable,
+      notDeliverableReason: this.notDeliverableReason,
     };
   }
 }

@@ -261,6 +261,9 @@ export class CatalogRemoteDataSource {
         radiusKm,
         cuisine,
         sortBy,
+        // Also the zone's restaurants that cannot deliver here, flagged
+        // isDeliverable: false and shown greyed out after the rest.
+        includeOutOfRange: 'true',
       },
       auth: false,
       cacheTtl: CatalogRemoteDataSource._cacheTtl,
@@ -283,7 +286,10 @@ export class CatalogRemoteDataSource {
     // only finds them by id — so the banner opened "currently unavailable".
     // Look the name up first, then fetch by the id it resolves to.
     const key = CatalogRemoteDataSource._isObjectId(id) ? id : ((await this._idForSlug(id)) ?? id);
+    // With the customer's point the server says whether it delivers there.
+    const here = CatalogRemoteDataSource._lastKnownPoint;
     const data = await this._client.get<Record<string, any>>(ApiPaths.restaurantById(key), {
+      query: here == null ? undefined : { lat: here.lat, lng: here.lng },
       auth: false,
       cacheTtl: CatalogRemoteDataSource._cacheTtl,
     });
@@ -300,6 +306,9 @@ export class CatalogRemoteDataSource {
   static sortOpenFirst(list: RestaurantModel[], { byDistance = false }: { byDistance?: boolean } = {}): RestaurantModel[] {
     const indexed = list.map((value, key) => ({ key, value }));
     indexed.sort((a, b) => {
+      // Restaurants that deliver here always come before the ones too far away.
+      const reach = (b.value.isDeliverable ? 1 : 0) - (a.value.isDeliverable ? 1 : 0);
+      if (reach !== 0) return reach;
       const open = (b.value.isOpen ? 1 : 0) - (a.value.isOpen ? 1 : 0);
       if (open !== 0) return open;
       if (byDistance) {
@@ -482,6 +491,7 @@ export class CatalogRemoteDataSource {
         lng,
         page,
         limit,
+        includeOutOfRange: 'true',
       },
       auth: false,
     });
@@ -533,7 +543,7 @@ export class CatalogRemoteDataSource {
     { lat, lng, limit = 50 }: { lat?: number | null; lng?: number | null; limit?: number } = {},
   ): Promise<RestaurantModel[]> {
     const data = await this._client.get<Record<string, any>>(ApiPaths.searchDishRestaurants, {
-      query: { q: query, lat, lng, limit },
+      query: { q: query, lat, lng, limit, includeOutOfRange: 'true' },
       auth: false,
     });
     return listOf(data['restaurants'])

@@ -110,6 +110,9 @@ export function RestaurantCard({ restaurant, index = 0 }: RestaurantCardProps) {
   }
 
   const isOpen: boolean = restaurant.isOpen;
+  // In the zone but too far to deliver here: greyed out like a closed one, but
+  // it still opens, so the customer can look at the menu.
+  const outOfRange: boolean = !restaurant.isDeliverable;
 
   const radius = r(16);
   let cardWidget: React.ReactNode = (
@@ -156,7 +159,7 @@ export function RestaurantCard({ restaurant, index = 0 }: RestaurantCardProps) {
     </View>
   );
 
-  if (!isOpen) {
+  if (!isOpen || outOfRange) {
     // IgnorePointer + ColorFiltered(luminance matrix) → grayscale filter.
     // RN: `filter` is honoured on Android (new architecture); iOS shows colour.
     cardWidget = (
@@ -414,8 +417,8 @@ function RestaurantInfo({
         )}
       </View>
 
-      {/* 4. Temporarily closed banner */}
-      {!restaurant.isOpen && (
+      {/* 4. Temporarily closed / too far banner */}
+      {(!restaurant.isOpen || !restaurant.isDeliverable) && (
         <>
           <View style={{ height: h(6) }} />
           <View
@@ -442,7 +445,7 @@ function RestaurantInfo({
                   color: isDark ? AppColors.primarySoft : palette.fg(AppColors.primaryDeepText),
                 }}
               >
-                Delivery is currently unavailable.
+                {!restaurant.isDeliverable ? 'Outside your delivery area' : 'Delivery is currently unavailable.'}
               </Text>
               <View style={{ height: h(1) }} />
               <Text
@@ -452,7 +455,11 @@ function RestaurantInfo({
                   color: isDark ? AppColors.primarySoft : withAlpha(palette.fg(AppColors.primaryDeepText), 0.85),
                 }}
               >
-                {restaurant.opensLabel.length > 0 ? restaurant.opensLabel : 'It will accept orders once it reopens.'}
+                {!restaurant.isDeliverable
+                  ? (restaurant.notDeliverableReason ?? 'This restaurant does not deliver to your location.')
+                  : restaurant.opensLabel.length > 0
+                    ? restaurant.opensLabel
+                    : 'It will accept orders once it reopens.'}
               </Text>
             </View>
           </View>
@@ -719,8 +726,8 @@ function MediaCarousel({
         end={{ x: 0.5, y: 1 }}
       />
 
-      {/* 3. Temporarily closed badge overlay */}
-      {!isOpen && (
+      {/* 3. Temporarily closed / too far badge overlay */}
+      {(!isOpen || restaurant?.isDeliverable === false) && (
         <View
           style={{
             position: 'absolute',
@@ -752,11 +759,17 @@ function MediaCarousel({
             <View style={{ width: w(10) }} />
             <View>
               <Text style={{ color: Colors.white, fontSize: sp(12.5), fontWeight: '800', letterSpacing: 0.6 }}>
-                UNAVAILABLE DELIVERY
+                {isOpen ? 'TOO FAR TO DELIVER' : 'UNAVAILABLE DELIVERY'}
               </Text>
               <View style={{ height: h(1) }} />
               <Text style={{ color: palette.fg('#D4D4D8'), fontSize: sp(10.5), fontWeight: '500' }}>
-                {opensLabel.length > 0 ? opensLabel : 'Will reopen soon'}
+                {isOpen
+                  ? restaurant?.distanceKm != null
+                    ? `${restaurant.distanceKm.toFixed(1)} km away`
+                    : 'Outside your delivery area'
+                  : opensLabel.length > 0
+                    ? opensLabel
+                    : 'Will reopen soon'}
               </Text>
             </View>
           </View>

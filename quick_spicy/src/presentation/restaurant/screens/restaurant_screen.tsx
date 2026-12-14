@@ -47,6 +47,7 @@ import { FoodDetailSheet } from '../widgets/food_detail_sheet';
 import { OfferUnlockStrip } from '../widgets/offer_unlock_strip';
 import { ReviewsSheet } from '../widgets/reviews_sheet';
 import { RestaurantInfoScreen } from './restaurant_info_screen';
+import { Deliverability } from '../../../core/state/deliverability';
 
 /**
  * Height of the pinned search + category-chips header. Scroll targets have
@@ -190,6 +191,11 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
   const contentHeight = useRef(0);
 
   const _restaurant: RestaurantModel | null = restaurant instanceof RestaurantModel ? restaurant : null;
+  // Too far to deliver to the current address (the server's reason), else null.
+  const tooFarReason: string | null =
+    _restaurant?.isDeliverable === false
+      ? (_restaurant.notDeliverableReason ?? 'This restaurant does not deliver to your location.')
+      : Deliverability.reasonFor((restaurant as any)?.id);
   const _restaurantId: string | null = (() => {
     const r = restaurant;
     if (r == null) return null;
@@ -1462,6 +1468,34 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
             }}
           >
             <View style={{ height: 8 }} />
+            {tooFarReason != null && (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  marginHorizontal: 16,
+                  marginBottom: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  backgroundColor: palette.bg('#FFF1F2'),
+                  borderColor: palette.line('#FECDD3'),
+                }}
+              >
+                <Icon name="location_on_rounded" size={18} color={palette.fg('#E11D48')} />
+                <View style={{ width: 8 }} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: palette.fg('#9F1239') }}>
+                    Outside your delivery area
+                  </Text>
+                  <View style={{ height: 2 }} />
+                  <Text style={{ fontSize: 12, fontWeight: '500', color: palette.fg('#9F1239') }}>
+                    {tooFarReason} You can browse the menu, but ordering needs a closer address.
+                  </Text>
+                </View>
+              </View>
+            )}
             {mainBody}
             {/* Clearance for everything floating over the bottom of this list,
                 measured from the widgets themselves so the last dish card is
