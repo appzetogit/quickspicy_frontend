@@ -74,9 +74,20 @@ const thirdPartyServices = [
     id: "google_maps",
     name: "Google Maps",
     category: "Map Service",
-    description: "Google Maps API integration",
+    description: "Maps on the website, admin panel and apps, and route distances. When switched on, this key replaces the one the site was built with; open pages pick it up on their next load. Leave the server key empty to use the API key for both.",
     fields: [
-      { key: "apiKey", label: "API Key", type: "password" }
+      { key: "apiKey", label: "API Key (website and apps: Maps JavaScript, Places, Geocoding)", type: "password" },
+      { key: "serverKey", label: "Server key (optional, for route distances: Directions API; use it if the API key is restricted to your websites)", type: "password" }
+    ]
+  },
+  {
+    id: "gemini",
+    name: "Google Gemini",
+    category: "AI Service",
+    description: "Reads menu photos into dishes (Foods, Upload menu photos, and the restaurant app). Create a key at aistudio.google.com. Leave the model empty to use Google's current Flash model.",
+    fields: [
+      { key: "apiKey", label: "API Key", type: "password" },
+      { key: "model", label: "Model (optional, e.g. gemini-2.5-flash)", type: "text" }
     ]
   },
   {

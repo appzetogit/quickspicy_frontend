@@ -7,6 +7,7 @@ import { calculateOrderPricing } from '../../orders/services/order-pricing.servi
 import { applyAppPricing } from '../../pricing/priceRules.service.js';
 import { getFoodDisplayPrice, getFoodDisplayOtherPrice } from '../../admin/services/foodVariant.service.js';
 import { restaurantCards } from '../../search/services/dishSearch.service.js';
+import { deliverabilityOfRestaurant } from '../../shared/deliveryRadius.js';
 
 const toPositiveInt = (value, fallback = 1) => {
     const parsed = Number(value);
@@ -33,6 +34,13 @@ const resolveStoredDeliveryFeeGst = (deliveryFee, deliveryFeeGst) => {
     return toNonNegativeNumber(deliveryFeeGst, 0);
 };
 
+/** A line's add-ons as the apps send them: ids or names, repeated when picked twice. */
+const normalizeCartAddons = (addons) =>
+    (Array.isArray(addons) ? addons : [])
+        .map((a) => String((a && typeof a === 'object' ? a.addonId ?? a.id ?? a.name : a) ?? '').trim().slice(0, 120))
+        .filter(Boolean)
+        .slice(0, 50);
+
 const normalizeCartItems = (items = []) => {
     if (!Array.isArray(items)) return [];
 
@@ -42,6 +50,8 @@ const normalizeCartItems = (items = []) => {
             const quantity = toPositiveInt(item.quantity, 1);
             const price = toNonNegativeNumber(item.price ?? item.variantPrice, 0);
             const variantPrice = toNonNegativeNumber(item.variantPrice ?? item.price, price);
+            const addons = normalizeCartAddons(item.addons);
+            const notes = typeof item.notes === 'string' ? item.notes.trim().slice(0, 500) : '';
 
             return {
                 lineItemId: String(item.lineItemId || item.id || ''),
@@ -59,6 +69,9 @@ const normalizeCartItems = (items = []) => {
                 image: String(item.image || item.imageUrl || ''),
                 foodType: String(item.foodType || ''),
                 isVeg: item.isVeg === true || String(item.foodType || '').toLowerCase() === 'veg',
+                // Kept only when there are any, so a plain line stays as it was.
+                ...(addons.length ? { addons } : {}),
+                ...(notes ? { notes } : {}),
             };
         })
         .filter((item) => item.name && item.quantity > 0);
@@ -112,6 +125,7 @@ const mapCartItemsForPricing = (items = []) =>
         variantName: item.variantName || undefined,
         variantPrice: item.variantPrice || item.price,
         name: item.name,
+        addons: item.addons,
     }));
 
 async function enrichStoredCartPricing(cart, storedPricing) {
@@ -500,9 +514,16 @@ export async function addUserCartItem(userId, restaurantId, body = {}) {
     const uid = requireUserId(userId);
     const rid = requireRestaurantId(restaurantId);
     const quantity = toQuantity(body.quantity ?? 1);
+    // Newer apps send the delivery point: a restaurant that cannot deliver
+    // there is refused now rather than at payment. Without one, as before.
+    if (body.lat !== undefined && body.lng !== undefined) {
+        const reach = await deliverabilityOfRestaurant(rid, body.lat, body.lng);
+        if (reach && !reach.isDeliverable) throw new ValidationError(reach.notDeliverableReason);
+    }
     const line = await priceDishForCart(rid, body.itemId, body.variantId || '');
     return mutateCart(uid, rid, (items) => {
-        const existing = items.find((item) => isSameLine(item, line.itemId, line.variantId));
+        // A line with add-ons is a different choice: a plain dish never merges into it.
+        const existing = items.find((item) => isSameLine(item, line.itemId, line.variantId) && !item.addons);
         if (!existing) return [...items, { ...line, quantity }];
         return items.map((item) => (item === existing
             // Today's price, not the one from when it was first added.

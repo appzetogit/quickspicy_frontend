@@ -1,3 +1,5 @@
+import { panRegex, aadharRegex, drivingLicenseRegex } from '../../delivery/validators/delivery.validator.js';
+import { uploadImageBuffer } from '../../../../services/cloudinary.service.js';
 import { prisma } from '../../../../config/prisma.js';
 import { BRAND_IMAGE_URL } from '../../../../config/brand.js';
 import { isId, riderDisplayId } from '../../../../utils/helpers.js';
@@ -647,7 +649,22 @@ const decidePartner = async (id, data) => {
     return prisma.foodDeliveryPartner.findUnique({ where: { id: String(id) } });
 };
 
+/** A rider is ready to approve once they have a cohort or a zone. */
+export const hasRiderAssignment = (p) =>
+    Boolean(p?.cohortId || p?.zoneId || (Array.isArray(p?.serviceZoneIds) && p.serviceZoneIds.length));
+
+export const ASSIGN_BEFORE_APPROVE = 'Assign a cohort or a zone to this rider before approving.';
+
 export async function approveDeliveryPartner(id) {
+    if (!isId(id)) return null;
+    const current = await prisma.foodDeliveryPartner.findUnique({
+        where: { id: String(id) },
+        select: { cohortId: true, zoneId: true, serviceZoneIds: true },
+    });
+    if (!current) return null;
+    // Review, edit, assign, then approve: a rider with nowhere to work is
+    // not approved.
+    if (!hasRiderAssignment(current)) throw new ValidationError(ASSIGN_BEFORE_APPROVE);
     const partner = await decidePartner(id, {
         status: 'approved',
         approvedAt: new Date(),
@@ -729,7 +746,7 @@ export async function rejectDeliveryPartner(id, reason) {
  *    sessions are invalidated: the old handset must not keep acting on an
  *    identity that has moved.
  */
-export async function updateDeliveryPartnerProfile(id, { name, phone, ...more } = {}, { adminId = null } = {}) {
+export async function updateDeliveryPartnerProfile(id, { name, phone, ...more } = {}, { adminId = null, files = [] } = {}) {
     if (!isId(id)) throw new NotFoundError('Delivery partner not found');
 
     const partner = await prisma.foodDeliveryPartner.findUnique({ where: { id: String(id) } });
@@ -769,6 +786,8 @@ export async function updateDeliveryPartnerProfile(id, { name, phone, ...more } 
     }
 
     Object.assign(data, await editableRiderFields(partner, more));
+    // Replacement document photos, uploaded once every field above is valid.
+    Object.assign(data, await uploadRiderPhotos(files));
 
     if (!Object.keys(data).length) return partner;
 
@@ -864,7 +883,51 @@ async function editableRiderFields(partner, body = {}) {
         if (upi && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(upi)) throw new ValidationError('Invalid UPI id');
         data.upiId = upi || null;
     }
+    // The rest of what the rider filled in at sign-up, so a joining request
+    // can be corrected before it is approved. Same rules as sign-up.
+    if (has('email')) {
+        const email = text('email').toLowerCase();
+        if (email && !/^[a-z0-9._%+\-]+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.[a-z]{2,10}$/.test(email)) {
+            throw new ValidationError('Invalid email');
+        }
+        data.email = email || null;
+    }
+    if (has('address')) data.address = text('address').slice(0, 500) || null;
+    if (has('state')) data.state = text('state').slice(0, 100) || null;
+    if (has('panNumber')) {
+        const pan = text('panNumber').toUpperCase();
+        if (pan && !panRegex.test(pan)) throw new ValidationError('Invalid PAN (e.g. ABCDE1234F)');
+        data.panNumber = pan || null;
+    }
+    if (has('aadharNumber')) {
+        const aadhar = text('aadharNumber').replace(/\s/g, '');
+        if (aadhar && !aadharRegex.test(aadhar)) throw new ValidationError('Aadhaar must be 12 digits');
+        data.aadharNumber = aadhar || null;
+    }
+    if (has('drivingLicenseNumber')) {
+        const dl = text('drivingLicenseNumber').replace(/[\s-]/g, '').toUpperCase();
+        if (dl && !drivingLicenseRegex.test(dl)) throw new ValidationError('Invalid driving licence number');
+        data.drivingLicenseNumber = dl || null;
+    }
     return data;
+}
+
+/**
+ * Replacement document photos sent with an admin edit (multipart): stored the
+ * same way as at sign-up. Returns the columns to update.
+ */
+const RIDER_PHOTO_FOLDERS = {
+    profilePhoto: 'food/delivery/profile',
+    aadharPhoto: 'food/delivery/aadhar',
+    panPhoto: 'food/delivery/pan',
+    drivingLicensePhoto: 'food/delivery/license',
+};
+export async function uploadRiderPhotos(files = []) {
+    const list = Array.isArray(files) ? files : [];
+    const tasks = list
+        .filter((f) => RIDER_PHOTO_FOLDERS[f?.fieldname] && f.buffer)
+        .map((f) => uploadImageBuffer(f.buffer, RIDER_PHOTO_FOLDERS[f.fieldname]).then((url) => [f.fieldname, url]));
+    return Object.fromEntries(await Promise.all(tasks));
 }
 
 /**
