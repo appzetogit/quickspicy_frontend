@@ -37,7 +37,7 @@ export class Store99RepositoryImpl implements Store99Repository {
   getBrands(): Promise<ApiResponse<Store99Brand[]>> {
     return this._guard(async () => {
       const restaurants = await this._remote.getRestaurants({ zoneId: this._zoneId(), limit: 12 });
-      return restaurants.map((r) => new Store99Brand({ id: r.id, label: r.name, imageUrl: r.imageUrl }));
+      return restaurants.filter((r) => r.isDeliverable).map((r) => new Store99Brand({ id: r.id, label: r.name, imageUrl: r.imageUrl }));
     });
   }
 

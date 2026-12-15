@@ -44,6 +44,9 @@ export async function ensureCartRestaurant(
 /// If a product has variants or add-ons and has not been configured yet,
 /// this automatically opens [FoodDetailSheet] with option focus instead of
 /// adding a default item directly.
+///
+/// False when nothing was added here: refused (too far to deliver, the reason
+/// is shown), dismissed, or handed to [FoodDetailSheet], which adds by itself.
 export async function addFoodToCart(
   food: FoodModel,
   {
@@ -67,7 +70,10 @@ export async function addFoodToCart(
     fromBottomSheet?: boolean;
     ref?: ReaderRef;
   } = {},
-): Promise<void> {
+): Promise<boolean> {
+  // Before the cart is switched or any choice is asked for.
+  if (ref.read(cartViewModelProvider.notifier).refuseTooFar(food.restaurantId)) return false;
+
   // Check if item has backend variants or add-ons and hasn't been configured yet
   const hasVariants = food.variants.length > 0;
   // Waited for, not read: from a menu nothing has fetched the add-ons yet, so
@@ -94,8 +100,8 @@ export async function addFoodToCart(
     // one. FoodDetailSheet has no size choice, so the first size was added
     // silently and the other sizes never showed in the app.
     const selection = await VariantPickerSheet.show(food);
-    if (selection == null) return;
-    await addFoodToCart(food, {
+    if (selection == null) return false;
+    return addFoodToCart(food, {
       quantity,
       specialInstructions,
       selectedVariant: selection.variant?.name ?? null,
@@ -106,18 +112,17 @@ export async function addFoodToCart(
       fromBottomSheet: true,
       ref,
     });
-    return;
   }
 
   if (needsSelection) {
     // autoScrollToOptions was never wired up inside the sheet — it was
     // accepted and dropped, so passing it did nothing.
     await FoodDetailSheet.show(food);
-    return;
+    return false;
   }
 
   const allowed = await ensureCartRestaurant(food.restaurantId, ref);
-  if (!allowed) return;
+  if (!allowed) return false;
 
   let variant = selectedVariant ?? null;
   let variantPrice = selectedVariantPrice;
@@ -129,7 +134,7 @@ export async function addFoodToCart(
     variantPrice = food.variants[0].price - food.price;
   }
 
-  ref.read(cartViewModelProvider.notifier).addItem(food, {
+  return ref.read(cartViewModelProvider.notifier).addItem(food, {
     quantity,
     specialInstructions,
     selectedVariant: variant,
@@ -147,8 +152,12 @@ export async function addFoodToCart(
 export async function addAnotherOfFood(food: FoodModel, { ref = defaultRef }: { ref?: ReaderRef } = {}): Promise<void> {
   const lines = ref.read(cartViewModelProvider).items.filter((l) => l.food.id === food.id);
   const last = lines[lines.length - 1];
-  if (last == null) return addFoodToCart(food, { ref });
+  if (last == null) {
+    await addFoodToCart(food, { ref });
+    return;
+  }
   const cart = ref.read(cartViewModelProvider.notifier);
+  if (cart.refuseTooFar(food.restaurantId)) return;
   // Cached by the first add, which waited for it.
   const addons = (ref.read(restaurantAddonsProvider(food.restaurantId)).value ?? []) as FoodAddon[];
   const customisable = food.variants.length > 0 || last.selectedAddons.length > 0 || addons.some((a) => a.appliesTo(food.id));

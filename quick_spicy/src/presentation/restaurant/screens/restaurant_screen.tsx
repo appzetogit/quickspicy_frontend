@@ -48,6 +48,7 @@ import { OfferUnlockStrip } from '../widgets/offer_unlock_strip';
 import { ReviewsSheet } from '../widgets/reviews_sheet';
 import { RestaurantInfoScreen } from './restaurant_info_screen';
 import { Deliverability } from '../../../core/state/deliverability';
+import { deliveryPointProvider } from '../../home/viewmodels/user_location_provider';
 
 /**
  * Height of the pinned search + category-chips header. Scroll targets have
@@ -193,9 +194,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
   const _restaurant: RestaurantModel | null = restaurant instanceof RestaurantModel ? restaurant : null;
   // Too far to deliver to the current address (the server's reason), else null.
   const tooFarReason: string | null =
-    _restaurant?.isDeliverable === false
-      ? (_restaurant.notDeliverableReason ?? 'This restaurant does not deliver to your location.')
-      : Deliverability.reasonFor((restaurant as any)?.id);
+    Deliverability.reasonFor((restaurant as any)?.id, useWatch(deliveryPointProvider));
   const _restaurantId: string | null = (() => {
     const r = restaurant;
     if (r == null) return null;

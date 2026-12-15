@@ -294,7 +294,7 @@ export function SearchScreen({ initialQuery }: SearchScreenProps) {
 
   /** Recommended: the open matches, best rated first. */
   const recommendedRestaurants: RestaurantModel[] = useMemo(
-    () => allRestaurantsList.filter((r) => r.isOpen).sort((a, b) => b.rating - a.rating).slice(0, 10),
+    () => allRestaurantsList.filter((r) => r.isOpen && r.isDeliverable).sort((a, b) => b.rating - a.rating).slice(0, 10),
     [allRestaurantsList],
   );
 
@@ -898,6 +898,12 @@ export function SearchScreen({ initialQuery }: SearchScreenProps) {
                         }}
                       >
                         {cuisineStr}
+                      </Text>
+                    )}
+
+                    {!r.isDeliverable && (
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: palette.fg('#E11D48'), marginTop: 3 }}>
+                        {r.notDeliverableReason ?? 'Outside your delivery area'}
                       </Text>
                     )}
 

@@ -16,6 +16,7 @@ import { Icon } from '../../../ui/Icon';
 import { useAppTheme } from '../../branding/app_theme';
 import { Deliverability } from '../../../core/state/deliverability';
 import { AppSnackbar } from '../../common_widgets/app_snackbar';
+import { UserLocation } from '../../home/viewmodels/user_location_provider';
 
 /** A cart kept aside for another restaurant (multiple carts). */
 export interface ParkedCart {
@@ -208,6 +209,18 @@ export class CartViewModel extends Notifier<CartState> {
     });
   }
 
+  /**
+   * True, with the server's reason shown, when [restaurantId] cannot deliver to
+   * the current address. Asked before anything is added or the cart is switched.
+   */
+  refuseTooFar(restaurantId: string): boolean {
+    const reason = Deliverability.reasonFor(restaurantId, UserLocation.discoveryPoint);
+    if (reason == null) return false;
+    AppSnackbar.warning(reason, { duration: 3500 });
+    return true;
+  }
+
+  /** Adds to the active cart. False when it was refused, so callers never say "added". */
   addItem(
     food: FoodModel,
     {
@@ -227,14 +240,10 @@ export class CartViewModel extends Notifier<CartState> {
       selectedAddonsPrice?: number;
       selectedAddonDetails?: FoodAddon[];
     } = {},
-  ) {
+  ): boolean {
     // Too far to deliver to the current address: say so instead of letting the
     // customer fill a cart that checkout would refuse.
-    const tooFar = Deliverability.reasonFor(food.restaurantId);
-    if (tooFar != null) {
-      AppSnackbar.warning(tooFar, { duration: 3500 });
-      return;
-    }
+    if (this.refuseTooFar(food.restaurantId)) return false;
     void AppAnalytics.addToCart({ id: food.id, name: food.name, price: food.price, quantity });
     // If the food item has variants and no variant was explicitly selected,
     // default to the first size variant so backend variant validation passes.
@@ -280,6 +289,7 @@ export class CartViewModel extends Notifier<CartState> {
       this.state = this.state.copyWith({ items: [...this.state.items, newItem] });
       this.syncToServer();
     }
+    return true;
   }
 
   /// Re-customizes an existing cart line in place — used when the user reopens

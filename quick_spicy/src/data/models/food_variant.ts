@@ -118,6 +118,18 @@ export class FoodAddon {
   readonly minSelect: number;
   readonly maxSelect: number;
 
+  /** What this add-on costs on a given size, by variant id. A size not listed costs [price]. */
+  readonly variantPrices: Record<string, number>;
+
+  /**
+   * This add-on at the price it has on [variant]. The server bills that price,
+   * so showing the plain one made the bill differ from the cart.
+   */
+  forVariant(variant: FoodVariant | null | undefined): FoodAddon {
+    const price = variant?.serverId != null ? this.variantPrices[variant.serverId] : undefined;
+    return price == null || price === this.price ? this : new FoodAddon({ ...this, price });
+  }
+
   appliesTo(foodId: string): boolean {
     return this.foodIds.length === 0 || this.foodIds.includes(foodId);
   }
@@ -133,6 +145,7 @@ export class FoodAddon {
     groupName?: string;
     minSelect?: number;
     maxSelect?: number;
+    variantPrices?: Record<string, number>;
   }) {
     this.id = p.id;
     this.name = p.name;
@@ -144,6 +157,7 @@ export class FoodAddon {
     this.groupName = p.groupName ?? '';
     this.minSelect = p.minSelect ?? 0;
     this.maxSelect = p.maxSelect ?? 1;
+    this.variantPrices = p.variantPrices ?? {};
   }
 
   static fromApi(json: Json): FoodAddon {
@@ -166,6 +180,12 @@ export class FoodAddon {
       groupName: str(group?.['name'] ?? '').trim(),
       minSelect: min != null ? Math.trunc(min) : 0,
       maxSelect: max != null ? Math.trunc(max) : 1,
+      variantPrices: Object.fromEntries(
+        (asList(json['variantPrices']) ?? [])
+          .filter(isMap)
+          .map((v) => [str(v['variantId'] ?? ''), _numOrNull(v['price'])] as const)
+          .filter((e): e is readonly [string, number] => e[0].length > 0 && e[1] != null),
+      ),
     });
   }
 
@@ -184,6 +204,7 @@ export class FoodAddon {
       foodType: this.isVeg ? 'veg' : 'non-veg',
       foodIds: this.foodIds,
       group: { name: this.groupName, minSelect: this.minSelect, maxSelect: this.maxSelect },
+      variantPrices: Object.entries(this.variantPrices).map(([variantId, price]) => ({ variantId, price })),
     };
   }
 }
@@ -221,6 +242,29 @@ export function missingRequiredChoice(addons: FoodAddon[], isPicked: (a: FoodAdd
     }
   }
   return null;
+}
+
+/**
+ * [picked] after tapping [addon], keeping to its group's limit: a pick-one
+ * group switches the choice, a fuller one is refused with a message.
+ */
+export function toggleAddonPick(
+  addons: FoodAddon[],
+  picked: ReadonlySet<string>,
+  addon: FoodAddon,
+): { picked: Set<string>; message: string | null } {
+  const next = new Set(picked);
+  if (next.delete(addon.id)) return { picked: next, message: null };
+  if (addon.groupName.length > 0) {
+    const others = addons.filter((o) => o.id !== addon.id && o.groupName === addon.groupName && next.has(o.id));
+    if (addon.maxSelect <= 1) {
+      for (const o of others) next.delete(o.id);
+    } else if (others.length >= addon.maxSelect) {
+      return { picked: next, message: `You can choose up to ${addon.maxSelect} from "${addon.groupName}".` };
+    }
+  }
+  next.add(addon.id);
+  return { picked: next, message: null };
 }
 
 /** Extension-style aliases (`<extensionName><Method>`). */

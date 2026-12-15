@@ -4,13 +4,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useWatch } from '../../../core/state/riverpod';
 import { Haptics } from '../../../core/utils/haptics';
 import type { FoodModel } from '../../../data/models/food_model';
-import type { FoodAddon, FoodVariant } from '../../../data/models/food_variant';
+import { missingRequiredChoice, toggleAddonPick, type FoodAddon, type FoodVariant } from '../../../data/models/food_variant';
 import { restaurantAddonsProvider } from '../../../di/catalog_providers';
 import { Icon } from '../../../ui/Icon';
 import { Text } from '../../../ui/Text';
 import { showModalBottomSheet, useOverlayClose } from '../../../ui/overlay';
 import { AppColors, Colors, usePalette } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
+import { AppSnackbar } from '../../common_widgets/app_snackbar';
 
 /** What the user chose in the sheet. */
 export class VariantSelection {
@@ -70,8 +71,12 @@ export function VariantPickerSheet({ food }: VariantPickerSheetProps) {
   const secondaryColor = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
 
   const addonsAsync = useWatch(restaurantAddonsProvider(food.restaurantId));
-  // FoodAddonsFor.forFood: only the add-ons offered on this dish.
-  const addons = (addonsAsync.value ?? []).filter((a: FoodAddon) => a.appliesTo(food.id));
+  // FoodAddonsFor.forFood: only the add-ons offered on this dish, at this size's prices.
+  const addons = (addonsAsync.value ?? [])
+    .filter((a: FoodAddon) => a.appliesTo(food.id))
+    .map((a: FoodAddon) => a.forVariant(variant));
+  // Free extras first, then one section per choice group ("Choose your crust").
+  const addonGroups = [...new Set(addons.map((a) => a.groupName))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
   const selected = addons.filter((a) => addonIds.has(a.id));
   const basePrice = variant?.price ?? food.price;
   const total = basePrice + selected.reduce((sum, a) => sum + a.price, 0);
@@ -130,12 +135,9 @@ export function VariantPickerSheet({ food }: VariantPickerSheetProps) {
         key={`a_${a.id}`}
         onPress={() => {
           Haptics.light();
-          setAddonIds((prev) => {
-            const next = new Set(prev);
-            if (isSelected) next.delete(a.id);
-            else next.add(a.id);
-            return next;
-          });
+          const { picked, message } = toggleAddonPick(addons, addonIds, a);
+          if (message != null) AppSnackbar.show(message);
+          setAddonIds(picked);
         }}
         style={{ borderRadius: 12 }}
       >
@@ -186,12 +188,15 @@ export function VariantPickerSheet({ food }: VariantPickerSheetProps) {
             <View style={{ height: 8 }} />
           </>
         )}
-        {addons.length > 0 && (
-          <>
-            {sectionTitle('Add extras', textColor)}
-            {addons.map((a) => addonTile(a))}
-          </>
-        )}
+        {addonGroups.map((g) => {
+          const options = addons.filter((a) => a.groupName === g);
+          return (
+            <React.Fragment key={`g_${g}`}>
+              {sectionTitle(g || 'Add extras', textColor, { required: g.length > 0 && options[0].minSelect > 0 })}
+              {options.map((a) => addonTile(a))}
+            </React.Fragment>
+          );
+        })}
         <View style={{ height: 12 }} />
       </ScrollView>
       <View
@@ -206,6 +211,11 @@ export function VariantPickerSheet({ food }: VariantPickerSheetProps) {
         <Pressable
           onPress={() => {
             Haptics.light();
+            const missing = missingRequiredChoice(addons, (a) => addonIds.has(a.id));
+            if (missing != null) {
+              AppSnackbar.show(missing);
+              return;
+            }
             Keyboard.dismiss();
             close(new VariantSelection({ variant, addons: selected }));
           }}

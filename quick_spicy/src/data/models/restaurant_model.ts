@@ -1,6 +1,5 @@
 import { nextOpeningLabel } from './next_opening';
 import { ApiConfig } from '../../core/config/api_config';
-import { Deliverability } from '../../core/state/deliverability';
 import { asBool, asList, asString, isMap, str, tryParseDouble, type Json } from './json_utils';
 
 /**
@@ -347,10 +346,8 @@ export class RestaurantModel {
     const totalRatings = _numOrNull(json['totalRatings']);
     const reviewCountN = _numOrNull(json['reviewCount']);
 
-    // Too far to deliver here: noted so the cart refuses it wherever Add is tapped.
     const deliverable = asBool(json['isDeliverable']);
     const notDeliverableReason = asString(json['notDeliverableReason']);
-    Deliverability.note(restId, deliverable, notDeliverableReason);
     const cuisines = asList(json['cuisines']);
     const tagsList = asList(json['tags']);
 

@@ -1,6 +1,7 @@
 import { ApiConfig, ApiPaths } from '../../core/config/api_config';
 import { UserLocation } from '../../presentation/home/viewmodels/user_location_provider';
 import type { ApiClient } from '../../core/network/api_client';
+import { Deliverability, type DeliverabilityPoint } from '../../core/state/deliverability';
 import { CategoryModel } from '../models/category_model';
 import { FoodModel } from '../models/food_model';
 import { FoodAddon } from '../models/food_variant';
@@ -219,6 +220,21 @@ export class CatalogRemoteDataSource {
     return UserLocation.discoveryPoint ?? null;
   }
 
+  /**
+   * A restaurant from the server's answer for [point]. Whether it delivers
+   * there is noted, so the cart refuses it wherever Add is tapped.
+   */
+  private static _restaurantAt(
+    json: Record<string, any>,
+    point: { lat?: number | null; lng?: number | null } | null | undefined,
+  ): RestaurantModel {
+    const model = RestaurantModel.fromApi(json);
+    const at: DeliverabilityPoint | null =
+      point?.lat != null && point?.lng != null ? { lat: point.lat, lng: point.lng } : null;
+    if (json['isDeliverable'] != null) Deliverability.note(model.id, model.isDeliverable, model.notDeliverableReason, at);
+    return model;
+  }
+
   // ---------------------------------------------------------- restaurants
 
   async getRestaurants({
@@ -242,11 +258,13 @@ export class CatalogRemoteDataSource {
     limit?: number;
     onCache?: ((list: RestaurantModel[]) => void) | null;
   } = {}): Promise<RestaurantModel[]> {
+    const here = CatalogRemoteDataSource._lastKnownPoint;
+    const point = lat != null && lng != null ? { lat, lng } : here;
     const parse = (data: Record<string, any>): RestaurantModel[] =>
       CatalogRemoteDataSource.sortOpenFirst(
         listOf(data['restaurants'])
           .filter(isMap)
-          .map((e) => RestaurantModel.fromApi(e))
+          .map((e) => CatalogRemoteDataSource._restaurantAt(e, point))
           .filter((r) => !this._hidden.has(r.id)),
         { byDistance: true },
       );
@@ -256,8 +274,8 @@ export class CatalogRemoteDataSource {
         page,
         limit,
         zoneId,
-        lat: lat ?? CatalogRemoteDataSource._lastKnownPoint?.lat,
-        lng: lng ?? CatalogRemoteDataSource._lastKnownPoint?.lng,
+        lat: point?.lat,
+        lng: point?.lng,
         radiusKm,
         cuisine,
         sortBy,
@@ -273,8 +291,9 @@ export class CatalogRemoteDataSource {
   }
 
   async getRestaurantById(id: string): Promise<RestaurantModel | null> {
+    const point = CatalogRemoteDataSource._lastKnownPoint;
     const r = await this.getRestaurantDetail(id);
-    return r == null ? null : RestaurantModel.fromApi(r);
+    return r == null ? null : CatalogRemoteDataSource._restaurantAt(r, point);
   }
 
   /**
@@ -498,7 +517,7 @@ export class CatalogRemoteDataSource {
     return CatalogRemoteDataSource.sortOpenFirst(
       listOf(data['restaurants'])
         .filter(isMap)
-        .map((e) => RestaurantModel.fromApi(e))
+        .map((e) => CatalogRemoteDataSource._restaurantAt(e, { lat, lng }))
         .filter((r) => !this._hidden.has(r.id)),
     );
   }
@@ -548,7 +567,7 @@ export class CatalogRemoteDataSource {
     });
     return listOf(data['restaurants'])
       .filter(isMap)
-      .map((e) => RestaurantModel.fromApi(e))
+      .map((e) => CatalogRemoteDataSource._restaurantAt(e, { lat, lng }))
       .filter((r) => !this._hidden.has(r.id));
   }
 
@@ -562,14 +581,14 @@ export class CatalogRemoteDataSource {
     { lat, lng }: { lat?: number | null; lng?: number | null } = {},
   ): Promise<RestaurantModel[]> {
     const data = await this._client.get<Record<string, any>>(ApiPaths.searchDishes, {
-      query: { categoryId, lat, lng, limit: 50, openOnly: 'false' },
+      query: { categoryId, lat, lng, limit: 50, openOnly: 'false', includeOutOfRange: 'true' },
       auth: false,
     });
     const cards = new Map<string, RestaurantModel>();
     for (const item of listOf(data['items']).filter(isMap)) {
       const r = item['restaurant'];
       if (!isMap(r)) continue;
-      const model = RestaurantModel.fromApi(r);
+      const model = CatalogRemoteDataSource._restaurantAt(r, { lat, lng });
       if (model.id && !cards.has(model.id) && !this._hidden.has(model.id)) cards.set(model.id, model);
     }
     return [...cards.values()];

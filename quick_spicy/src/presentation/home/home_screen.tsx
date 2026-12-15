@@ -723,7 +723,7 @@ export function HomeScreen() {
    * best rated first. Laid out in the reference screenshot's pixels (738 wide).
    */
   const recommendedSection = (() => {
-    const all = (asDataValue(homeState.nearbyRestaurants) ?? []).filter((r) => r.isOpen && vegPass(r));
+    const all = (asDataValue(homeState.nearbyRestaurants) ?? []).filter((r) => r.isOpen && r.isDeliverable && vegPass(r));
     if (all.length === 0) return null;
     const byId = new Map(all.map((r) => [r.id, r] as const));
     const picked = recommendedIds.map((id) => byId.get(id)).filter((r): r is RestaurantModel => r != null);
@@ -805,7 +805,7 @@ export function HomeScreen() {
   const topRestaurantsSection = (() => {
     const async = homeState.nearbyRestaurants;
     // A closed restaurant cannot take the order it is promoted for.
-    const restaurants = (asDataValue(async) ?? []).filter((r) => r.isOpen && vegPass(r));
+    const restaurants = (asDataValue(async) ?? []).filter((r) => r.isOpen && r.isDeliverable && vegPass(r));
     // Room for the free-delivery pill only when some card has one.
     // The card is drawn in 250-wide design units, so its height scales with its width.
     const cardHeight = (cardWidth / 250) * (restaurants.some((r) => r.freeDeliveryAbove != null) ? 242 : 212);
@@ -824,7 +824,7 @@ export function HomeScreen() {
               new HomeFilterArgs({
                 title: 'Top Restaurants',
                 emptyMessage: 'No top restaurants available near you right now.',
-                matches: (r: RestaurantModel) => r.isOpen,
+                matches: (r: RestaurantModel) => r.isOpen && r.isDeliverable,
               }),
             ),
         })}

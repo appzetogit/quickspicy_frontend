@@ -13,8 +13,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useProviderRef, useWatch } from '../../../core/state/riverpod';
 import { Haptics } from '../../../core/utils/haptics';
 import type { FoodModel } from '../../../data/models/food_model';
-import { FoodSelection, forFood, type FoodAddon, type FoodVariant } from '../../../data/models/food_variant';
+import { FoodSelection, forFood, missingRequiredChoice, toggleAddonPick, type FoodAddon, type FoodVariant } from '../../../data/models/food_variant';
 import { restaurantAddonsProvider } from '../../../di/catalog_providers';
+import { AppSnackbar } from '../../common_widgets/app_snackbar';
 import { DeepLinkService } from '../../../domain/service/deep_link_service';
 import { Icon } from '../../../ui/Icon';
 import { Text } from '../../../ui/Text';
@@ -186,12 +187,11 @@ export function FoodDetailScreen({ food }: FoodDetailScreenProps) {
   }, [food]);
 
   const _toggleAddon = (addonId: string) => {
-    setSelectedAddonIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(addonId)) next.delete(addonId);
-      else next.add(addonId);
-      return next;
-    });
+    const addon = restaurantAddons.find((a) => a.id === addonId);
+    if (addon == null) return;
+    const { picked, message } = toggleAddonPick(restaurantAddons, selectedAddonIds, addon);
+    if (message != null) AppSnackbar.show(message);
+    setSelectedAddonIds(picked);
   };
 
   const isDark = theme.isDark;
@@ -200,7 +200,7 @@ export function FoodDetailScreen({ food }: FoodDetailScreenProps) {
   const textColor = isDark ? Colors.white : '#1E1E1E';
   const secondaryTextColor = isDark ? '#9E9E9E' : '#757575';
   const addonsAsync = useWatch(restaurantAddonsProvider(food.restaurantId));
-  const restaurantAddons: FoodAddon[] = forFood(addonsAsync.value ?? [], food.id);
+  const restaurantAddons: FoodAddon[] = forFood(addonsAsync.value ?? [], food.id).map((a) => a.forVariant(selectedVariant));
 
   const isFavorite = useWatch(
     favoritesViewModelProvider.select((s) => s.value?.foodIds.has(food.id) ?? false),
@@ -607,7 +607,18 @@ export function FoodDetailScreen({ food }: FoodDetailScreenProps) {
       selectedAddonDetails: selectedAddons,
     });
 
+    /** True, with the reason shown, when this dish cannot be added as it stands. */
+    const cannotAdd = (): boolean => {
+      const missing = missingRequiredChoice(addons, (a) => selectedAddonIds.has(a.id));
+      if (missing != null) {
+        AppSnackbar.show(missing);
+        return true;
+      }
+      return ref.read(cartViewModelProvider.notifier).refuseTooFar(food.restaurantId);
+    };
+
     const onAddToCart = async () => {
+      if (cannotAdd()) return;
       const allowed = await ensureCartRestaurant(food.restaurantId, ref);
       if (!allowed || !mounted.current) return;
 
@@ -699,7 +710,7 @@ export function FoodDetailScreen({ food }: FoodDetailScreenProps) {
           {quantityButton('add', () => {
             Haptics.light();
             if (quantityInCart > 0) {
-              ref.read(cartViewModelProvider.notifier).addItem(food, addOptions());
+              if (!cannotAdd()) ref.read(cartViewModelProvider.notifier).addItem(food, addOptions());
             } else {
               setQuantity((q) => q + 1);
             }

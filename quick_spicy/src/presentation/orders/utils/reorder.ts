@@ -54,7 +54,10 @@ export async function resolveReorderItems(order: OrderModel): Promise<CartItemMo
     const selectedAddons: FoodAddon[] =
       item.addons.length === 0 && item.addonIds.length === 0
         ? []
-        : addons.filter((a) => a.appliesTo(food.id) && (item.addonIds.includes(a.id) || item.addons.includes(a.name)));
+        : addons
+            .filter((a) => a.appliesTo(food.id) && (item.addonIds.includes(a.id) || item.addons.includes(a.name)))
+            // As many as were ordered, at this size's price.
+            .flatMap((a) => Array<FoodAddon>(Math.max(1, item.addonIds.filter((id) => id === a.id).length)).fill(a.forVariant(variant)));
     if (selectedAddons.length < Math.max(item.addons.length, item.addonIds.length)) droppedAddons.push(item.name);
     items.push(
       new CartItemModel({
@@ -88,6 +91,7 @@ export async function resolveReorderItems(order: OrderModel): Promise<CartItemMo
  * anything went in; the caller then opens the cart.
  */
 export async function reorderIntoCart(order: OrderModel, ref: { read: ReadFn } = { read: read as ReadFn }): Promise<boolean> {
+  if (ref.read(cartViewModelProvider.notifier).refuseTooFar(order.restaurantId)) return false;
   await ensureCartRestaurant(order.restaurantId, ref, order.restaurantName);
   const items = await resolveReorderItems(order);
   const cart = ref.read(cartViewModelProvider.notifier);

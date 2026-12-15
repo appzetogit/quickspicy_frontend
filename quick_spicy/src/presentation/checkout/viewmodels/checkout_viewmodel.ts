@@ -258,6 +258,13 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
     }
   }
 
+  /// After an order is placed: its tip and coupon belong to that order. They
+  /// used to stay on and were silently added to the customer's next one.
+  private finishOrder(): void {
+    this.state = new CheckoutState({ addressId: this.state.addressId, deliveryMode: this.state.deliveryMode });
+    this.ref.read(cartViewModelProvider.notifier).clearCart();
+  }
+
   /// Accepts updated prices after the user confirms.
   async acceptPriceChanges(): Promise<void> {
     this.state = this.state.copyWith({ priceChangesAccepted: true });
@@ -387,7 +394,7 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
 
     // For non-gateway payment methods (Cash on Delivery & Minto Wallet)
     if (paymentMethod === 'cash' || paymentMethod === 'wallet') {
-      this.ref.read(cartViewModelProvider.notifier).clearCart();
+      this.finishOrder();
       void this.ref.read(activeOrderViewModelProvider.notifier).fetchActiveOrder({ isRefresh: true });
       return new PaymentFlowResult({
         outcome: PaymentOutcome.success,
@@ -412,7 +419,7 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
 
     const settled = payment.isSuccess || payment.outcome === PaymentOutcome.pending;
     if (settled) {
-      this.ref.read(cartViewModelProvider.notifier).clearCart();
+      this.finishOrder();
       void this.ref.read(activeOrderViewModelProvider.notifier).fetchActiveOrder({ isRefresh: true });
     } else if (payment.outcome === PaymentOutcome.cancelled && orderId.length > 0) {
       // Don't leave a ghost `pending_payment` order behind when the user backs

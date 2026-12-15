@@ -108,7 +108,7 @@ export function withoutClosedRestaurants(
 
   const closed = new Set<string>();
   for (const r of restaurants) {
-    if (!r.isOpen) {
+    if (!r.isOpen || !r.isDeliverable) {
       closed.add(r.id.toLowerCase());
       closed.add(slug(r.name));
     }

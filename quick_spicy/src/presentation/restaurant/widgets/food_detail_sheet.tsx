@@ -86,7 +86,10 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
 
   const rid = food?.restaurantId ?? '';
   const addonsAsync = useWatch(restaurantAddonsProvider(rid));
-  const dishAddons: FoodAddon[] = rid.length === 0 ? [] : forFood(asDataValue(addonsAsync) ?? [], food?.id ?? '');
+  /** The size shown: the picked one, else the first. Add-ons are priced for it. */
+  const shownVariant: FoodVariant | null = variant ?? food?.variants[0] ?? null;
+  const dishAddons: FoodAddon[] =
+    rid.length === 0 ? [] : forFood(asDataValue(addonsAsync) ?? [], food?.id ?? '').map((a) => a.forVariant(shownVariant));
 
   const _countInCart = (c: CartState): number => {
     if (food == null) return 0;
@@ -474,14 +477,18 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
     }
     const foodRid = food.restaurantId;
     const addons: FoodAddon[] =
-      foodRid.length === 0 ? [] : forFood(asDataValue(ref.read(restaurantAddonsProvider(foodRid))) ?? [], food.id);
-    const selected = addons.filter((a) => (addonCounts[a.id] ?? 0) > 0);
+      foodRid.length === 0
+        ? []
+        : forFood(asDataValue(ref.read(restaurantAddonsProvider(foodRid))) ?? [], food.id).map((a) => a.forVariant(shownVariant));
+    // Once per unit picked: "Cheese x 2" was shown at twice the price but sent
+    // as one, so the bill disagreed and the order could not be placed.
+    const selected = addons.flatMap((a) => Array<FoodAddon>(Math.max(0, addonCounts[a.id] ?? 0)).fill(a));
     const missing = missingRequiredChoice(addons, (a) => (addonCounts[a.id] ?? 0) > 0);
     if (missing != null) {
       AppSnackbar.show(missing);
       return;
     }
-    await addFoodToCart(food, {
+    const added = await addFoodToCart(food, {
       // One per tap; the stepper above adjusts the cart directly.
       quantity: 1,
       // The cart stores a size as its difference from the dish price.
@@ -493,6 +500,7 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
       fromBottomSheet: true,
       ref,
     });
+    if (!added) return; // refused, and the reason is already on screen
     AppSnackbar.success(`${food.name} added to cart`);
     onAdded?.();
   };

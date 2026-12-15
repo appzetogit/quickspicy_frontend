@@ -26,7 +26,7 @@ import { CouponSheet } from '../../cart/widgets/coupon_sheet';
 import { AppSnackbar } from '../../common_widgets/app_snackbar';
 import type { TipConfig } from '../../../data/models/tip_config';
 import type { AddressModel } from '../../../data/models/address_model';
-import { OrderPricing } from '../../../data/models/order_pricing';
+import { OrderPricing, type PriceChange } from '../../../data/models/order_pricing';
 import { FeeInfoSheet } from '../widgets/fee_info_sheet';
 import { addressViewModelProvider } from '../../address/viewmodels/address_viewmodel';
 import { AddressPickerSheet } from '../../address/widgets/address_picker_sheet';
@@ -60,6 +60,37 @@ const IMG: Record<string, ImageSourcePropType> = {
   ic_upi: require('../../../../assets/images/ic_upi.png'),
   logo: require('../../../../assets/images/logo.png'),
 };
+
+/** "Prices have changed": each dish old -> new, and the total to be paid. */
+function PriceChangeDialog({ changes, total, close }: { changes: PriceChange[]; total: number; close: (ok?: boolean) => void }) {
+  const theme = useAppTheme();
+  const ink = theme.isDark ? Colors.white : AppColors.textPrimaryLight;
+  const muted = theme.isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+  return (
+    <View>
+      <Text style={{ fontSize: 18, fontWeight: '700', color: ink }}>Prices have changed</Text>
+      <View style={{ height: 10 }} />
+      {changes.map((c, i) => (
+        <View key={i} style={{ flexDirection: 'row', marginBottom: 6 }}>
+          <Text style={{ flex: 1, fontSize: 14, color: ink }}>{c.name}</Text>
+          <Text style={{ fontSize: 14, color: muted, textDecorationLine: 'line-through', marginLeft: 8 }}>{rupees(c.previousPrice)}</Text>
+          <Text style={{ fontSize: 14, fontWeight: '700', color: ink, marginLeft: 6 }}>{rupees(c.price)}</Text>
+        </View>
+      ))}
+      <View style={{ height: 6 }} />
+      <Text style={{ fontSize: 14, fontWeight: '700', color: ink }}>{`You will pay ${rupees(total)}`}</Text>
+      <View style={{ height: 18 }} />
+      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', columnGap: 8 }}>
+        <Pressable onPress={() => close(false)} style={{ paddingHorizontal: 12, paddingVertical: 10 }}>
+          <Text style={{ fontSize: 14, fontWeight: '600', color: muted }}>Review order</Text>
+        </Pressable>
+        <Pressable onPress={() => close(true)} style={{ paddingHorizontal: 12, paddingVertical: 10 }}>
+          <Text style={{ fontSize: 14, fontWeight: '700', color: AppColors.primary }}>Continue</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
 
 /** Stand-in for "don't watch restaurantByIdProvider" (Flutter only watched it on a miss). */
 const noRestaurantProvider = Provider<AsyncValue<RestaurantModel | null>>(() => new AsyncData(null));
@@ -344,6 +375,21 @@ export function CheckoutScreen() {
     const user = ref.read(authViewModelProvider).value;
     const r = recipient();
     if (!r.valid) return;
+
+    // A menu price moved since the dish went into the cart. The order is held
+    // until the customer agrees to the new one; nothing asked them before, so
+    // the order could never be placed.
+    const quoted = ref.read(checkoutViewModelProvider);
+    if (quoted.needsPriceConfirmation && quoted.calculation != null) {
+      const { priceChanges, pricing } = quoted.calculation;
+      const ok = await showDialog<boolean>({
+        builder: (close) => <PriceChangeDialog changes={priceChanges} total={pricing.total} close={close} />,
+      });
+      if (ok !== true || !mountedRef.current) return;
+      // The bill moved again while the dialog was open: show the new one first.
+      if (ref.read(checkoutViewModelProvider).calculation !== quoted.calculation) return;
+      await ref.read(checkoutViewModelProvider.notifier).acceptPriceChanges();
+    }
 
     setIsPlacingOrder(true);
     try {
