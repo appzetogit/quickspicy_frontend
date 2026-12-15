@@ -81,6 +81,7 @@ export class AddressModel {
       fullAddress: parts.join(', '),
       type: str(json['label'] ?? 'Home'),
       isDefault: asBool(json['isDefault']) ?? false,
+      contactName: `${json['contactName'] ?? ''}`.trim() || null,
       contactPhone: json['phone'] != null ? str(json['phone']) : null,
       street: str(json['street'] ?? ''),
       city: str(json['city'] ?? ''),
@@ -89,6 +90,21 @@ export class AddressModel {
       latitude: _numOrNull(json['latitude']),
       longitude: _numOrNull(json['longitude']),
     });
+  }
+
+  /**
+   * Who the rider should call here when that is not the account holder: the
+   * name and number saved with the address. Null when it is the customer's own.
+   */
+  receiver(account: { name?: string | null; phone?: string | null }): { name: string; phone: string } | null {
+    const digits = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '').slice(-10);
+    const phone = digits(this.contactPhone);
+    // The server takes only a 10-digit mobile as a receiver's number.
+    if (!/^[6-9]\d{9}$/.test(phone)) return null;
+    const name = (this.contactName ?? '').trim();
+    const sameName = name.length === 0 || name.toLowerCase() === (account.name ?? '').trim().toLowerCase();
+    if (phone === digits(account.phone) && sameName) return null;
+    return { name: name.length > 0 ? name : this.title, phone };
   }
 
   /** Body for POST/PATCH /food/user/addresses (flat coordinates). */
@@ -103,6 +119,8 @@ export class AddressModel {
     out['state'] = this.state;
     out['zipCode'] = this.zipCode;
     if (this.contactPhone != null) out['phone'] = this.contactPhone;
+    // Null says "the account holder", and clears a receiver saved before.
+    out['contactName'] = this.contactName;
     if (this.latitude != null) out['latitude'] = this.latitude;
     if (this.longitude != null) out['longitude'] = this.longitude;
     return out;

@@ -169,52 +169,41 @@ export function OrderDetailsScreen({ orderId, isNewOrder = false }: OrderDetails
               <ScrollView style={{ flex: 1 }} refreshControl={refreshControl} alwaysBounceVertical>
                 {showBanner && !order.isDelivered && !order.isCancelled && (
                   <>
-                    <View style={{ paddingLeft: 16, paddingTop: 12, paddingRight: 16 }}>
+                    <View style={{ paddingLeft: 16, paddingTop: 10, paddingRight: 16 }}>
                       <LinearGradient
                         colors={[AppColors.primary, withAlpha(AppColors.primary, 0.85)]}
                         start={{ x: 0, y: 0.5 }}
                         end={{ x: 1, y: 0.5 }}
                         style={{
-                          paddingHorizontal: 16,
-                          paddingVertical: 12,
-                          borderRadius: 16,
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                          borderRadius: 14,
                           flexDirection: 'row',
                           alignItems: 'center',
                           shadowColor: AppColors.primary,
-                          shadowOpacity: 0.35,
-                          shadowRadius: 5,
-                          shadowOffset: { width: 0, height: 4 },
-                          elevation: 5,
+                          shadowOpacity: 0.2,
+                          shadowRadius: 3,
+                          shadowOffset: { width: 0, height: 2 },
+                          elevation: 2,
                         }}
                       >
-                        <View style={{ padding: 8, backgroundColor: Colors.white24, borderRadius: 999 }}>
-                          <Text style={{ fontSize: 22 }}>🎉</Text>
-                        </View>
-                        <View style={{ width: 12 }} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ color: Colors.white, fontWeight: '900', fontSize: 15 }}>
-                            Order Placed Successfully!
-                          </Text>
-                          <View style={{ height: 2 }} />
-                          <Text style={{ color: 'rgba(255,255,255,0.902)', fontSize: 12, fontWeight: '500' }}>
-                            {order.isAwaitingAcceptance
-                              ? 'Waiting for the restaurant to accept your order'
-                              : 'The restaurant has accepted your order'}
-                          </Text>
-                        </View>
-                        <Pressable onPress={() => setShowBanner(false)}>
-                          <Icon name="close_rounded" color={Colors.white70} size={20} />
+                        <Text style={{ fontSize: 15 }}>🎉</Text>
+                        {/* Where the order stands is in the status card below. */}
+                        <Text style={{ flex: 1, marginLeft: 8, color: Colors.white, fontWeight: '600', fontSize: 13 }}>
+                          Order placed successfully!
+                        </Text>
+                        <Pressable onPress={() => setShowBanner(false)} hitSlop={12}>
+                          <Icon name="close_rounded" color={Colors.white70} size={18} />
                         </Pressable>
                       </LinearGradient>
                     </View>
-                    <View style={{ height: 4 }} />
                   </>
                 )}
 
                 {/* Who cancelled, why, and where the refund went — or, while
                     the order is live, its status and ETA (QA #136). */}
                 {(order.isCancelled || order.isActive) && (
-                  <View style={{ paddingHorizontal: 16, paddingTop: 12, marginBottom: -12 }}>
+                  <View style={{ paddingHorizontal: 16 }}>
                     <OrderStatusCard order={order} />
                     {order.isCancelled && <RefundSummaryCard order={order} />}
                   </View>
@@ -223,12 +212,8 @@ export function OrderDetailsScreen({ orderId, isNewOrder = false }: OrderDetails
                 {/* Top Restaurant & Delivery Address Timeline Card */}
                 <OrderTimelineCard order={order} />
 
-                <View style={{ height: 16 }} />
-
                 {/* Bill Details Card */}
-                <View style={{ paddingHorizontal: 16 }}>
-                  <PriceDetailsCard order={order} />
-                </View>
+                <PriceDetailsCard order={order} />
 
                 {/* The customer's copy of the bill — only once the order is
                     delivered; before that it would read "payment pending" for a
@@ -282,14 +267,10 @@ export function OrderDetailsScreen({ orderId, isNewOrder = false }: OrderDetails
                   </View>
                 )}
 
-                <View style={{ height: 16 }} />
-
                 {/* Previous Conversations Threads Section */}
-                <View style={{ paddingHorizontal: 16 }}>
-                  <PreviousConversationsCard orderId={order.id} />
-                </View>
+                <PreviousConversationsCard orderId={order.id} collapsible />
 
-                <View style={{ height: 40 }} />
+                <View style={{ height: 24 }} />
               </ScrollView>
 
               {/* Bottom Action Bar */}
@@ -441,14 +422,14 @@ function BottomActionBar({
                   }}
                   style={{
                     // Same height as the cancel button beside it.
-                    height: 52,
-                    borderRadius: 24,
+                    height: 44,
+                    borderRadius: 22,
                     backgroundColor: AppColors.primary,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <Text style={{ color: Colors.white, fontWeight: '700', fontSize: 15, letterSpacing: 0.5 }}>
+                  <Text style={{ color: Colors.white, fontWeight: '700', fontSize: 13, letterSpacing: 0.5 }}>
                     TRACK LIVE
                   </Text>
                 </Pressable>
@@ -500,7 +481,7 @@ function CancelButton({ left, onPressed }: { left: number; onPressed: () => void
   const totalSeconds = Math.floor(left / 1000);
   const clock = `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
 
-  const size = 22;
+  const size = 18;
   const stroke = 2.5;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -509,8 +490,8 @@ function CancelButton({ left, onPressed }: { left: number; onPressed: () => void
     <Pressable
       onPress={onPressed}
       style={{
-        height: 52,
-        borderRadius: 26,
+        height: 44,
+        borderRadius: 22,
         overflow: 'hidden',
         backgroundColor: palette.bg('#FEF2F2'),
         borderWidth: 1,
@@ -536,12 +517,12 @@ function CancelButton({ left, onPressed }: { left: number; onPressed: () => void
       </Svg>
       <View style={{ width: 8 }} />
       <View style={{ flexShrink: 1 }}>
-        <Text numberOfLines={1} style={{ color: RED, fontSize: 14, fontWeight: '800', lineHeight: 14 * 1.1 }}>
+        <Text numberOfLines={1} style={{ color: RED, fontSize: 12.5, fontWeight: '700', lineHeight: 12.5 * 1.25 }}>
           Cancel
         </Text>
         <Text
           numberOfLines={1}
-          style={{ color: withAlpha(RED, 0.75), fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] }}
+          style={{ color: withAlpha(RED, 0.75), fontSize: 10, lineHeight: 10 * 1.3, fontWeight: '600', fontVariant: ['tabular-nums'] }}
         >
           {`${clock} left`}
         </Text>

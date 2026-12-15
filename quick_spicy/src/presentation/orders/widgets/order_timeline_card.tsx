@@ -5,10 +5,10 @@ import { Icon } from '../../../ui/Icon';
 import { Text } from '../../../ui/Text';
 import { AppColors, withAlpha } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
+import { CollapsibleCard } from './collapsible_card';
 
 export function OrderTimelineCard({ order }: { order: OrderModel }) {
   const isDark = useAppTheme().isDark;
-  const cardBg = isDark ? AppColors.surfaceDark : AppColors.surfaceLight;
   const primaryTextColor = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
   const secondaryTextColor = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
   const dividerColor = isDark ? AppColors.borderDark : AppColors.dividerLight;
@@ -19,44 +19,47 @@ export function OrderTimelineCard({ order }: { order: OrderModel }) {
   const statusLower = order.orderStatus.toLowerCase();
   const isDelivered = statusLower === 'delivered' || statusLower === 'completed';
 
+  const restaurant = order.restaurantName.length > 0 ? order.restaurantName : 'Restaurant';
+  const receiver = order.receiverName.length > 0 ? order.receiverName : 'You';
+
   return (
-    <View style={{ width: '100%', backgroundColor: cardBg, padding: 20 }}>
+    <CollapsibleCard icon="location_on_outlined" title="Delivery details" summary={`${restaurant} → ${receiver}`}>
       {/* Restaurant & Drop Address Timeline Row */}
       <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
         {/* Vertical timeline icons + line column */}
         <View style={{ alignItems: 'center' }}>
           <View style={{ height: 2 }} />
           {/* Pickup Location Pin Icon */}
-          <Icon name="location_on_outlined" size={22} color={secondaryTextColor} />
+          <Icon name="location_on_outlined" size={18} color={secondaryTextColor} />
           {/* Dotted connecting vertical line */}
-          <CustomDottedLine height={38} />
+          <CustomDottedLine height={34} />
           {/* Delivery Home Icon */}
-          <Icon name="home_outlined" size={22} color={primaryTextColor} />
+          <Icon name="home_outlined" size={18} color={primaryTextColor} />
         </View>
-        <View style={{ width: 16 }} />
+        <View style={{ width: 12 }} />
         {/* Addresses Text Column */}
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={{ color: AppColors.primary, fontSize: 16, fontWeight: '700' }}>
-            {order.restaurantName.length > 0 ? order.restaurantName : 'Restaurant'}
+          <Text numberOfLines={1} style={{ color: AppColors.primary, fontSize: 13.5, fontWeight: '600' }}>
+            {restaurant}
           </Text>
           <View style={{ height: 2 }} />
-          <Text numberOfLines={2} style={{ color: secondaryTextColor, fontSize: 13, lineHeight: 13 * 1.3 }}>
+          <Text numberOfLines={2} style={{ color: secondaryTextColor, fontSize: 12, lineHeight: 12 * 1.4 }}>
             {order.restaurantAddress}
           </Text>
-          <View style={{ height: 20 }} />
-          <Text numberOfLines={1} style={{ color: primaryTextColor, fontSize: 15, fontWeight: '700' }}>
-            {order.receiverName.length > 0 ? order.receiverName : 'You'}
+          <View style={{ height: 12 }} />
+          <Text numberOfLines={1} style={{ color: primaryTextColor, fontSize: 13.5, fontWeight: '600' }}>
+            {receiver}
           </Text>
           <View style={{ height: 2 }} />
-          <Text numberOfLines={2} style={{ color: secondaryTextColor, fontSize: 13, lineHeight: 13 * 1.3 }}>
+          <Text numberOfLines={2} style={{ color: secondaryTextColor, fontSize: 12, lineHeight: 12 * 1.4 }}>
             {order.deliveryAddress.length > 0 ? order.deliveryAddress : '—'}
           </Text>
         </View>
       </View>
 
-      <View style={{ height: 20 }} />
+      <View style={{ height: 12 }} />
       <View style={{ height: 1, backgroundColor: dividerColor }} />
-      <View style={{ height: 16 }} />
+      <View style={{ height: 10 }} />
 
       {/* Status & Delivery Partner Row */}
       <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
@@ -64,12 +67,12 @@ export function OrderTimelineCard({ order }: { order: OrderModel }) {
           <Icon
             name={isDelivered ? 'check_rounded' : 'access_time_rounded'}
             color={isDelivered ? AppColors.success : AppColors.primary}
-            size={22}
+            size={16}
           />
         </View>
-        <View style={{ width: 14 }} />
+        <View style={{ width: 10 }} />
         <View style={{ flex: 1 }}>
-          <Text style={{ color: secondaryTextColor, fontSize: 13, fontWeight: '500' }}>
+          <Text style={{ color: secondaryTextColor, fontSize: 12, fontWeight: '500' }}>
             {isDelivered ? 'Order delivered' : `Order status: ${order.statusLabel}`}
           </Text>
           {partnerName.length > 0 && (
@@ -82,7 +85,7 @@ export function OrderTimelineCard({ order }: { order: OrderModel }) {
           )}
         </View>
       </View>
-    </View>
+    </CollapsibleCard>
   );
 }
 

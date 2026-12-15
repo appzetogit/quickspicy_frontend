@@ -26,8 +26,12 @@ export class AddressRemoteDataSource {
   // `customLabel`, the server's value wins and this copy is just a fallback.
   private static readonly _namesKey = 'address_custom_names_v1';
 
-  private async _savedNames(): Promise<Record<string, string>> {
-    const raw = await AsyncStorage.getItem(AddressRemoteDataSource._namesKey);
+  // ponytail: the receiver's name is also kept on the phone, for a server that
+  // has no `contactName` yet. The server's value wins when there is one.
+  private static readonly _contactsKey = 'address_contact_names_v1';
+
+  private async _savedNames(key = AddressRemoteDataSource._namesKey): Promise<Record<string, string>> {
+    const raw = await AsyncStorage.getItem(key);
     if (raw == null) return {};
     try {
       const decoded = JSON.parse(raw) as Record<string, unknown>;
@@ -51,17 +55,29 @@ export class AddressRemoteDataSource {
     await AsyncStorage.setItem(AddressRemoteDataSource._namesKey, JSON.stringify(names));
   }
 
+  private async _rememberContact(id: string, name: string | null): Promise<void> {
+    if (id.length === 0) return;
+    const names = await this._savedNames(AddressRemoteDataSource._contactsKey);
+    if (name != null && name.trim().length > 0) names[id] = name.trim();
+    else delete names[id];
+    await AsyncStorage.setItem(AddressRemoteDataSource._contactsKey, JSON.stringify(names));
+  }
+
   /** Puts the remembered name on any address the server returned without one. */
   private async _withSavedNames(list: AddressModel[]): Promise<AddressModel[]> {
     const names = await this._savedNames();
-    if (Object.keys(names).length === 0) return list;
+    const contacts = await this._savedNames(AddressRemoteDataSource._contactsKey);
     return list.map((a) =>
-      names[a.id] != null && a.title.toLowerCase() === a.type.toLowerCase() ? a.copyWith({ title: names[a.id] }) : a,
+      a.copyWith({
+        title: names[a.id] != null && a.title.toLowerCase() === a.type.toLowerCase() ? names[a.id] : a.title,
+        contactName: a.contactName ?? contacts[a.id],
+      }),
     );
   }
 
   private async _named(saved: AddressModel, sent: AddressModel): Promise<AddressModel> {
     await this._rememberName(saved.id, sent.title, sent.type);
+    await this._rememberContact(saved.id, sent.contactName);
     return (await this._withSavedNames([saved]))[0];
   }
 
@@ -74,7 +90,8 @@ export class AddressRemoteDataSource {
 
   async updateAddress(address: AddressModel): Promise<AddressModel> {
     const data = await this._client.patch<Record<string, any>>(`${ApiPaths.addresses}/${address.id}`, {
-      body: address.toApiPayload(),
+      // An explicit null, so clearing "Save as" clears it on the server too.
+      body: { customLabel: null, ...address.toApiPayload() },
     });
     return this._named(AddressModel.fromApi(data['address'] as Record<string, any>), address);
   }

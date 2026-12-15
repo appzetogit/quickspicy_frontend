@@ -38,6 +38,7 @@ import { FoodDetailScreen } from '../restaurant/screens/food_detail_screen';
 import { RestaurantDetailLoaderScreen } from '../restaurant/screens/restaurant_detail_loader_screen';
 import { RestaurantScreen } from '../restaurant/screens/restaurant_screen';
 import { SearchScreen } from '../search/screens/search_screen';
+import { AddressModel } from '../../data/models/address_model';
 import { AddAddressScreen } from '../address/screens/add_address_screen';
 import { AllOffersScreen } from '../offers/screens/all_offers_screen';
 import { FavoritesScreen } from '../favorites/favorites_screen';
@@ -211,8 +212,15 @@ export const appRoutes: RouteDef[] = [
     name: 'addAddress',
     path: RouteNames.addAddress,
     // extra: true when adding the address of someone the customer is ordering
-    // for; 'current' to open filled at the phone's position.
-    build: (s) => <AddAddressScreen forSomeoneElse={s.extra === true} startAtCurrentLocation={s.extra === 'current'} />,
+    // for; 'current' to open filled at the phone's position; an AddressModel
+    // to edit that address.
+    build: (s) => (
+      <AddAddressScreen
+        forSomeoneElse={s.extra === true}
+        startAtCurrentLocation={s.extra === 'current'}
+        editing={s.extra instanceof AddressModel ? s.extra : undefined}
+      />
+    ),
   },
   { name: 'cart', path: RouteNames.cart, build: () => <CartScreen /> },
   {

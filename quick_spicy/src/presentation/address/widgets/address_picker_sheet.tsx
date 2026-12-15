@@ -4,9 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../../../ui/Text';
 import { Icon } from '../../../ui/Icon';
 import { router } from '../../../ui/router';
-import { showModalBottomSheet, showSnackBar } from '../../../ui/overlay';
+import { showDialog, showModalBottomSheet, showSnackBar } from '../../../ui/overlay';
 import { useProviderRef, useWatch } from '../../../core/state/riverpod';
 import { Haptics } from '../../../core/utils/haptics';
+import type { AddressModel } from '../../../data/models/address_model';
 import { AppColors, Colors, usePalette } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
 import { checkoutViewModelProvider } from '../../checkout/viewmodels/checkout_viewmodel';
@@ -43,6 +44,35 @@ function AddressPickerBody({ close }: { close: () => void }) {
   const isDark = theme.isDark;
   const addresses = useWatch(addressViewModelProvider);
   const exploring = useWatch(exploringHereProvider);
+
+  const edit = async (address: AddressModel) => {
+    close();
+    const saved = await router.push(RouteNames.addAddress, address);
+    // The bill is measured to the address, which may have moved.
+    if (saved != null) await ref.read(checkoutViewModelProvider.notifier).recalculate();
+  };
+
+  const remove = async (address: AddressModel) => {
+    const sure = await showDialog<boolean>({ builder: (done) => <DeleteAddressDialog address={address} done={done} /> });
+    if (sure !== true) return;
+    const book = ref.read(addressViewModelProvider.notifier);
+    if (!(await book.deleteAddress(address.id))) {
+      showSnackBar({ message: book.error ?? 'Could not delete this address. Please try again.' });
+      return;
+    }
+    const checkout = ref.read(checkoutViewModelProvider.notifier);
+    if (ref.read(checkoutViewModelProvider).addressId === address.id) await checkout.setAddress(null);
+    else if (address.isDefault) await checkout.recalculate();
+  };
+
+  const showOptions = async (address: AddressModel) => {
+    Haptics.medium();
+    const choice = await showModalBottomSheet<'edit' | 'delete'>({
+      builder: (done) => <AddressOptions address={address} done={done} />,
+    });
+    if (choice === 'edit') await edit(address);
+    if (choice === 'delete') await remove(address);
+  };
 
   return (
     <View
@@ -82,7 +112,9 @@ function AddressPickerBody({ close }: { close: () => void }) {
           color: isDark ? palette.fg('#94A3B8') : palette.fg('#64748B'),
         }}
       >
-        Browse restaurants that deliver to this address
+        {addresses.length === 0
+          ? 'Browse restaurants that deliver to this address'
+          : 'Tap to select · Long press to edit or delete'}
       </Text>
       <View style={{ height: 14 }} />
 
@@ -146,6 +178,8 @@ function AddressPickerBody({ close }: { close: () => void }) {
               <React.Fragment key={address.id || i}>
                 {i > 0 && <View style={{ height: 8 }} />}
                 <Pressable
+                  onLongPress={() => void showOptions(address)}
+                  accessibilityHint="Long press to edit or delete"
                   onPress={async () => {
                     Haptics.light();
                     close();
@@ -239,6 +273,62 @@ function AddressPickerBody({ close }: { close: () => void }) {
         <View style={{ width: 8 }} />
         <Text style={{ fontSize: 13.5, fontWeight: '900', color: AppColors.primaryDeep }}>Enter Location Manually</Text>
       </Pressable>
+    </View>
+  );
+}
+
+function AddressOptions({ address, done }: { address: AddressModel; done: (choice?: 'edit' | 'delete') => void }) {
+  const isDark = useAppTheme().isDark;
+  const ink = isDark ? Colors.white : '#0F172A';
+  const option = (choice: 'edit' | 'delete', icon: string, label: string, color: string) => (
+    <Pressable
+      onPress={() => {
+        Haptics.light();
+        done(choice);
+      }}
+      accessibilityRole="button"
+      style={{ height: 50, flexDirection: 'row', alignItems: 'center' }}
+    >
+      <Icon name={icon} size={20} color={color} />
+      <Text style={{ marginLeft: 12, fontSize: 14, fontWeight: '600', color }}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <View style={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10 }}>
+      <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '700', color: ink }}>
+        {address.title.length === 0 ? 'Address' : address.title}
+      </Text>
+      <Text numberOfLines={2} style={{ marginBottom: 6, fontSize: 12, color: isDark ? '#94A3B8' : '#64748B' }}>
+        {address.fullAddress}
+      </Text>
+      {option('edit', 'edit_outlined', 'Edit address', ink)}
+      {option('delete', 'delete_outline_rounded', 'Delete address', '#EF4444')}
+    </View>
+  );
+}
+
+function DeleteAddressDialog({ address, done }: { address: AddressModel; done: (sure?: boolean) => void }) {
+  const isDark = useAppTheme().isDark;
+  const muted = isDark ? '#94A3B8' : '#64748B';
+  const action = (label: string, color: string, sure: boolean) => (
+    <Pressable
+      onPress={() => done(sure)}
+      accessibilityRole="button"
+      style={{ height: 44, paddingHorizontal: 14, justifyContent: 'center' }}
+    >
+      <Text style={{ fontSize: 14, fontWeight: '700', color }}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <View>
+      <Text style={{ fontSize: 17, fontWeight: '700', color: isDark ? Colors.white : '#0F172A' }}>Delete address?</Text>
+      <Text numberOfLines={3} style={{ marginTop: 6, fontSize: 13, color: muted }}>
+        {address.fullAddress}
+      </Text>
+      <View style={{ marginTop: 12, flexDirection: 'row', justifyContent: 'flex-end' }}>
+        {action('Cancel', muted, false)}
+        {action('Delete', '#EF4444', true)}
+      </View>
     </View>
   );
 }

@@ -79,10 +79,10 @@ export function OrderStatusCard({ order }: { order: OrderModel }) {
   return (
     <View
       style={{
-        marginBottom: 24,
-        padding: 20,
+        marginTop: 10,
+        padding: 12,
         backgroundColor: bgColor,
-        borderRadius: 24,
+        borderRadius: 14,
         borderWidth: 1,
         borderColor: withAlpha(iconColor, 0.2),
         flexDirection: 'row',
@@ -92,9 +92,9 @@ export function OrderStatusCard({ order }: { order: OrderModel }) {
       <View
         style={[
           {
-            width: 56,
-            height: 56,
-            borderRadius: 28,
+            width: 36,
+            height: 36,
+            borderRadius: 18,
             backgroundColor: isDark ? AppColors.cardDark : palette.bg(Colors.white),
             alignItems: 'center',
             justifyContent: 'center',
@@ -102,31 +102,30 @@ export function OrderStatusCard({ order }: { order: OrderModel }) {
           !isDark && {
             shadowColor: solidIcon,
             shadowOpacity: 0.2,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 4 },
-            elevation: 6,
+            shadowRadius: 3,
+            shadowOffset: { width: 0, height: 2 },
+            elevation: 2,
           },
         ]}
       >
-        <Icon name={icon} color={iconColor} size={28} />
+        <Icon name={icon} color={iconColor} size={20} />
       </View>
-      <View style={{ width: 16 }} />
+      <View style={{ width: 12 }} />
       <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 18, fontWeight: '800', color: iconColor }}>{title}</Text>
-        <View style={{ height: 4 }} />
+        <Text style={{ fontSize: 14, fontWeight: '700', color: iconColor }}>{title}</Text>
         <Text
           style={{
-            fontSize: 13,
+            fontSize: 12,
             color: isDark ? Colors.white70 : withAlpha(palette.fg(AppColors.textPrimaryLight), 0.8),
-            lineHeight: 13 * 1.3,
+            lineHeight: 12 * 1.4,
           }}
         >
           {subtitle}
         </Text>
         {eta != null && eta !== 'Calculating...' && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
-            <Icon name="schedule_rounded" color={iconColor} size={15} />
-            <Text style={{ marginLeft: 5, fontSize: 13, fontWeight: '800', color: iconColor }}>{eta}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
+            <Icon name="schedule_rounded" color={iconColor} size={13} />
+            <Text style={{ flex: 1, marginLeft: 4, fontSize: 12, fontWeight: '700', color: iconColor }}>{eta}</Text>
           </View>
         )}
       </View>
@@ -199,9 +198,9 @@ export function RefundSummaryCard({ order }: { order: OrderModel }) {
   return (
     <View
       style={{
-        marginBottom: 24,
-        padding: 16,
-        borderRadius: 20,
+        marginTop: 10,
+        padding: 12,
+        borderRadius: 14,
         backgroundColor: theme.isDark ? AppColors.cardDark : palette.bg(Colors.white),
         borderWidth: 1,
         borderColor: palette.line('#E2E8F0'),

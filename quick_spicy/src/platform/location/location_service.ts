@@ -312,7 +312,6 @@ export class LocationService {
       }
 
       const streetCombined = [buildingNumber, route].filter((s) => s.length > 0).join(' ');
-      const areaCombined = [sublocality, locality, stateName].filter((s) => s.length > 0).join(', ');
 
       return new UserLocationResult({
         latitude: lat,
@@ -322,7 +321,9 @@ export class LocationService {
         // name again) for every such place; the customer types it instead.
         building: buildingNumber,
         street: route.length > 0 ? route : streetCombined,
-        area: areaCombined.length > 0 ? areaCombined : formattedAddress,
+        // The locality alone: city and state have their own fields, and the area
+        // is saved in the street line, where they would read twice.
+        area: sublocality,
         landmark: landmarkName,
         city: locality,
         state: stateName,

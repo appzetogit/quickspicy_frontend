@@ -70,8 +70,11 @@ export class AddressViewModel extends Notifier<AddressModel[]> {
     const key = AddressViewModel._placeKey(address);
     for (const existing of this.state) {
       if (AddressViewModel._placeKey(existing) === key) {
+        // Same place, but perhaps a new person or name for it: keep the new one.
+        const updated = address.copyWith({ id: existing.id, isDefault: existing.isDefault });
+        if (!(await this.editAddress(updated))) return null;
         if (makeDefault) await this.setDefaultAddress(existing.id);
-        return existing;
+        return updated;
       }
     }
 
@@ -117,7 +120,10 @@ export class AddressViewModel extends Notifier<AddressModel[]> {
   async deleteAddress(id: string): Promise<boolean> {
     try {
       await this._remote.deleteAddress(id);
-      this.state = this.state.filter((a) => a.id !== id);
+      const wasDefault = this.state.some((a) => a.id === id && a.isDefault);
+      const left = this.state.filter((a) => a.id !== id);
+      // The server makes the newest remaining address the default; mirror it.
+      this.state = wasDefault ? left.map((a, i) => a.copyWith({ isDefault: i === left.length - 1 })) : left;
       return true;
     } catch (e) {
       this.error = this._messageOf(e);

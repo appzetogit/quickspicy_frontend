@@ -153,8 +153,9 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
   }
 
   async setAddress(addressId: string | null): Promise<void> {
-    // Dart's copyWith(addressId: null) keeps the previous id (`?? this.addressId`).
-    this.state = this.state.copyWith({ addressId });
+    // Not copyWith: that keeps the previous id when given null, and null here
+    // means "back to the default address" (e.g. the chosen one was deleted).
+    this.state = new CheckoutState({ ...this.state, addressId });
     await this.recalculate();
   }
 

@@ -11,6 +11,8 @@ import {
   ScrollView,
   View,
   type LayoutChangeEvent,
+  type TextInput as RNTextInput,
+  type TextInputProps,
 } from 'react-native';
 import MapView, { PROVIDER_GOOGLE, type MapType, type Region } from 'react-native-maps';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -45,6 +47,9 @@ export interface AddAddressScreenProps {
   /// Opens already pinned and filled at the phone's position — checkout sends
   /// a customer here when they browsed by "current location".
   startAtCurrentLocation?: boolean;
+
+  /// A saved address to change, instead of adding a new one.
+  editing?: AddressModel;
 }
 
 /// Mirrors a Flutter TextEditingController: mutable text, the screen re-renders
@@ -66,6 +71,12 @@ const _initialCamera = {
   pitch: 0,
 };
 
+/// Digits only, without a pasted +91 or leading 0.
+const cleanPhone = (v: string) => {
+  const digits = v.replace(/\D/g, '');
+  return (digits.length > 10 ? digits.replace(/^(91|0)/, '') : digits).slice(0, 10);
+};
+
 const MAP_TYPES: Array<[MapType, string]> = [
   ['standard', 'Map'],
   ['hybrid', 'Satellite'],
@@ -74,6 +85,8 @@ const MAP_TYPES: Array<[MapType, string]> = [
 /// The mutable fields of the Dart State object.
 interface ScreenState {
   useAccountDetails: boolean;
+  /// What is wrong with the receiver's name or number, shown under the fields.
+  receiverError: string | null;
   selectedType: string; // 'Home', 'Office', 'Other'
   isDetectingLocation: boolean;
   isSaving: boolean;
@@ -95,12 +108,13 @@ interface ScreenState {
   /// Whether the map has been pointed at somewhere real rather than still
   /// sitting on the zoomed-out starting view.
   hasRealMapPosition: boolean;
-  /// The building number the last lookup filled in, to tell it from one the
-  /// customer typed.
-  autoBuilding: string;
 }
 
-export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocation = false }: AddAddressScreenProps) {
+export function AddAddressScreen({
+  forSomeoneElse = false,
+  startAtCurrentLocation = false,
+  editing,
+}: AddAddressScreenProps) {
   const ref = useProviderRef();
   const theme = useAppTheme();
   const palette = usePalette();
@@ -109,7 +123,9 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
   const mountedRef = useRef(true);
 
   const s = useRef<ScreenState>({
-    useAccountDetails: true,
+    // Off until ticked: the person at this address may be someone else.
+    useAccountDetails: false,
+    receiverError: null,
     selectedType: 'Other',
     isDetectingLocation: false,
     isSaving: false,
@@ -124,7 +140,6 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
     isResolvingPin: false,
     suppressNextIdle: false,
     hasRealMapPosition: false,
-    autoBuilding: '',
   }).current;
 
   const c = useRef({
@@ -136,6 +151,8 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
     state: new TextController(),
     pincode: new TextController(),
     saveAs: new TextController(),
+    receiverName: new TextController(),
+    receiverPhone: new TextController(),
   }).current;
 
   const mapController = useRef<MapView | null>(null);
@@ -145,6 +162,25 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
   // (Flutter's EagerGestureRecognizer).
   const [listScrollEnabled, setListScrollEnabled] = useState(true);
 
+  const prefilled = useRef(false);
+  if (editing != null && !prefilled.current) {
+    prefilled.current = true;
+    // The server keeps one street line, so it goes in the required field.
+    c.building.text = editing.street;
+    c.city.text = editing.city;
+    c.state.text = editing.state;
+    c.pincode.text = editing.zipCode;
+    c.saveAs.text = editing.title.toLowerCase() === editing.type.toLowerCase() ? '' : editing.title;
+    s.selectedType = editing.type;
+    s.latitude = editing.latitude;
+    s.longitude = editing.longitude;
+    const user = ref.read(authViewModelProvider).value;
+    const receiver = editing.receiver({ name: user?.displayName, phone: user?.phone });
+    s.useAccountDetails = receiver == null && (editing.contactPhone ?? '').length > 0;
+    c.receiverName.text = receiver?.name ?? '';
+    c.receiverPhone.text = receiver?.phone ?? '';
+  }
+
   const setState = (fn?: () => void) => {
     fn?.();
     if (mountedRef.current) force();
@@ -153,8 +189,17 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
   const accountName = () => ref.read(authViewModelProvider).value?.displayName ?? '';
   const accountPhone = () => ref.read(authViewModelProvider).value?.phone ?? '';
 
-  const isFormValid = () =>
-    (c.building.text.trim().length > 0 || c.area.text.trim().length > 0) && !s.isSaving;
+  // Nothing fills the building in any more, so the area alone is not an address.
+  const isFormValid = () => c.building.text.trim().length > 0 && !s.isSaving;
+
+  const scrollRef = useRef<ScrollView>(null);
+  const saveAsRef = useRef<RNTextInput>(null);
+  const receiverNameRef = useRef<RNTextInput>(null);
+  const receiverPhoneRef = useRef<RNTextInput>(null);
+  const goToSaveAs = () => {
+    scrollRef.current?.scrollToEnd({ animated: true });
+    saveAsRef.current?.focus();
+  };
 
   useEffect(() => {
     mountedRef.current = true;
@@ -162,6 +207,7 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
     if (startAtCurrentLocation) {
       raf = requestAnimationFrame(() => void detectCurrentLocation());
     }
+    if (editing?.latitude != null && editing.longitude != null) void checkZone(editing.latitude, editing.longitude);
     return () => {
       mountedRef.current = false;
       if (raf !== undefined) cancelAnimationFrame(raf);
@@ -182,15 +228,6 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
       // No answer is not "out of zone" — say nothing rather than guess.
       if (mountedRef.current && call === s.zoneCheck) setState(() => (s.outOfZone = null));
     }
-  };
-
-  /// A lookup's building number replaces the previous lookup's — including
-  /// with nothing, when the new place has none — but never what was typed.
-  const fillBuilding = (building: string) => {
-    const untouched = c.building.text.trim().length === 0 || c.building.text === s.autoBuilding;
-    if (building.length === 0 && !untouched) return;
-    c.building.text = building;
-    s.autoBuilding = building;
   };
 
   /// The single funnel for pointing the map at a real place — GPS fix, search
@@ -285,9 +322,9 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
       const lat0 = result.latitude;
       const lng0 = result.longitude;
       if (lat0 != null && lng0 != null) void checkZone(lat0, lng0);
-      fillBuilding(result.building);
-      if (result.street.length > 0) c.street.text = result.street;
-      if (result.area.length > 0) c.area.text = result.area;
+      // Building and street are the customer's to type; a lookup only guesses them.
+      // A resolved place without a locality clears the last place's.
+      if (result.area.length > 0 || result.city.length > 0) c.area.text = result.area;
       if (result.city.length > 0) c.city.text = result.city;
       if (result.state.length > 0) c.state.text = result.state;
       if (result.pincode.length > 0) c.pincode.text = result.pincode;
@@ -374,9 +411,9 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
     setState(() => {
       s.isResolvingPin = false;
       // Only overwrite what the lookup actually resolved.
-      fillBuilding(result.building);
-      if (result.street.length > 0) c.street.text = result.street;
-      if (result.area.length > 0) c.area.text = result.area;
+      // Building and street are the customer's to type; a lookup only guesses them.
+      // A resolved place without a locality clears the last place's.
+      if (result.area.length > 0 || result.city.length > 0) c.area.text = result.area;
       if (result.city.length > 0) c.city.text = result.city;
       if (result.state.length > 0) c.state.text = result.state;
       if (result.pincode.length > 0) c.pincode.text = result.pincode;
@@ -391,7 +428,26 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
       return;
     }
 
-    const savedName = c.saveAs.text.trim().length > 0 ? c.saveAs.text.trim() : s.selectedType;
+    const receiverName = c.receiverName.text.trim();
+    const receiverPhone = c.receiverPhone.text;
+    if (!s.useAccountDetails) {
+      const noName = receiverName.length === 0;
+      if (noName || !/^[6-9]\d{9}$/.test(receiverPhone)) {
+        setState(
+          () => (s.receiverError = noName ? "Enter the receiver's name" : "Enter the receiver's 10-digit mobile number"),
+        );
+        (noName ? receiverNameRef : receiverPhoneRef).current?.focus();
+        return;
+      }
+    }
+
+    const typedName = c.saveAs.text.trim();
+    if (s.selectedType === 'Other' && (typedName.length === 0 || typedName.toLowerCase() === 'other')) {
+      AppSnackbar.error('Please enter a name in "Save address as"');
+      goToSaveAs();
+      return;
+    }
+    const savedName = typedName.length > 0 ? typedName : s.selectedType;
 
     const buildingText = c.building.text.trim();
     const streetText = c.street.text.trim();
@@ -400,7 +456,15 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
     const stateText = c.state.text.trim();
     const zipText = c.pincode.text.trim();
 
-    const parts = [buildingText, streetText, areaText, cityText, stateText, zipText].filter((x) => x.length > 0);
+    // The server keeps one street line. An edited address already has its area
+    // in that line, so it is not added twice.
+    const typedLine = [buildingText, streetText].filter((x) => x.length > 0).join(', ');
+    const streetLine =
+      areaText.length > 0 && !typedLine.toLowerCase().includes(areaText.toLowerCase())
+        ? `${typedLine}, ${areaText}`
+        : typedLine;
+
+    const parts = [streetLine, cityText, stateText, zipText].filter((x) => x.length > 0);
     const fullAddress = parts.join(', ');
 
     // The map pin wins — it is the most explicit statement of intent. Geocoding
@@ -416,24 +480,29 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
     }
 
     const addressModel = new AddressModel({
-      id: '',
+      id: editing?.id ?? '',
       title: savedName,
       fullAddress: fullAddress.length > 0 ? fullAddress : 'Delivery Address',
       type: s.selectedType,
-      street: streetText.length > 0 ? streetText : buildingText,
+      street: streetLine,
       city: cityText,
       state: stateText,
       zipCode: zipText,
       latitude,
       longitude,
-      contactName: s.useAccountDetails ? accountName() : null,
-      contactPhone: s.useAccountDetails ? accountPhone() : null,
+      // The account's own name is not stored: it may change later.
+      contactName: s.useAccountDetails ? null : receiverName,
+      contactPhone: s.useAccountDetails ? accountPhone() : receiverPhone,
     });
 
     setState(() => (s.isSaving = true));
-    const saved = await ref
-      .read(addressViewModelProvider.notifier)
-      .addAddress(addressModel, { makeDefault: !forSomeoneElse });
+    const addressBook = ref.read(addressViewModelProvider.notifier);
+    const saved =
+      editing != null
+        ? (await addressBook.editAddress(addressModel))
+          ? addressModel
+          : null
+        : await addressBook.addAddress(addressModel, { makeDefault: !forSomeoneElse });
     if (!mountedRef.current) return;
     setState(() => (s.isSaving = false));
 
@@ -610,13 +679,18 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
         mapType={s.mapType}
         showsBuildings
-        initialCamera={_initialCamera}
+        // Editing opens on the saved point. No camera move is needed, so the
+        // saved text is not looked up again until the customer moves the map.
+        initialCamera={
+          editing?.latitude != null && editing.longitude != null
+            ? { ..._initialCamera, center: { latitude: editing.latitude, longitude: editing.longitude }, zoom: 17 }
+            : _initialCamera
+        }
         onMapReady={() => {
-          // Open on the saved point when editing, so the pin starts where the
-          // address already is instead of jumping there later.
+          // A position found before the map was ready.
           const lat = s.latitude;
           const lng = s.longitude;
-          if (lat != null && lng != null) {
+          if (lat != null && lng != null && (lat !== editing?.latitude || lng !== editing.longitude)) {
             s.suppressNextIdle = true;
             void moveCameraTo(lat, lng);
           }
@@ -842,10 +916,22 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
     </View>
   );
 
-  const field = (ctl: TextController, hintText: string) => (
+  const field = (
+    ctl: TextController,
+    hintText: string,
+    inputRef?: React.Ref<RNTextInput>,
+    inputProps?: Pick<TextInputProps, 'keyboardType' | 'maxLength' | 'autoCapitalize'>,
+  ) => (
     <AnimatedFocusPillField
+      inputRef={inputRef}
+      inputProps={inputProps}
       value={ctl.text}
-      onChangeText={(v) => setState(() => (ctl.text = v))}
+      onChangeText={(v) =>
+        setState(() => {
+          ctl.text = ctl === c.receiverPhone ? cleanPhone(v) : v;
+          if (ctl === c.receiverName || ctl === c.receiverPhone) s.receiverError = null;
+        })
+      }
       hintText={hintText}
       isDark={isDark}
     />
@@ -875,6 +961,7 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
+          ref={scrollRef}
           scrollEnabled={listScrollEnabled}
           keyboardShouldPersistTaps="handled"
           style={{ flex: 1, marginBottom: insets.bottom }}
@@ -903,44 +990,71 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
           {buildSectionHeader('Receiver Details')}
           <View style={{ height: 10 }} />
           {buildCard(
-            <Pressable
-              onPress={() => {
-                Haptics.light();
-                setState(() => (s.useAccountDetails = !s.useAccountDetails));
-              }}
-              style={{ borderRadius: 16 }}
-            >
-              <View style={{ paddingVertical: 2, flexDirection: 'row', alignItems: 'center' }}>
-                <View
-                  style={{
-                    width: 22,
-                    height: 22,
-                    backgroundColor: s.useAccountDetails ? AppColors.primary : 'transparent',
-                    borderRadius: 5,
-                    borderWidth: 1.5,
-                    borderColor: s.useAccountDetails ? AppColors.primary : secondaryColor,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  {s.useAccountDetails && <Icon name="check" size={16} color={Colors.white} />}
+            <>
+              <Pressable
+                onPress={() => {
+                  Haptics.light();
+                  setState(() => {
+                    s.useAccountDetails = !s.useAccountDetails;
+                    s.receiverError = null;
+                  });
+                }}
+                style={{ borderRadius: 16 }}
+              >
+                <View style={{ paddingVertical: 2, flexDirection: 'row', alignItems: 'center' }}>
+                  <View
+                    style={{
+                      width: 22,
+                      height: 22,
+                      backgroundColor: s.useAccountDetails ? AppColors.primary : 'transparent',
+                      borderRadius: 5,
+                      borderWidth: 1.5,
+                      borderColor: s.useAccountDetails ? AppColors.primary : secondaryColor,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {s.useAccountDetails && <Icon name="check" size={16} color={Colors.white} />}
+                  </View>
+                  <View style={{ width: 12 }} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14.5, fontWeight: '700', color: textColor }}>Use my account details</Text>
+                    {/* Only shown once there is something to show: with both fields
+                        empty this rendered as a bare comma. */}
+                    {nameAndPhone.some((v) => v.trim().length > 0) && (
+                      <>
+                        <View style={{ height: 2 }} />
+                        <Text style={{ fontSize: 13, color: secondaryColor }}>
+                          {nameAndPhone.filter((v) => v.trim().length > 0).join(', ')}
+                        </Text>
+                      </>
+                    )}
+                  </View>
                 </View>
-                <View style={{ width: 12 }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14.5, fontWeight: '700', color: textColor }}>Use my account details</Text>
-                  {/* Only shown once there is something to show: with both fields
-                      empty this rendered as a bare comma. */}
-                  {nameAndPhone.some((v) => v.trim().length > 0) && (
-                    <>
-                      <View style={{ height: 2 }} />
-                      <Text style={{ fontSize: 13, color: secondaryColor }}>
-                        {nameAndPhone.filter((v) => v.trim().length > 0).join(', ')}
-                      </Text>
-                    </>
-                  )}
-                </View>
-              </View>
-            </Pressable>,
+              </Pressable>
+              {!s.useAccountDetails && (
+                <>
+                  <View style={{ height: 12 }} />
+                  {field(c.receiverName, "Receiver's name *", receiverNameRef, { maxLength: 60, autoCapitalize: 'words' })}
+                  <View style={{ height: 12 }} />
+                  {field(c.receiverPhone, "Receiver's mobile number *", receiverPhoneRef, {
+                    keyboardType: 'phone-pad',
+                    // Room for a pasted +91 and spaces; only the number is kept.
+                    maxLength: 16,
+                  })}
+                  <Text
+                    style={{
+                      marginTop: 6,
+                      marginLeft: 16,
+                      fontSize: 11.5,
+                      color: s.receiverError != null ? '#DC2626' : secondaryColor,
+                    }}
+                  >
+                    {s.receiverError ?? 'The delivery partner will call this number'}
+                  </Text>
+                </>
+              )}
+            </>,
           )}
 
           <View style={{ height: 20 }} />
@@ -957,6 +1071,7 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
                 onSelected={(type) => {
                   Haptics.light();
                   setState(() => (s.selectedType = type));
+                  if (type === 'Other') goToSaveAs();
                 }}
               />
 
@@ -1011,7 +1126,7 @@ export function AddAddressScreen({ forSomeoneElse = false, startAtCurrentLocatio
 
               <View style={{ height: 12 }} />
 
-              {field(c.saveAs, 'Save address as *')}
+              {field(c.saveAs, s.selectedType === 'Other' ? 'Save address as *' : 'Save address as (optional)', saveAsRef)}
             </View>,
           )}
 
@@ -1266,11 +1381,15 @@ function AnimatedFocusPillField({
   onChangeText,
   hintText,
   isDark,
+  inputRef,
+  inputProps,
 }: {
   value: string;
   onChangeText: (v: string) => void;
   hintText: string;
   isDark: boolean;
+  inputRef?: React.Ref<RNTextInput>;
+  inputProps?: TextInputProps;
 }) {
   const palette = usePalette();
   const [focused, setFocused] = useState(false);
@@ -1278,6 +1397,8 @@ function AnimatedFocusPillField({
 
   return (
     <TextInput
+      {...inputProps}
+      ref={inputRef}
       value={value}
       onChangeText={onChangeText}
       onFocus={() => setFocused(true)}

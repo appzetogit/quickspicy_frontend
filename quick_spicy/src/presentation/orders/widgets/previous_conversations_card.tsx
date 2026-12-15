@@ -10,10 +10,17 @@ import { AppColors, Colors, withAlpha } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
 import { ChatArgs } from '../../chat/screens/chat_screen';
 import { RouteNames } from '../../navigation/route_names';
+import { CollapsibleCard } from './collapsible_card';
 import { orderConversationsProvider } from '../viewmodels/order_conversations_viewmodel';
 
-/** Previous support threads for this order. */
-export function PreviousConversationsCard({ orderId }: { orderId: string }) {
+/** Previous support threads for this order; [collapsible] folds them behind a one-line header. */
+export function PreviousConversationsCard({
+  orderId,
+  collapsible = false,
+}: {
+  orderId: string;
+  collapsible?: boolean;
+}) {
   const isDark = useAppTheme().isDark;
   const conversations = useWatch(orderConversationsProvider(orderId));
   // `asData?.value`: only a settled data state counts.
@@ -24,6 +31,32 @@ export function PreviousConversationsCard({ orderId }: { orderId: string }) {
   const primaryTextColor = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
   const secondaryTextColor = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
   const dividerColor = isDark ? AppColors.borderDark : AppColors.dividerLight;
+
+  const rows = items.map((c, i) => (
+    <React.Fragment key={c.conversationId || i}>
+      {i > 0 && <View style={{ height: 1, backgroundColor: dividerColor }} />}
+      <ConversationRow
+        conversation={c}
+        orderId={orderId}
+        textColor={primaryTextColor}
+        secondaryColor={secondaryTextColor}
+      />
+    </React.Fragment>
+  ));
+
+  if (collapsible) {
+    const unread = items.reduce((n, c) => n + c.unread, 0);
+    return (
+      <CollapsibleCard
+        icon="chat_bubble_outline_rounded"
+        title="Conversations"
+        summary={items.length === 1 ? '1 thread' : `${items.length} threads`}
+        trailing={unread > 0 ? `${unread} new` : undefined}
+      >
+        {rows}
+      </CollapsibleCard>
+    );
+  }
 
   return (
     <View>
@@ -36,17 +69,7 @@ export function PreviousConversationsCard({ orderId }: { orderId: string }) {
 
       {/* Threads Card Container */}
       <View style={{ width: '100%', backgroundColor: cardBg, paddingHorizontal: 18, paddingVertical: 8 }}>
-        {items.map((c, i) => (
-          <React.Fragment key={c.conversationId || i}>
-            {i > 0 && <View style={{ height: 1, backgroundColor: dividerColor }} />}
-            <ConversationRow
-              conversation={c}
-              orderId={orderId}
-              textColor={primaryTextColor}
-              secondaryColor={secondaryTextColor}
-            />
-          </React.Fragment>
-        ))}
+        {rows}
       </View>
     </View>
   );

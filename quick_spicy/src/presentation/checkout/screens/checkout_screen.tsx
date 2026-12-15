@@ -201,8 +201,19 @@ export function CheckoutScreen() {
   const deliveryAddress = (): AddressModel | null =>
     forSomeoneElse && theirAddress != null ? theirAddress : defaultAddress();
 
+  /// The person saved with [address], when it is not the customer.
+  const savedReceiver = (address: AddressModel | null): Recipient | null => {
+    const user = ref.read(authViewModelProvider).value;
+    return address?.receiver({ name: user?.displayName, phone: user?.phone }) ?? null;
+  };
+
   const setTheirAddress = (address: AddressModel) => {
     setTheirAddressState(address);
+    const saved = savedReceiver(address);
+    if (saved != null) {
+      setRecipientName(saved.name);
+      setRecipientPhone(saved.phone);
+    }
     // Price the bill on their address: the delivery fee depends on distance.
     void ref.read(checkoutViewModelProvider.notifier).setAddress(address.id);
   };
@@ -244,7 +255,8 @@ export function CheckoutScreen() {
   /// The receiver, or null when ordering for yourself. Shows what is missing
   /// and returns null with [valid] false when the details are incomplete.
   const recipient = (): { who: Recipient | null; valid: boolean } => {
-    if (!forSomeoneElse) return { who: null, valid: true };
+    // The office's own name and number, say, go to the rider with the order.
+    if (!forSomeoneElse) return { who: savedReceiver(defaultAddress()), valid: true };
     if (theirAddress == null) {
       toast("Choose or add the receiver's address.");
       return { who: null, valid: false };
@@ -842,6 +854,7 @@ export function CheckoutScreen() {
   // ---------------------------------------------------------------------------
   const deliveryAddressCard = (() => {
     const address = deliveryAddress();
+    const receiver = forSomeoneElse ? null : savedReceiver(address);
     const distanceKm = checkout.pricing?.roadDistanceKm ?? null;
     const eta = restaurant?.deliveryTime ?? '';
 
@@ -927,6 +940,11 @@ export function CheckoutScreen() {
           </View>
           <View style={{ height: 4 }} />
           <Text style={{ fontSize: 12, color: muted, fontWeight: '500', lineHeight: 12 * 1.35 }}>{fullAddressStr}</Text>
+          {receiver != null && (
+            <Text style={{ marginTop: 4, fontSize: 12, fontWeight: '600', color: ink }}>
+              {`Rider will call ${receiver.name} · ${receiver.phone}`}
+            </Text>
+          )}
         </View>
 
         <View style={{ height: 14 }} />
