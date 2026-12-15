@@ -190,9 +190,7 @@ export function LiveTrackingMap(props: LiveTrackingMapProps) {
   }
   const st = s.current;
 
-  const [isAutoFollowEnabled, setAutoFollow] = useState(true);
   const autoFollowRef = useRef(true);
-  autoFollowRef.current = isAutoFollowEnabled;
 
   // Restaurant/customer pins and the bike only need snapshotting until drawn.
   const [pinsTrack, setPinsTrack] = useState(true);
@@ -480,12 +478,6 @@ export function LiveTrackingMap(props: LiveTrackingMapProps) {
     }
   };
 
-  const recenterRider = async () => {
-    setAutoFollow(true);
-    autoFollowRef.current = true;
-    await fitBounds();
-  };
-
   /** Dotted link from the rider to the head of the remaining route. */
   const connectorPolyline = (): PolylineSpec[] => {
     if (!hasRider || st.route.length === 0) return [];
@@ -570,10 +562,7 @@ export function LiveTrackingMap(props: LiveTrackingMapProps) {
         liteMode={false}
         onRegionChange={() => {
           // onCameraMoveStarted
-          if (autoFollowRef.current) {
-            autoFollowRef.current = false;
-            setAutoFollow(false);
-          }
+          autoFollowRef.current = false;
         }}
         onMapReady={() => {
           mapReady.current = true;
@@ -617,18 +606,11 @@ export function LiveTrackingMap(props: LiveTrackingMapProps) {
         ))}
       </MapView>
 
-      {/* Floating Zoom In / Zoom Out / Recenter Control Buttons */}
+      {/* Floating Zoom In / Zoom Out Control Buttons */}
       <View style={{ position: 'absolute', right: 12, bottom: 24 }}>
         <MapControlButton icon="add_rounded" isDark={isDark} onTap={() => void zoomBy(1)} />
         <View style={{ height: 8 }} />
         <MapControlButton icon="remove_rounded" isDark={isDark} onTap={() => void zoomBy(-1)} />
-        <View style={{ height: 8 }} />
-        <MapControlButton
-          icon="center_focus_strong_rounded"
-          isDark={isDark}
-          isActive={isAutoFollowEnabled}
-          onTap={() => void recenterRider()}
-        />
       </View>
     </View>
   );
@@ -678,12 +660,10 @@ function PinIcon({ icon, color }: { icon: string; color: string }) {
 function MapControlButton({
   icon,
   isDark,
-  isActive = false,
   onTap,
 }: {
   icon: string;
   isDark: boolean;
-  isActive?: boolean;
   onTap: () => void;
 }) {
   return (
@@ -695,17 +675,17 @@ function MapControlButton({
           borderRadius: 12,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: isActive ? AppColors.primary : isDark ? '#2C2C2C' : Colors.white,
+          backgroundColor: isDark ? '#2C2C2C' : Colors.white,
           shadowColor: '#000000',
           shadowOpacity: 0.25,
           shadowRadius: 3,
           shadowOffset: { width: 0, height: 2 },
           elevation: 3,
           borderWidth: 1,
-          borderColor: isActive ? AppColors.primary : isDark ? '#383838' : '#E2E4E8',
+          borderColor: isDark ? '#383838' : '#E2E4E8',
         }}
       >
-        <Icon name={icon} color={isActive ? Colors.white : isDark ? Colors.white : '#1E1E1E'} size={20} />
+        <Icon name={icon} color={isDark ? Colors.white : '#1E1E1E'} size={20} />
       </View>
     </Pressable>
   );
