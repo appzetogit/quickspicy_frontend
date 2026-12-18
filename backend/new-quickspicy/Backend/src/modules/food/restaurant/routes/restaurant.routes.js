@@ -51,7 +51,9 @@ import {
     getSubscriptionOverviewController,
     listSubscriptionInvoicesController,
     getSubscriptionInvoiceController,
-    listSubscriptionTransactionsController
+    listSubscriptionTransactionsController,
+    createSubscriptionPaymentController,
+    verifySubscriptionPaymentController
 } from '../controllers/subscription.controller.js';
 import {
     listCategoriesController,
@@ -233,6 +235,9 @@ router.get('/subscription/overview', authMiddleware, requireRestaurant, getSubsc
 router.get('/subscription/invoices', authMiddleware, requireRestaurant, listSubscriptionInvoicesController);
 router.get('/subscription/invoices/:invoiceId', authMiddleware, requireRestaurant, getSubscriptionInvoiceController);
 router.get('/subscription/transactions', authMiddleware, requireRestaurant, listSubscriptionTransactionsController);
+// The restaurant pays an invoice online (Cashfree), then the server confirms it with Cashfree.
+router.post('/subscription/invoices/:invoiceId/pay', authMiddleware, requireRestaurant, createSubscriptionPaymentController);
+router.post('/subscription/payments/verify', authMiddleware, requireRestaurant, verifySubscriptionPaymentController);
 router.post(
     '/profile/profile-image',
     authMiddleware,
@@ -363,7 +368,7 @@ router.post('/bulk-upload', authMiddleware, requireRestaurant, upload.single('fi
 
 // Menu upload by photo: read the photos into a draft (field "photos", up to 6),
 // then save the reviewed draft ({ items }). Dishes wait for admin approval.
-router.post('/menu-import/scan', authMiddleware, requireRestaurant, menuScanRateLimiter, upload.array('photos', 6), scanRestaurantMenuPhotosController);
+router.post('/menu-import/scan', authMiddleware, requireRestaurant, menuScanRateLimiter, upload.array('photos', 10), scanRestaurantMenuPhotosController);
 router.post('/menu-import/save', authMiddleware, requireRestaurant, saveRestaurantMenuPhotosController);
 
 // Add-ons (restaurant dashboard) - approval handled by admin

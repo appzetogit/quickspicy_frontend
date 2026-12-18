@@ -461,6 +461,8 @@ enum SubscriptionTxnType {
   invoice_generated
   wallet_deduction
   manual_payment
+  /// Paid by the restaurant through the payment gateway (Cashfree).
+  online_payment
   waiver
   adjustment
   legacy_carryforward
@@ -853,6 +855,9 @@ model FoodRestaurant {
   pendingLatitude  Float?
   pendingLongitude Float?
   pendingLocation  Unsupported("geography(Point, 4326)")?
+  /// The address typed with the proposed location (addressLine1, city, ...),
+  /// published with it on approval.
+  pendingAddress   Json?
 
   pendingZoneId             String?              @db.VarChar(24)
   locationUpdateStatus      LocationUpdateStatus @default(none)
@@ -1547,6 +1552,9 @@ model FoodOrder {
   paymentMethod     OrderPaymentMethod
   paymentStatus     OrderPaymentStatus @default(cod_pending)
   paymentAmountDue  Decimal?           @db.Decimal(14, 2)
+  /// Which gateway took the online part: razorpay | cashfree. With cashfree,
+  /// razorpayOrderId holds the Cashfree order id and razorpayPaymentId its cf_payment_id.
+  paymentGateway    String  @default("razorpay") @db.VarChar(16)
   razorpayOrderId   String?
   razorpayPaymentId String?
   razorpaySignature String?
@@ -1949,6 +1957,10 @@ model FoodItem {
   /// because the user app, admin list, share previews and push payloads all read it.
   image    String   @default("")
   images   String[]
+  /// Where a photo found by the menu import came from: { image, source,
+  /// pageUrl, credit, licence, addedAt }. Only about the photo named in
+  /// `image`: once the dish has another photo, this no longer applies.
+  imageCredit Json?
   /// One short MP4/WebM clip of the dish, shown with the gallery. "" = none.
   videoUrl String   @default("")
 
@@ -3271,6 +3283,8 @@ model FoodDeliveryCashDeposit {
   paymentMethod CashDepositMethod @default(cash)
   status        CashDepositStatus @default(Pending)
 
+  /// razorpay | cashfree; with cashfree the two ids below are Cashfree's.
+  gateway           String  @default("razorpay") @db.VarChar(16)
   razorpayOrderId   String  @default("")
   razorpayPaymentId String?
 

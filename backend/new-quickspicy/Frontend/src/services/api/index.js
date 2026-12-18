@@ -849,35 +849,50 @@ export const adminAPI = {
       responseType: "blob",
       contextModule: "admin",
     }),
-  bulkUploadFoods: (restaurantId, file) => {
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("restaurantId", String(restaurantId));
-    return apiClient.post("/food/admin/foods/bulk-upload", formData, {
-      headers: { "Content-Type": "multipart/form-data" },
-      contextModule: "admin",
-    });
-  },
   bulkDeleteFoods: (body) =>
     apiClient.post("/food/admin/foods/bulk-delete", body ?? {}, {
       contextModule: "admin",
     }),
-  /** Menu upload by photo: read photos into a draft (Gemini can take a minute). */
-  scanMenuPhotos: (restaurantId, photos = []) => {
+  /**
+   * Bulk menu upload: read photos, or pages of one PDF, into a draft (Gemini
+   * can take a minute). options: fromPage, toPage, previousSection.
+   */
+  scanMenuPhotos: (restaurantId, photos = [], options = {}) => {
     const formData = new FormData();
     formData.append("restaurantId", String(restaurantId));
     photos.forEach((file) => formData.append("photos", file));
+    Object.entries(options).forEach(([key, value]) => {
+      if (value) formData.append(key, String(value));
+    });
     return apiClient.post("/food/admin/foods/menu-import/scan", formData, {
       headers: { "Content-Type": "multipart/form-data" },
       contextModule: "admin",
       timeout: 180000,
     });
   },
-  /** Save the reviewed draft; an admin's dishes go live. */
-  saveMenuPhotos: (restaurantId, items = []) =>
+  /** The Excel template, into the same draft. Nothing is saved. */
+  scanMenuSheet: (restaurantId, file) => {
+    const formData = new FormData();
+    formData.append("restaurantId", String(restaurantId));
+    formData.append("file", file);
+    return apiClient.post("/food/admin/foods/menu-import/sheet", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+      contextModule: "admin",
+      timeout: 60000,
+    });
+  },
+  /** Real photos for up to 4 dishes of the draft; exclude = source pages already seen. */
+  findDishPhotos: (restaurantId, dishes = [], exclude = []) =>
+    apiClient.post(
+      "/food/admin/foods/menu-import/photos",
+      { restaurantId: String(restaurantId), dishes, exclude },
+      { contextModule: "admin", timeout: 180000 },
+    ),
+  /** Save the reviewed draft; an admin's dishes and add-ons go live. */
+  saveMenuPhotos: (restaurantId, items = [], addons = []) =>
     apiClient.post(
       "/food/admin/foods/menu-import/save",
-      { restaurantId: String(restaurantId), items },
+      { restaurantId: String(restaurantId), items, addons },
       { contextModule: "admin", timeout: 120000 },
     ),
   /** Customers (admin) */
@@ -1871,6 +1886,15 @@ export const restaurantAPI = {
   getSubscriptionTransactions: (params = {}) =>
     apiClient.get("/food/restaurant/subscription/transactions", {
       params,
+      contextModule: "restaurant"
+    }),
+  /** Starts an online (Cashfree) payment for one invoice's outstanding due. */
+  paySubscriptionInvoice: (invoiceId) =>
+    apiClient.post(`/food/restaurant/subscription/invoices/${String(invoiceId)}/pay`, {}, {
+      contextModule: "restaurant"
+    }),
+  verifySubscriptionPayment: (cashfreeOrderId) =>
+    apiClient.post("/food/restaurant/subscription/payments/verify", { cashfreeOrderId }, {
       contextModule: "restaurant"
     }),
   /** Update restaurant profile fields (name/cuisines/location/menuImages). */
@@ -3236,10 +3260,10 @@ export const userAPI = {
 };
 export const locationAPI = createStubAPI();
 export const zoneAPI = {
-  /** Public: detect active service zone for a lat/lng point. */
-  detectZone: (lat, lng) =>
+  /** Public: the customer's service zone at a point. { exact: true }: only if the point is inside a zone (placing a restaurant). */
+  detectZone: (lat, lng, { exact = false } = {}) =>
     apiClient.get("/food/zones/detect", {
-      params: { lat, lng },
+      params: { lat, lng, ...(exact ? { exact: true } : {}) },
     }),
   /** Public: list active zones (for onboarding dropdowns). */
   getPublicZones: (params = {}, config = {}) =>

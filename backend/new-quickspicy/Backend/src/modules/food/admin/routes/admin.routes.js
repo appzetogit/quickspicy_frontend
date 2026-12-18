@@ -29,8 +29,10 @@ import {
 import {
     scanAdminMenuPhotosController,
     saveAdminMenuPhotosController,
+    findAdminDishPhotosController,
+    scanAdminMenuSheetController,
 } from '../../restaurant/controllers/menuPhotoImport.controller.js';
-import { menuScanRateLimiter } from '../../../../middleware/rateLimit.js';
+import { dishPhotoRateLimiter, menuScanRateLimiter } from '../../../../middleware/rateLimit.js';
 import * as adminCityController from '../controllers/adminCity.controller.js';
 import * as bankChangeController from '../controllers/bankChange.controller.js';
 import * as profileChangeController from '../controllers/profileChange.controller.js';
@@ -508,8 +510,11 @@ router.delete('/addons/:id', addonsApprovalController.deleteRestaurantAddon);
 router.get('/foods', adminController.getFoods);
 router.get('/foods/bulk-upload/template', downloadBulkMenuTemplateController);
 router.post('/foods/bulk-upload', upload.single('file'), uploadAdminBulkMenuController);
-// Menu upload by photo: { restaurantId, photos[] } -> draft; { restaurantId, items } -> saved, live.
-router.post('/foods/menu-import/scan', menuScanRateLimiter, upload.array('photos', 6), scanAdminMenuPhotosController);
+// Bulk menu upload: { restaurantId, photos[] } (photos, or one PDF with fromPage / toPage)
+// or an Excel sheet -> draft; { restaurantId, items } -> saved, live.
+router.post('/foods/menu-import/scan', menuScanRateLimiter, upload.array('photos', 10), scanAdminMenuPhotosController);
+router.post('/foods/menu-import/sheet', upload.single('file'), scanAdminMenuSheetController);
+router.post('/foods/menu-import/photos', dishPhotoRateLimiter, findAdminDishPhotosController);
 router.post('/foods/menu-import/save', saveAdminMenuPhotosController);
 router.post('/foods/bulk-delete', adminController.bulkDeleteFoodItems);
 /**
