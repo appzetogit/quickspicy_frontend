@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../../../../ui/Text';
 import { Icon } from '../../../../ui/Icon';
@@ -11,6 +11,7 @@ import { AppColors } from '../../../../config/theme/app_colors';
 import { ApiException } from '../../../../core/network/api_exception';
 import { financeRepositoryProvider } from '../../../finance/data/finance_repository';
 import { subscriptionInvoicesControllerProvider } from '../../../finance/presentation/controllers/finance_controller';
+import { openCashfreeCheckout } from '../../../../core/payment/cashfree_checkout';
 
 type Json = Record<string, any>;
 const num = (v: unknown): number => (typeof v === 'number' ? v : Number(v ?? 0) || 0);
@@ -59,6 +60,34 @@ export function SubscriptionScreen() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const [payingId, setPayingId] = useState<string | null>(null);
+
+  /** Pays one invoice's due through Cashfree; the server confirms it with Cashfree. */
+  const payInvoice = async (invoiceId: string) => {
+    if (payingId) return;
+    setPayingId(invoiceId);
+    const repo = ref.read(financeRepositoryProvider);
+    try {
+      const data = await repo.paySubscriptionInvoice(invoiceId);
+      const cashfree = data['cashfree'] as Json | undefined;
+      const shown = await openCashfreeCheckout({
+        paymentSessionId: String(cashfree?.['paymentSessionId'] ?? ''),
+        environment: cashfree?.['environment'],
+      });
+      try {
+        await repo.verifySubscriptionPayment(String(cashfree?.['orderId'] ?? ''));
+        Alert.alert('Payment received', 'Thank you! Your subscription due is updated.');
+        await Promise.all([load(), ref.read(subscriptionInvoicesControllerProvider.notifier).refresh()]);
+      } catch (e) {
+        if (shown !== 'cancelled') Alert.alert('Payment', e instanceof ApiException ? e.message : 'Payment failed. Please try again.');
+      }
+    } catch (e) {
+      Alert.alert('Payment', e instanceof ApiException ? e.message : 'Could not start the payment.');
+    } finally {
+      if (mounted.current) setPayingId(null);
+    }
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -264,6 +293,19 @@ export function SubscriptionScreen() {
                         <Text style={{ color, fontSize: 11, fontWeight: '700', textTransform: 'capitalize' }}>
                           {inv.status.replace(/_/g, ' ')}
                         </Text>
+                        {inv.outstandingAmount > 0 && (inv.status === 'pending' || inv.status === 'partially_settled') && (
+                          <Pressable
+                            onPress={() => void payInvoice(inv.id)}
+                            disabled={payingId != null}
+                            style={{ marginTop: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: AppColors.primary, opacity: payingId != null ? 0.6 : 1 }}
+                          >
+                            {payingId === inv.id ? (
+                              <ActivityIndicator size="small" color="#fff" />
+                            ) : (
+                              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{`Pay ${rupees(inv.outstandingAmount)}`}</Text>
+                            )}
+                          </Pressable>
+                        )}
                       </View>
                     </View>
                   );

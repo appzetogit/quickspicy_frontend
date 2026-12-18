@@ -53,6 +53,18 @@ export class FinanceRepository {
     const list: any[] = Array.isArray(data['invoices']) ? data['invoices'] : [];
     return list.map((e) => SubscriptionInvoiceModel.fromJson({ ...e }));
   }
+
+  /** POST /subscription/invoices/:id/pay: a Cashfree payment for that invoice's due. */
+  async paySubscriptionInvoice(invoiceId: string): Promise<Record<string, any>> {
+    const response = await this._dio.post(`/food/restaurant/subscription/invoices/${invoiceId}/pay`, {});
+    return { ...(response.data as Record<string, any>) };
+  }
+
+  /** POST /subscription/payments/verify: the server asks Cashfree whether it was paid. */
+  async verifySubscriptionPayment(cashfreeOrderId: string): Promise<Record<string, any>> {
+    const response = await this._dio.post('/food/restaurant/subscription/payments/verify', { cashfreeOrderId });
+    return { ...(response.data as Record<string, any>) };
+  }
 }
 
 export const financeRepositoryProvider = Provider<FinanceRepository>((ref) => {

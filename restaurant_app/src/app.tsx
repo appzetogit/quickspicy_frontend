@@ -19,6 +19,7 @@ import { incomingOrderHandoffProvider } from './features/orders/presentation/con
 import { liveOrdersControllerProvider } from './features/orders/presentation/controllers/live_orders_controller';
 import { useAppTheme } from './presentation/branding/app_theme';
 import { OverlayHost } from './ui/overlay';
+import { CashfreeCheckoutHost } from './core/payment/cashfree_checkout';
 import { navigationRef, _onNavigationStateChange } from './ui/router';
 
 export function FoodUserApplication() {
@@ -102,6 +103,7 @@ export function FoodUserApplication() {
           {isOnline ? null : <NoNetworkOverlay />}
         </View>
         <OverlayHost />
+        <CashfreeCheckoutHost />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
