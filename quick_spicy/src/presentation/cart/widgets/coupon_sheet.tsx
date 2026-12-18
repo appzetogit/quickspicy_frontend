@@ -360,6 +360,8 @@ function CouponSheetBody() {
     <View
       style={{
         height: sheetH,
+        // Gives way to the sheet frame when the window is shorter than sheetH (QA #35).
+        flexShrink: 1,
         // Keeps the last row clear of the gesture bar the sheet extends under.
         paddingBottom: keyboard > 0 ? 0 : insets.bottom,
         backgroundColor: isDark ? palette.bg('#0F172A') : palette.bg(Colors.white),

@@ -150,6 +150,10 @@ export class ApiPaths {
    * The customer's printable bill for a placed order: self-contained HTML
    * (inline styles, no network assets). Behind the user token.
    */
+  static orderInvoicePdf(id: string): string {
+    return `${ApiPaths.orders}/${id}/invoice.pdf`;
+  }
+
   static orderInvoiceHtml(id: string): string {
     return `${ApiPaths.orders}/${id}/invoice.html`;
   }

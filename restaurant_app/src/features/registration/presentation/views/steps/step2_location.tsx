@@ -84,7 +84,7 @@ export function Step2Location({ onValidityChanged }: Step2LocationProps) {
     form.longitude = position.longitude;
     setState();
     notify();
-    mapController.current?.animateCamera({ center: position });
+    mapController.current?.animateCamera({ center: position, zoom: 16 });
   };
 
   const onUseCurrentLocation = async () => {
@@ -262,9 +262,11 @@ export function Step2Location({ onValidityChanged }: Step2LocationProps) {
             <LabeledTextField
               label="Area"
               controller={area}
+              required
               onChanged={(v) => {
                 setArea(v);
                 form.area = v;
+                notify();
               }}
             />
           </View>

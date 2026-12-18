@@ -19,7 +19,7 @@ import { RouteNames } from '../navigation/route_names';
 import { showExitConfirmationDialog } from '../common_widgets/exit_confirmation_dialog';
 import { LocationRequiredView } from '../home/widgets/location_access_prompt';
 import { deliveryPointProvider, userLocationProvider } from '../home/viewmodels/user_location_provider';
-import { zoneViewModelProvider } from '../home/viewmodels/zone_viewmodel';
+import { nothingServedHereProvider } from '../home/viewmodels/home_viewmodel';
 import { leaveCancelledOrder } from '../orders/utils/cancelled_order_exit';
 import { useListen, useWatch } from '../../core/state/riverpod';
 import { router, tabRoutes, useCurrentPath } from '../../ui/router';
@@ -94,11 +94,10 @@ function ShellBottomBar({ state, navigation }: BottomTabBarProps) {
   const cartState = useWatch(cartViewModelProvider);
   const hasCartItems = cartState.allCarts.length > 0;
   const [dockHeight, setDockHeight] = useState(56);
-  const zone = useWatch(zoneViewModelProvider).value;
-  const outOfZone = zone != null && zone.status !== 'UNKNOWN' && !zone.isInService;
+  const nothingServedHere = useWatch(nothingServedHereProvider);
 
   const screensWithCartBar = new Set<string>([RouteNames.home, RouteNames.allOffers]);
-  const isCartBarVisible = hasCartItems && !outOfZone && screensWithCartBar.has(currentPath);
+  const isCartBarVisible = hasCartItems && !nothingServedHere && screensWithCartBar.has(currentPath);
   const bottomOffset = 16;
   const isHome = currentPath === RouteNames.home;
   const targetBottom = isHome ? (isCartBarVisible ? bottomOffset + dockHeight + 12 : 16) : -120;
@@ -125,7 +124,7 @@ function ShellBottomBar({ state, navigation }: BottomTabBarProps) {
     }
   };
 
-  const hideBar = outOfZone && isHome;
+  const hideBar = nothingServedHere && isHome;
 
   // Home hides the bar while scrolling down; it collapses to zero height so the
   // page gets the room, and every other tab always shows it.

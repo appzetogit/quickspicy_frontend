@@ -1,0 +1,455 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The incoming-order card, drawn as a native WindowManager overlay.
+
+  Native, not Flutter, on purpose. Rendering this in a second Flutter engine
+  means handing it the order across an isolate boundary (SharedPreferences + a
+  plugin message channel); in the rider app that handoff arrived empty on device
+  every time — "key empty after 30 reads, 0 direct messages" — so the card never
+  had anything to show. Here the values are set straight from the FCM
+  RemoteMessage in Kotlin, so there is no boundary left to fail.
+
+  Height is why this is an overlay rather than a custom notification: Android
+  caps notification layouts at roughly 256dp and this card is well past that.
+
+  Deliberately shorter than the rider's card: the seller push carries no
+  coordinates and no per-item images, so there is no map and no thumbnail strip
+  — see sendNewOrderToRestaurant in the backend's order.helpers.js for the
+  exact key list this binds.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overlay_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fillViewport="true"
+    android:overScrollMode="never"
+    android:scrollbars="none">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="10dp"
+            android:paddingTop="33dp"
+            android:paddingBottom="8dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_overlay_card"
+                android:elevation="14dp"
+                android:orientation="vertical">
+
+                <!-- ─────────────────────────── header ─────────────────────── -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_overlay_header"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="14dp"
+                    android:paddingTop="36dp"
+                    android:paddingBottom="14dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/brand_icon"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="@drawable/bg_overlay_brand"
+                            android:contentDescription="@null"
+                            android:padding="5dp"
+                            android:src="@drawable/qs_overlay_logo" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="New Order Received!"
+                                android:textColor="#FFFFFFFF"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/headline"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:textColor="#FFFFFFFF"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="3dp"
+                                android:text="Accept before the time runs out"
+                                android:textColor="#CCFFFFFF"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/countdown"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_overlay_countdown"
+                        android:gravity="center"
+                        android:paddingHorizontal="18dp"
+                        android:paddingVertical="8dp"
+                        android:textColor="#FF171717"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <!-- ───────────────────────────── rows ─────────────────────── -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="14dp"
+                    android:paddingTop="12dp">
+
+                    <!-- customer -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_overlay_circle"
+                            android:backgroundTint="#FFFDE7DD"
+                            android:gravity="center"
+                            android:text="👤"
+                            android:textSize="16sp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Customer"
+                                android:textColor="#FF6B7280"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/customer_name"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:textColor="#FF171717"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/customer_address"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:textColor="#FF9CA3AF"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="8dp"
+                        android:background="#FFE5E7EB" />
+
+                    <!-- items -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_overlay_circle"
+                            android:backgroundTint="#FFFDE7DD"
+                            android:gravity="center"
+                            android:text="📦"
+                            android:textSize="16sp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/items_count"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textColor="#FF6B7280"
+                                android:textSize="13sp" />
+
+                            <!--
+                              The push sends `itemsList` as "2x Paneer Tikka,
+                              1x Naan" and no per-item images, so the order
+                              reads as text here rather than as a thumbnail
+                              strip. Three lines is enough for a typical order
+                              and bounds the card height.
+                            -->
+                            <TextView
+                                android:id="@+id/items_list"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:ellipsize="end"
+                                android:lineSpacingExtra="4dp"
+                                android:maxLines="8"
+                                android:textColor="#FF171717"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="8dp"
+                        android:background="#FFE5E7EB" />
+
+                    <!-- prepare time -->
+                    <!--
+                        Preparation time only. The route map and the distance
+                        were removed: neither is something a kitchen acts on —
+                        how far the rider travels is the rider's problem — and
+                        both cost card height on an alert that has to be read
+                        and answered in seconds. The strip hides entirely when
+                        the push carries no prep time, rather than printing a
+                        zero.
+                    -->
+                    <LinearLayout
+                        android:id="@+id/trip_strip"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_overlay_strip"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="6dp"
+                        android:visibility="gone"
+                        android:baselineAligned="false">
+
+                        <!--
+                            Preparation time is the one figure on this card the
+                            kitchen sets rather than reads, so it is a control
+                            and not a label. The chosen value rides along with
+                            ACCEPT and becomes the customer's promised ETA.
+                        -->
+                        <LinearLayout
+                            android:id="@+id/prep_block"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:minHeight="44dp"
+                            android:orientation="horizontal"
+                            android:baselineAligned="false">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:maxLines="1"
+                                android:ellipsize="end"
+                                android:text="Preparation time"
+                                android:textColor="#FF374151"
+                                android:textSize="14sp" />
+
+                            <TextView
+                                android:id="@+id/prep_minus"
+                                android:layout_width="30dp"
+                                android:layout_height="30dp"
+                                android:background="@drawable/bg_overlay_step"
+                                android:gravity="center"
+                                android:includeFontPadding="false"
+                                android:text="—"
+                                android:textColor="#FF9A2B00"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/prep_time"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:minWidth="74dp"
+                                android:paddingHorizontal="6dp"
+                                android:textColor="#FF111827"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/prep_plus"
+                                android:layout_width="30dp"
+                                android:layout_height="30dp"
+                                android:background="@drawable/bg_overlay_step"
+                                android:gravity="center"
+                                android:includeFontPadding="false"
+                                android:text="+"
+                                android:textColor="#FF9A2B00"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="8dp" />
+
+                    <!-- order value -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_overlay_strip"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="10dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Order Value"
+                                android:textColor="#FF6B7280"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/order_value"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:textColor="#FF171717"
+                                android:textSize="20sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/payment_chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_overlay_chip"
+                            android:paddingHorizontal="14dp"
+                            android:paddingVertical="9dp"
+                            android:textColor="#FF16A34A"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- ────────────────────────── actions ─────────────────── -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:layout_marginBottom="12dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btn_reject"
+                            android:layout_width="0dp"
+                            android:layout_height="52dp"
+                            android:layout_weight="4"
+                            android:background="@drawable/bg_overlay_btn_reject"
+                            android:gravity="center"
+                            android:text="✕   REJECT"
+                            android:textColor="#FFDC2626"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btn_accept"
+                            android:layout_width="0dp"
+                            android:layout_height="52dp"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="6"
+                            android:background="@drawable/bg_overlay_btn_accept"
+                            android:gravity="center"
+                            android:text="✓  ACCEPT &amp; PREPARE"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!--
+              Sits outside the card, so it needs its own backing: this floats
+              over an arbitrary app, and plain text would be unreadable against
+              a light wallpaper.
+            -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_overlay_footer"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="8dp"
+                android:text="🛡  We'll notify the customer once you accept."
+                android:textColor="#FFFFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Overlaps the card's top edge; the countdown ring is drawn inside the white circular ring of the badge -->
+        <FrameLayout
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="top|center_horizontal"
+            android:elevation="16dp">
+
+            <expo.modules.neworderoverlay.CountdownRing
+                android:id="@+id/countdown_ring"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <TextView
+                android:id="@+id/bell"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_overlay_bell"
+                android:gravity="center"
+                android:text="🔔"
+                android:textSize="18sp" />
+        </FrameLayout>
+    </FrameLayout>
+</ScrollView>

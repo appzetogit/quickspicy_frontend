@@ -177,6 +177,14 @@ export function NotificationsScreen() {
                   </View>
                 )}
                 {state.items.length === 0 ? buildEmptyState() : buildNotificationList(state.items)}
+                {state.items.length > 0 && state.items.length < state.total && (
+                  <Pressable
+                    onPress={() => void ref.read(notificationsControllerProvider.notifier).loadMore()}
+                    style={{ alignItems: 'center', paddingVertical: 14 }}
+                  >
+                    <Text style={{ color: AppColors.primary, fontWeight: '700', fontSize: 14 }}>Load more</Text>
+                  </Pressable>
+                )}
               </ScrollView>
             }
           />

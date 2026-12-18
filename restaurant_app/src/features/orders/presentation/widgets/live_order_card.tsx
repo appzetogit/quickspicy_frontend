@@ -158,23 +158,23 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
     }
 
     const sinceRow = (text: string) => (
-      <View style={{ paddingTop: 8, alignItems: 'flex-end' }}>
+      <View style={{ paddingTop: 6, alignItems: 'flex-end' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Icon name="access_time" size={12} color={pillTextColor} />
           <View style={{ width: 4 }} />
-          <Text style={{ color: pillTextColor, fontSize: 11, fontWeight: 'bold' }}>{text}</Text>
+          <Text style={{ color: pillTextColor, fontSize: 10, fontWeight: 'bold' }}>{text}</Text>
         </View>
       </View>
     );
 
     return (
-      <View style={{ paddingLeft: 16, paddingTop: 16, paddingRight: 16 }}>
+      <View style={{ paddingLeft: 12, paddingTop: 12, paddingRight: 12 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <View style={{ flex: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Text
                 numberOfLines={1}
-                style={{ flexShrink: 1, fontWeight: '900', fontSize: 16, color: isDarkMode ? Colors.white : Colors.black87 }}
+                style={{ flexShrink: 1, fontWeight: '900', fontSize: 14, color: isDarkMode ? Colors.white : Colors.black87 }}
               >
                 {`#${order.displayId}`}
               </Text>
@@ -186,28 +186,28 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
               ) : null}
             </View>
             <View style={{ height: 4 }} />
-            <Text style={{ color: Colors.grey, fontSize: 13, fontWeight: '500' }}>
+            <Text style={{ color: Colors.grey, fontSize: 12, fontWeight: '500' }}>
               {`${timeStr}  •  ${order.items.length} items`}
             </Text>
           </View>
           <View
             style={{
-              paddingHorizontal: 12,
-              paddingVertical: 6,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
               backgroundColor: pillColor,
               borderRadius: 20,
               flexDirection: 'row',
               alignItems: 'center',
             }}
           >
-            <Icon name={pillIcon} color={pillTextColor} size={16} />
+            <Icon name={pillIcon} color={pillTextColor} size={14} />
             <View style={{ width: 6 }} />
-            <Text style={{ color: pillTextColor, fontWeight: 'bold', fontSize: 12 }}>{pillText}</Text>
+            <Text style={{ color: pillTextColor, fontWeight: 'bold', fontSize: 11 }}>{pillText}</Text>
           </View>
           <View style={{ width: 8 }} />
           <Pressable onPress={() => setIsExpanded((v) => !v)}>
             <View style={{ padding: 4, backgroundColor: Colors.grey100, borderRadius: 999 }}>
-              <Icon name={isExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down'} color={Colors.grey700} size={20} />
+              <Icon name={isExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down'} color={Colors.grey700} size={18} />
             </View>
           </Pressable>
         </View>
@@ -233,7 +233,7 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
     const isAwaiting = order.orderStatus === 'created';
 
     return (
-      <View style={{ paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+      <View style={{ paddingHorizontal: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <TimelineStep
           title="Accepted"
           time={stepTime('confirmed', { reached: currentStep >= 0 })}
@@ -292,9 +292,9 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
   const buildMapBanner = () => (
     <View
       style={{
-        marginHorizontal: 16,
+        marginHorizontal: 12,
         marginVertical: 8,
-        height: 60,
+        height: 50,
         backgroundColor: Colors.grey100,
         borderRadius: 8,
         borderWidth: 1,
@@ -306,13 +306,13 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
           assets either), so the plain grey background is what shows. */}
       {/* Simulated map path and icons */}
       <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly' }}>
-        <Icon name="store" color={AppColors.primary} size={24} />
+        <Icon name="store" color={AppColors.primary} size={20} />
         {mapDivider}
         <View style={{ padding: 4, backgroundColor: Colors.white, borderRadius: 999 }}>
-          <Icon name="two_wheeler" color={Colors.blue} size={20} />
+          <Icon name="two_wheeler" color={Colors.blue} size={18} />
         </View>
         {mapDivider}
-        <Icon name="location_on" color={Colors.red700} size={24} />
+        <Icon name="location_on" color={Colors.red700} size={20} />
       </View>
       <View
         style={{
@@ -453,14 +453,14 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
   // ------------------------------------------------------------- info grid
   const buildInfoGrid = () => {
     const ink = isDarkMode ? Colors.white : Colors.black87;
-    const label = { fontSize: 12, color: Colors.grey600 };
+    const label = { fontSize: 11, color: Colors.grey600 };
     const shown = 4;
 
     const row = (icon: string, title: string, value: React.ReactNode) => (
-      <View style={{ paddingTop: 12, flexDirection: 'row', alignItems: 'flex-start' }}>
-        <Icon name={icon} size={16} color={Colors.grey600} />
+      <View style={{ paddingTop: 8, flexDirection: 'row', alignItems: 'flex-start' }}>
+        <Icon name={icon} size={14} color={Colors.grey600} />
         <View style={{ width: 8 }} />
-        <View style={{ width: 108 }}>
+        <View style={{ width: 96 }}>
           <Text style={label}>{title}</Text>
         </View>
         <View style={{ flex: 1 }}>{value}</View>
@@ -468,12 +468,12 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
     );
 
     return (
-      <View style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 16 }}>
+      <View style={{ paddingLeft: 12, paddingRight: 12, paddingBottom: 12 }}>
         {/* What to cook, on the card itself; tap for the full order. */}
         <Pressable onPress={showOrderSheet} style={{ borderRadius: 12 }}>
           <View
             style={{
-              padding: 12,
+              padding: 10,
               backgroundColor: withAlpha(AppColors.primary, 0.06),
               borderRadius: 12,
               borderWidth: 1,
@@ -484,26 +484,26 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
               <Text style={[label, { flex: 1 }]}>
                 {`Items to prepare (${order.items.reduce((n, i) => n + i.quantity, 0)})`}
               </Text>
-              <Text style={{ fontSize: 12, fontWeight: '600', color: AppColors.primary }}>View details</Text>
-              <Icon name="chevron_right" size={16} color={AppColors.primary} />
+              <Text style={{ fontSize: 11, fontWeight: '600', color: AppColors.primary }}>View details</Text>
+              <Icon name="chevron_right" size={14} color={AppColors.primary} />
             </View>
             {order.items.slice(0, shown).map((item, idx) => (
-              <View key={idx} style={{ paddingTop: 8 }}>
-                <Text style={{ fontSize: 16, fontWeight: 'bold', color: ink }}>
-                  <Text style={{ fontSize: 16, fontWeight: 'bold', color: AppColors.primary }}>{`${item.quantity} x  `}</Text>
+              <View key={idx} style={{ paddingTop: 6 }}>
+                <Text style={{ fontSize: 14, fontWeight: 'bold', color: ink }}>
+                  <Text style={{ fontSize: 14, fontWeight: 'bold', color: AppColors.primary }}>{`${item.quantity} x  `}</Text>
                   {item.name}
                   {item.variantName.length > 0 ? (
-                    <Text style={{ fontSize: 13, fontWeight: '500', color: Colors.grey600 }}>{`  (${item.variantName})`}</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '500', color: Colors.grey600 }}>{`  (${item.variantName})`}</Text>
                   ) : null}
                 </Text>
                 {item.addons.length > 0 ? (
-                  <Text style={{ fontSize: 12, fontWeight: '500', color: Colors.grey600, paddingTop: 2 }}>{`+ ${item.addonsLabel}`}</Text>
+                  <Text style={{ fontSize: 11, fontWeight: '500', color: Colors.grey600, paddingTop: 2 }}>{`+ ${item.addonsLabel}`}</Text>
                 ) : null}
               </View>
             ))}
             {order.items.length > shown ? (
               <View style={{ paddingTop: 6 }}>
-                <Text style={{ fontSize: 13, color: AppColors.primary }}>{`+ ${order.items.length - shown} more`}</Text>
+                <Text style={{ fontSize: 12, color: AppColors.primary }}>{`+ ${order.items.length - shown} more`}</Text>
               </View>
             ) : null}
             {/* The customer's note, where the kitchen reads the items. */}
@@ -520,7 +520,7 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
                   borderColor: '#F59E0B',
                 }}
               >
-                <Text style={{ fontSize: 14, fontWeight: '700', color: '#92400E' }}>{`Customer note: ${order.note}`}</Text>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#92400E' }}>{`Customer note: ${order.note}`}</Text>
               </View>
             ) : null}
           </View>
@@ -528,17 +528,17 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
         {row(
           'person_outline',
           'Customer',
-          <Text style={{ fontWeight: 'bold', fontSize: 14, color: ink }}>{order.customerName}</Text>,
+          <Text style={{ fontWeight: 'bold', fontSize: 13, color: ink }}>{order.customerName}</Text>,
         )}
         {row(
           'two_wheeler',
           'Delivery partner',
           order.hasRider ? (
             <View style={{ alignItems: 'flex-start' }}>
-              <Text style={{ fontWeight: 'bold', fontSize: 14, color: ink }}>
+              <Text style={{ fontWeight: 'bold', fontSize: 13, color: ink }}>
                 {order.riderName}
                 {order.riderRating != null ? (
-                  <Text style={{ fontSize: 12, fontWeight: 'bold', color: AppColors.primary }}>
+                  <Text style={{ fontSize: 11, fontWeight: 'bold', color: AppColors.primary }}>
                     {`  ★ ${order.riderRating.toFixed(1)}`}
                   </Text>
                 ) : null}
@@ -546,15 +546,15 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
               {order.riderPhone.length > 0 ? (
                 <Pressable onPress={() => void dial(order.riderPhone)}>
                   <View style={{ paddingVertical: 4, flexDirection: 'row', alignItems: 'center' }}>
-                    <Icon name="phone" size={14} color={AppColors.primary} />
+                    <Icon name="phone" size={13} color={AppColors.primary} />
                     <View style={{ width: 4 }} />
-                    <Text style={{ color: AppColors.primary, fontSize: 14, fontWeight: '600' }}>{`+91 ${order.riderPhone}`}</Text>
+                    <Text style={{ color: AppColors.primary, fontSize: 13, fontWeight: '600' }}>{`+91 ${order.riderPhone}`}</Text>
                   </View>
                 </Pressable>
               ) : null}
             </View>
           ) : (
-            <Text style={{ fontSize: 13, fontStyle: 'italic', color: Colors.grey }}>
+            <Text style={{ fontSize: 12, fontStyle: 'italic', color: Colors.grey }}>
               {riderAccepted ? 'Partner assigned' : 'Assigning delivery partner…'}
             </Text>
           ),
@@ -562,9 +562,10 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
         {row(
           'access_time',
           'ETA',
-          <Text style={{ fontWeight: 'bold', fontSize: 14, color: ink }}>
+          <Text style={{ fontWeight: 'bold', fontSize: 13, color: ink }}>
             {[
-              order.etaLabel ?? (order.durationMins != null ? `${order.durationMins} mins` : '—'),
+              // Same server ETA as every other screen (order.etaLabel), QA 134.
+              order.etaLabel ?? '—',
               ...(order.distanceKm != null ? [`${order.distanceKm.toFixed(1)} km`] : []),
             ].join('  ·  ')}
           </Text>,
@@ -574,17 +575,15 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
   };
 
   // ------------------------------------------------------- next step button
-  /** The kitchen's next step, on the card: Start Preparing, then Mark Ready. */
+  /** The kitchen's one step left on the card: Ready for Pickup. */
   const buildNextStepButton = () => {
     const [stepLabel, next] =
-      order.orderStatus === 'confirmed'
-        ? ['Start Preparing', 'preparing']
-        : order.orderStatus === 'preparing'
-          ? ['Mark Ready for Pickup', 'ready_for_pickup']
-          : ['', ''];
+      order.orderStatus === 'confirmed' || order.orderStatus === 'preparing'
+        ? ['Ready for Pickup', 'ready_for_pickup']
+        : ['', ''];
     if (next.length === 0) return null;
     return (
-      <View style={{ paddingHorizontal: 16 }}>
+      <View style={{ paddingHorizontal: 12 }}>
         <Pressable
           disabled={updating}
           onPress={async () => {
@@ -603,7 +602,7 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
             }
           }}
           style={({ pressed }) => ({
-            height: 50,
+            height: 42,
             borderRadius: 30,
             alignItems: 'center',
             justifyContent: 'center',
@@ -619,7 +618,7 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
               <ActivityIndicator size="small" color={Colors.white} />
             </View>
           ) : (
-            <Text style={{ fontSize: 16, fontWeight: 'bold', color: Colors.white }}>{stepLabel}</Text>
+            <Text style={{ fontSize: 14, fontWeight: 'bold', color: Colors.white }}>{stepLabel}</Text>
           )}
         </Pressable>
       </View>
@@ -634,8 +633,8 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
         onPress={onPressed ?? undefined}
         style={({ pressed }) => ({
           flex: 1,
-          minHeight: 56,
-          paddingVertical: 12,
+          minHeight: 42,
+          paddingVertical: 8,
           borderRadius: 12,
           borderWidth: 1,
           borderColor: enabled ? AppColors.primaryBorder : withAlpha(theme.colorScheme.onSurface, 0.12),
@@ -644,7 +643,7 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
           backgroundColor: pressed ? withAlpha(AppColors.primary, 0.1) : 'transparent',
         })}
       >
-        <Icon name={icon} size={20} color={enabled ? AppColors.primary : withAlpha(theme.colorScheme.onSurface, 0.38)} />
+        <Icon name={icon} size={18} color={enabled ? AppColors.primary : withAlpha(theme.colorScheme.onSurface, 0.38)} />
       </Pressable>
     );
   };
@@ -652,12 +651,12 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
   const buildActionButtons = () => {
     const phone = order.riderPhone;
     return (
-      <View style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 16, flexDirection: 'row' }}>
+      <View style={{ paddingLeft: 12, paddingRight: 12, paddingBottom: 12, flexDirection: 'row' }}>
         {/* Call reaches the rider, once one has accepted. */}
         {riderAccepted && phone.length > 0 ? (
           <>
             {actionButton('phone_outlined', () => void dial(phone))}
-            <View style={{ width: 12 }} />
+            <View style={{ width: 8 }} />
           </>
         ) : null}
         <View style={{ flex: 1 }}>
@@ -666,7 +665,7 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
             child={<View style={{ flexDirection: 'row' }}>{actionButton('chat_bubble_outline', openChat)}</View>}
           />
         </View>
-        <View style={{ width: 12 }} />
+        <View style={{ width: 8 }} />
         {/* Chat with the rider on this order, once one is assigned; the server
             allows it only after they accept. Restaurants never chat with the
             customer. */}
@@ -684,7 +683,7 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
               }
             : null,
         )}
-        <View style={{ width: 12 }} />
+        <View style={{ width: 8 }} />
         {actionButton('visibility_outlined', () => void router.push(`/order-details/${order.id}`))}
       </View>
     );
@@ -702,17 +701,17 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
       {buildHeader()}
       {isExpanded ? (
         <>
-          <View style={{ height: 16 }} />
+          <View style={{ height: 10 }} />
           {buildTimeline()}
-          <View style={{ height: 16 }} />
+          <View style={{ height: 10 }} />
           {order.dispatchStatus === 'picked_up' || order.dispatchStatus === 'reached_drop' ? buildMapBanner() : null}
           {buildInfoGrid()}
           {buildNextStepButton()}
-          <View style={{ height: 16 }} />
+          <View style={{ height: 10 }} />
           {buildActionButtons()}
         </>
       ) : (
-        <View style={{ height: 16 }} />
+        <View style={{ height: 10 }} />
       )}
     </View>
   );
@@ -744,21 +743,21 @@ function TimelineStep({
     <View style={{ alignItems: 'center' }}>
       <View
         style={{
-          width: 32,
-          height: 32,
-          borderRadius: 16,
+          width: 26,
+          height: 26,
+          borderRadius: 13,
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: isActive ? color : Colors.grey200,
           ...(isCurrent ? shadow(color, 0.4, 8, 0) : null),
         }}
       >
-        <Icon name={icon} size={16} color={isActive ? Colors.white : Colors.grey500} />
+        <Icon name={icon} size={14} color={isActive ? Colors.white : Colors.grey500} />
       </View>
-      <View style={{ height: 6 }} />
+      <View style={{ height: 4 }} />
       <Text
         style={{
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: isCurrent ? 'bold' : 'normal',
           color: isActive ? Colors.black87 : Colors.grey600,
         }}
@@ -768,7 +767,7 @@ function TimelineStep({
       <View style={{ height: 2 }} />
       <Text
         style={{
-          fontSize: 10,
+          fontSize: 9,
           color: isActive ? (isCurrent ? color : Colors.grey600) : Colors.grey400,
           fontWeight: isCurrent ? 'bold' : 'normal',
         }}
@@ -784,7 +783,7 @@ function TimelineLine({ isActive }: { isActive: boolean }) {
     <View
       style={{
         flex: 1,
-        marginTop: 15, // Align with center of 32px circle
+        marginTop: 12, // Align with center of 26px circle
         height: 2,
         backgroundColor: isActive ? Colors.green : Colors.grey300,
       }}

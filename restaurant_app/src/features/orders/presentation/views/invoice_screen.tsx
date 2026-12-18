@@ -394,17 +394,18 @@ function itemLabel(item: OrderItemModel): string {
 function totals(order: OrderModel, narrow: boolean): string {
   const p = order.pricing;
   const discountLabel = p.couponCode !== '' ? `Discount (${p.couponCode})` : 'Discount';
-  // Combined so the delivery fee's own GST still shows up as tax even though
-  // the delivery fee itself is excluded below.
+  // Item GST and the delivery fee's GST, shown as one tax line.
   const totalTax = p.tax + p.deliveryFeeGst;
-  // The rider's tip, like the delivery fee, belongs to the rider — excluded
-  // from what the restaurant sees here, same as the incoming-order popup.
-  const billTotal = Math.max(0, order.total - p.deliveryFee - p.deliveryTip);
+  // The printed bill is the customer's (QA 240): it lists the delivery fee
+  // and tip too, so its total is what the customer paid (order.total).
+  const billTotal = Math.max(0, order.total);
 
   const rows = `<div>
     ${totalRow('Item total', rs(p.subtotal))}
     ${p.packagingFee > 0 ? totalRow('Packaging charges', rs(p.packagingFee)) : ''}
+    ${p.deliveryFee > 0 ? totalRow('Delivery fee', rs(p.deliveryFee)) : ''}
     ${p.platformFee > 0 ? totalRow('Platform fee', rs(p.platformFee)) : ''}
+    ${p.deliveryTip > 0 ? totalRow('Delivery tip', rs(p.deliveryTip)) : ''}
     ${totalTax > 0 ? totalRow('Taxes (GST)', rs(totalTax)) : ''}
     ${totalRow(discountLabel, p.discount > 0 ? `- ${rs(p.discount)}` : rs(0))}
     <div style="padding:6pt 0"><div style="border-top:1pt solid #BDBDBD;height:0"></div></div>

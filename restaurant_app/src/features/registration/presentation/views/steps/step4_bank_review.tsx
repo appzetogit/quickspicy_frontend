@@ -39,12 +39,12 @@ export function Step4BankReview({ onValidityChanged }: Step4BankReviewProps) {
     >
       <SectionCard
         title="Bank details"
-        subtitle="Used for delivery payouts. You can also add this later from your dashboard."
+        subtitle="Used for your payouts."
       >
         <LabeledTextField
           label="Account holder name"
           controller={accountHolderName}
-          required={form.hasBankDetails}
+          required
           autoCapitalize="characters"
           errorText={form.fieldError('accountHolderName')}
           onChanged={(v) => {
@@ -58,7 +58,7 @@ export function Step4BankReview({ onValidityChanged }: Step4BankReviewProps) {
           label="Account number"
           controller={accountNumber}
           keyboardType="number-pad"
-          required={form.hasBankDetails}
+          required
           inputFormatters={[_digitsOnly, _maxLength(18)]}
           errorText={form.fieldError('accountNumber')}
           onChanged={(v) => {
@@ -72,7 +72,7 @@ export function Step4BankReview({ onValidityChanged }: Step4BankReviewProps) {
           label="Re-enter account number"
           controller={confirmAccountNumber}
           keyboardType="number-pad"
-          required={form.hasBankDetails}
+          required
           inputFormatters={[_digitsOnly, _maxLength(18)]}
           errorText={form.fieldError('confirmAccountNumber')}
           onChanged={(v) => {
@@ -87,7 +87,7 @@ export function Step4BankReview({ onValidityChanged }: Step4BankReviewProps) {
           controller={ifscCode}
           hint="e.g. SBIN0001234"
           autoCapitalize="characters"
-          required={form.hasBankDetails}
+          required
           inputFormatters={[(t) => t.replace(/[^A-Za-z0-9]/g, ''), _maxLength(11), _upperCase]}
           errorText={form.fieldError('ifscCode')}
           onChanged={(v) => {

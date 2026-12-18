@@ -23,24 +23,31 @@ import { ApiConfig } from '../../core/config/api_config';
 import { AppConstants } from '../../core/constants/app_constants';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Haptics } from '../../core/utils/haptics';
-import type { AddressModel } from '../../data/models/address_model';
-import type { CategoryModel } from '../../data/models/category_model';
-import type { PromoBannerModel } from '../../data/models/promo_banner_model';
-import type { RestaurantModel } from '../../data/models/restaurant_model';
-import { AppColors, Colors, lerpColor, usePalette, withAlpha } from '../branding/app_colors';
-import { useAppTheme } from '../branding/app_theme';
-import { useAppRefreshControl } from '../common_widgets/app_refresh_indicator';
-import { ImageCategory, SmartImage } from '../common_widgets/smart_image';
-import { showExitConfirmationDialog } from '../common_widgets/exit_confirmation_dialog';
-import { RouteNames } from '../navigation/route_names';
-import { activeOrderViewModelProvider } from '../orders/viewmodels/active_order_viewmodel';
-import { addressViewModelProvider } from '../address/viewmodels/address_viewmodel';
-import { cartViewModelProvider } from '../cart/viewmodels/cart_viewmodel';
-import { VoiceSearchDialog } from '../search/widgets/voice_search_dialog';
-import { authViewModelProvider } from '../auth/viewmodels/auth_viewmodel';
-import { businessSettingsProvider } from '../cms/viewmodels/business_settings_provider';
-import { notificationInboxProvider } from '../notifications/viewmodels/notification_inbox_viewmodel';
+import { Haptics } from "../../core/utils/haptics";
+import type { AddressModel } from "../../data/models/address_model";
+import type { CategoryModel } from "../../data/models/category_model";
+import type { PromoBannerModel } from "../../data/models/promo_banner_model";
+import type { RestaurantModel } from "../../data/models/restaurant_model";
+import {
+  AppColors,
+  Colors,
+  lerpColor,
+  usePalette,
+  withAlpha,
+} from "../branding/app_colors";
+import { useAppTheme } from "../branding/app_theme";
+import { useAppRefreshControl } from "../common_widgets/app_refresh_indicator";
+import { ImageCategory, SmartImage } from "../common_widgets/smart_image";
+import type { FoodModel } from "../../data/models/food_model";
+import { showExitConfirmationDialog } from "../common_widgets/exit_confirmation_dialog";
+import { RouteNames } from "../navigation/route_names";
+import { activeOrderViewModelProvider } from "../orders/viewmodels/active_order_viewmodel";
+import { addressViewModelProvider } from "../address/viewmodels/address_viewmodel";
+import { cartViewModelProvider } from "../cart/viewmodels/cart_viewmodel";
+import { VoiceSearchDialog } from "../search/widgets/voice_search_dialog";
+import { authViewModelProvider } from "../auth/viewmodels/auth_viewmodel";
+import { businessSettingsProvider } from "../cms/viewmodels/business_settings_provider";
+import { notificationInboxProvider } from "../notifications/viewmodels/notification_inbox_viewmodel";
 import {
   dealBannersProvider,
   heroBannerModelsProvider,
@@ -49,30 +56,46 @@ import {
   orderablePromoBannersProvider,
   promoBannersProvider,
   withoutClosedRestaurants,
-} from './viewmodels/banners_viewmodel';
-import { asDataValue, homeViewModelProvider, withTimeout } from './viewmodels/home_viewmodel';
-import { zoneViewModelProvider } from './viewmodels/zone_viewmodel';
-import { recommendedRestaurantIdsProvider } from './viewmodels/recommended_viewmodel';
-import { vegFilterProvider } from './viewmodels/veg_filter_provider';
-import { OutOfZoneView } from './widgets/out_of_zone_view';
-import { HomeFilterArgs } from './screens/home_filter_screen';
-import { openCategory } from './screens/all_categories_screen';
-import { LocationAccessPrompt } from './widgets/location_access_prompt';
-import { AddressPickerSheet } from '../address/widgets/address_picker_sheet';
-import { PromoBannerCarousel } from './widgets/promo_banner_carousel';
-import { RestaurantCard } from './widgets/restaurant_card';
-import { RecommendedRail } from './widgets/recommended_rail';
-import { TopRestaurantCard } from './widgets/top_restaurant_card';
-import { UserLocation, exploringAddressProvider, exploringHereProvider, userLocationProvider } from './viewmodels/user_location_provider';
-import { restaurantMenuProvider } from '../restaurant/viewmodels/restaurant_detail_viewmodel';
-import { tipConfigProvider } from '../checkout/viewmodels/checkout_viewmodel';
-import { useListen, useProviderRef, useWatch } from '../../core/state/riverpod';
-import { usePopScope } from '../../ui/pop_scope';
-import { createScrollDirectionTracker, setBottomNavVisible } from '../../ui/bottom_nav_visibility';
-import { Icon } from '../../ui/Icon';
-import { Text } from '../../ui/Text';
-import { buildLocation, router } from '../../ui/router';
-import { h, r, sp, w } from '../../ui/screen_util';
+} from "./viewmodels/banners_viewmodel";
+import {
+  asDataValue,
+  homeViewModelProvider,
+  nothingServedHereProvider,
+  withTimeout,
+} from "./viewmodels/home_viewmodel";
+import { zoneViewModelProvider } from "./viewmodels/zone_viewmodel";
+import { recommendedRestaurantIdsProvider } from "./viewmodels/recommended_viewmodel";
+import {
+  nonVegFilterProvider,
+  vegFilterProvider,
+} from "./viewmodels/veg_filter_provider";
+import { OutOfZoneView } from "./widgets/out_of_zone_view";
+import { HomeFilterArgs } from "./screens/home_filter_screen";
+import { openCategory } from "./screens/all_categories_screen";
+import { LocationAccessPrompt } from "./widgets/location_access_prompt";
+import { AddressPickerSheet } from "../address/widgets/address_picker_sheet";
+import { PromoBannerCarousel } from "./widgets/promo_banner_carousel";
+import { RestaurantCard } from "./widgets/restaurant_card";
+import { RecommendedRail } from "./widgets/recommended_rail";
+import { TopRestaurantCard } from "./widgets/top_restaurant_card";
+import {
+  UserLocation,
+  exploringAddressProvider,
+  exploringHereProvider,
+  userLocationProvider,
+} from "./viewmodels/user_location_provider";
+import { restaurantMenuProvider } from "../restaurant/viewmodels/restaurant_detail_viewmodel";
+import { tipConfigProvider } from "../checkout/viewmodels/checkout_viewmodel";
+import { useListen, useProviderRef, useWatch } from "../../core/state/riverpod";
+import { usePopScope } from "../../ui/pop_scope";
+import {
+  createScrollDirectionTracker,
+  setBottomNavVisible,
+} from "../../ui/bottom_nav_visibility";
+import { Icon } from "../../ui/Icon";
+import { Text } from "../../ui/Text";
+import { buildLocation, router } from "../../ui/router";
+import { h, r, sp, w } from "../../ui/screen_util";
 
 /** Flutter BoxShadow(black @ alpha, blurRadius, offset(0, dy)). */
 function shadow(alpha: number, blurRadius: number, dy: number, color = '#000000'): ViewStyle {
@@ -121,6 +144,7 @@ export function HomeScreen() {
   const exploringAddress = useWatch(exploringAddressProvider);
   const zoneAsync = useWatch(zoneViewModelProvider);
   const homeState = useWatch(homeViewModelProvider);
+  const nothingServedHere = useWatch(nothingServedHereProvider);
   const promoBanners = useWatch(orderablePromoBannersProvider);
   const offerBannersAsync = useWatch(offerBannersProvider);
   const cartHasItems = useWatch(cartViewModelProvider.select((s) => s.items.length > 0));
@@ -130,8 +154,21 @@ export function HomeScreen() {
   const unreadCount = useWatch(notificationInboxProvider.select((s) => s.unreadCount));
   // Veg mode: the listing API has no veg parameter, so pure-veg is filtered here.
   const vegOnly = useWatch(vegFilterProvider);
-  const vegPass = (r: RestaurantModel) => !vegOnly || r.isPureVeg;
-  const avatarUrl = ApiConfig.resolveMedia(useWatch(authViewModelProvider).value?.avatarUrl ?? '');
+  // Non-Veg chip: restaurants that serve non-veg. Veg mode wins if both are on.
+  // The Non-Veg switch is gone (one Veg switch: on = pure veg, off = all).
+  const nonVegOnly = false;
+  const vegPass = (r: RestaurantModel) =>
+    vegOnly ? r.isPureVeg : nonVegOnly ? !r.isPureVeg : true;
+  /** Only one diet filter at a time; tapping the active one clears it (QA #31). */
+  const setDiet = (diet: "veg" | "nonveg") => {
+    Haptics.light();
+    const next = (diet === "veg" ? vegOnly : nonVegOnly) ? null : diet;
+    ref.read(vegFilterProvider.notifier).set(next === "veg");
+    ref.read(nonVegFilterProvider.notifier).set(next === "nonveg");
+  };
+  const avatarUrl = ApiConfig.resolveMedia(
+    useWatch(authViewModelProvider).value?.avatarUrl ?? "",
+  );
 
   /** Fetches every banner row again. The app's GET cache always asks the server too. */
   const reloadBanners = useCallback(() => {
@@ -301,11 +338,6 @@ export function HomeScreen() {
     return restaurants.hasError && (asDataValue(restaurants) ?? []).length === 0;
   })();
 
-  const outOfZone = (() => {
-    const zone = zoneAsync.value;
-    return zone != null && zone.status !== 'UNKNOWN' && !zone.isInService;
-  })();
-
   /**
    * A banner with no `ctaLink` is decorative and does nothing on tap.
    * External links open in the browser; in-app links are pushed only when
@@ -321,9 +353,9 @@ export function HomeScreen() {
     void router.push(dest);
   };
 
-  // Out of every zone: a plain screen with only the message and the
+  // No zone and no restaurant here: a plain screen with only the message and the
   // change-address button. Kept out of the feed's scroll view on purpose.
-  if (outOfZone) {
+  if (nothingServedHere) {
     return (
       <View
         style={{
@@ -512,86 +544,153 @@ export function HomeScreen() {
       </View>
     );
 
-  /** 2. Search pill overlapping the hero's bottom edge. Opens the Search tab. */
-  const renderSearchBar = (marginTop: number) => (
+  /** A small labelled switch in the search bar: VEG (pure-veg only) or NON-VEG. */
+  const dietToggle = (
+    label: string,
+    on: boolean,
+    color: string,
+    onPress: () => void,
+  ) => (
     <Pressable
-      onPress={() => goTab(RouteNames.search)}
-      style={[
-        {
-          marginTop,
-          marginHorizontal: px(33),
-          height: px(112),
-          borderRadius: px(56),
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingLeft: px(34),
-          paddingRight: px(22),
-          backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
-          borderWidth: isDark ? 1 : 0,
-          borderColor: AppColors.borderDark,
-        },
-        shadow(0.1, 14, 3),
-      ]}
+      hitSlop={8}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={`${label} mode`}
+      onPress={onPress}
+      style={{ alignItems: "center" }}
     >
-      <Icon name="search_rounded" color={AppColors.primary} size={px(50)} />
-      <View style={{ width: px(22) }} />
-      <Text numberOfLines={1} style={{ flex: 1, fontSize: px(27), color: muted, fontWeight: '400' }}>
-        Search for restaurants, dishes & cuisines
+      <Text
+        style={{
+          fontSize: px(21),
+          lineHeight: px(26),
+          fontWeight: "800",
+          color: on ? color : muted,
+          letterSpacing: 0.3,
+        }}
+      >
+        {label}
       </Text>
-      <View style={{ width: 1, height: px(48), backgroundColor: palette.bg('#E5E7EB'), marginLeft: px(10), marginRight: px(18) }} />
-      <Pressable
-        hitSlop={10}
-        onPress={async () => {
-          const spoken = await VoiceSearchDialog.show();
-          if (spoken == null || spoken.trim().length === 0 || !mountedRef.current) return;
-          goTab(buildLocation(RouteNames.search, { q: spoken.trim() }));
+      <View
+        style={{
+          width: px(84),
+          height: px(42),
+          borderRadius: px(21),
+          padding: px(4),
+          marginTop: px(5),
+          justifyContent: "center",
+          alignItems: on ? "flex-end" : "flex-start",
+          backgroundColor: on ? color : palette.bg("#D1D5DB"),
         }}
       >
-        <Icon name="mic_none_rounded" color={AppColors.primary} size={px(46)} />
-      </Pressable>
-      <View style={{ width: 1, height: px(48), backgroundColor: palette.bg('#E5E7EB'), marginLeft: px(18), marginRight: px(14) }} />
-      {/* Veg mode switch, like Zomato's: shows only pure-veg restaurants. */}
-      <Pressable
-        hitSlop={8}
-        accessibilityRole="switch"
-        accessibilityState={{ checked: vegOnly }}
-        accessibilityLabel="Veg mode"
-        onPress={() => {
-          Haptics.light();
-          ref.read(vegFilterProvider.notifier).toggle();
-        }}
-        style={{ alignItems: 'center' }}
-      >
-        <Text style={{ fontSize: px(17), lineHeight: px(20), fontWeight: '800', color: vegOnly ? '#16A34A' : muted, letterSpacing: 0.5 }}>
-          VEG
-        </Text>
         <View
           style={{
-            width: px(62),
-            height: px(32),
-            borderRadius: px(16),
-            padding: px(3),
-            marginTop: px(3),
-            justifyContent: 'center',
-            alignItems: vegOnly ? 'flex-end' : 'flex-start',
-            backgroundColor: vegOnly ? '#16A34A' : palette.bg('#D1D5DB'),
+            width: px(34),
+            height: px(34),
+            borderRadius: px(17),
+            backgroundColor: Colors.white,
+            alignItems: "center",
+            justifyContent: "center",
           }}
         >
           <View
             style={{
-              width: px(26),
-              height: px(26),
-              borderRadius: px(13),
-              backgroundColor: Colors.white,
-              alignItems: 'center',
-              justifyContent: 'center',
+              width: px(14),
+              height: px(14),
+              borderRadius: px(7),
+              backgroundColor: on ? color : "#9CA3AF",
             }}
-          >
-            <View style={{ width: px(10), height: px(10), borderRadius: px(5), backgroundColor: vegOnly ? '#16A34A' : '#9CA3AF' }} />
-          </View>
+          />
         </View>
-      </Pressable>
+      </View>
     </Pressable>
+  );
+
+  /** 2. Search bar overlapping the hero's bottom edge, with the Veg switch in its own box beside it. Opens the Search tab. */
+  const renderSearchBar = (marginTop: number) => (
+    <View
+      style={{
+        marginTop,
+        marginHorizontal: px(33),
+        flexDirection: "row",
+        alignItems: "center",
+      }}
+    >
+      <Pressable
+        onPress={() => goTab(RouteNames.search)}
+        style={[
+          {
+            flex: 1,
+            height: px(112),
+            borderRadius: px(18),
+            flexDirection: "row",
+            alignItems: "center",
+            paddingLeft: px(26),
+            paddingRight: px(22),
+            backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+            borderWidth: isDark ? 1 : 0,
+            borderColor: AppColors.borderDark,
+          },
+          shadow(0.1, 14, 3),
+        ]}
+      >
+        <Icon name="search_rounded" color={AppColors.primary} size={px(50)} />
+        <View style={{ width: px(22) }} />
+        <Text
+          numberOfLines={1}
+          style={{ flex: 1, fontSize: px(27), color: muted, fontWeight: "400" }}
+        >
+          Search for restaurants, dishes & cuisines
+        </Text>
+        <View
+          style={{
+            width: 1,
+            height: px(48),
+            backgroundColor: palette.bg("#E5E7EB"),
+            marginLeft: px(10),
+            marginRight: px(18),
+          }}
+        />
+        <Pressable
+          hitSlop={10}
+          onPress={async () => {
+            const spoken = await VoiceSearchDialog.show();
+            if (
+              spoken == null ||
+              spoken.trim().length === 0 ||
+              !mountedRef.current
+            )
+              return;
+            goTab(buildLocation(RouteNames.search, { q: spoken.trim() }));
+          }}
+        >
+          <Icon
+            name="mic_none_rounded"
+            color={AppColors.primary}
+            size={px(46)}
+          />
+        </Pressable>
+      </Pressable>
+      <View style={{ width: px(16) }} />
+      {/* Veg mode, like Zomato's: on shows only pure-veg restaurants, off shows all.
+          The whole box toggles, not only the small switch. */}
+      <Pressable
+        onPress={() => setDiet("veg")}
+        style={[
+          {
+            height: px(112),
+            paddingHorizontal: px(28),
+            borderRadius: px(18),
+            justifyContent: "center",
+            backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+            borderWidth: isDark ? 1 : 0,
+            borderColor: AppColors.borderDark,
+          },
+          shadow(0.1, 14, 3),
+        ]}
+      >
+        {dietToggle("VEG", vegOnly, "#16A34A", () => setDiet("veg"))}
+      </Pressable>
+    </View>
   );
 
   /** Section title with an optional subtitle and an orange "See All →" link, in design pixels. */
@@ -716,18 +815,26 @@ export function HomeScreen() {
   })();
 
   /**
-   * 3b. Recommended For You — the admin's picks (Landing settings →
-   * Recommended), matched against this customer's restaurant feed so only
-   * restaurants that deliver here and are open show, with their live offer,
-   * rating and time. Until the admin picks any, the open restaurants nearby,
-   * best rated first. Laid out in the reference screenshot's pixels (738 wide).
+   * 3b. Recommended For You: dishes, not restaurants (client, Dec 2026). The
+   * popular-dish feed, kept to restaurants that deliver here and are open
+   * (the admin's recommended restaurants first), veg only in Veg mode. A tap
+   * opens the dish's restaurant.
    */
   const recommendedSection = (() => {
-    const all = (asDataValue(homeState.nearbyRestaurants) ?? []).filter((r) => r.isOpen && r.isDeliverable && vegPass(r));
-    if (all.length === 0) return null;
-    const byId = new Map(all.map((r) => [r.id, r] as const));
-    const picked = recommendedIds.map((id) => byId.get(id)).filter((r): r is RestaurantModel => r != null);
-    const list = picked.length > 0 ? picked : [...all].sort((a, b) => b.rating - a.rating);
+    const open = (asDataValue(homeState.nearbyRestaurants) ?? []).filter(
+      (r) => r.isOpen && r.isDeliverable,
+    );
+    const byId = new Map(open.map((r) => [r.id, r] as const));
+    const picked = new Set(recommendedIds);
+    const dishes = (asDataValue(homeState.popularFoods) ?? [])
+      .filter((f) => byId.has(f.restaurantId) && (!vegOnly || f.isVeg))
+      .sort(
+        (a, b) =>
+          Number(picked.has(b.restaurantId)) -
+            Number(picked.has(a.restaurantId)) || b.rating - a.rating,
+      )
+      .slice(0, 20);
+    if (dishes.length === 0) return null;
 
     return (
       <View>
@@ -735,21 +842,108 @@ export function HomeScreen() {
           title: 'Recommended For You',
           action: 'View All',
           onAction: () => {
-            const ids = new Set(list.map((r) => r.id));
+            const ids = new Set(dishes.map((f) => f.restaurantId));
             void router.push(
               RouteNames.homeFilter,
               new HomeFilterArgs({
-                title: 'Recommended For You',
-                emptyMessage: 'No recommended restaurants near you right now.',
+                title: "Recommended For You",
+                emptyMessage: "No recommended dishes near you right now.",
                 matches: (r: RestaurantModel) => ids.has(r.id),
               }),
             );
           },
         })}
-        <RecommendedRail restaurants={list} onTap={openRestaurantDetail} inset={px(30)} />
+        <View style={{ height: px(20) }} />
+        <FlatList
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          // Two rows: each column holds two dishes.
+          data={Array.from({ length: Math.ceil(dishes.length / 2) }, (_, c) =>
+            dishes.slice(c * 2, c * 2 + 2),
+          )}
+          keyExtractor={(col) => col[0].id}
+          contentContainerStyle={{ paddingHorizontal: px(30) }}
+          ItemSeparatorComponent={() => <View style={{ width: px(22) }} />}
+          renderItem={({ item: col }) => (
+            <View style={{ rowGap: px(28) }}>
+              {col.map((f) => dishCard(f, byId))}
+            </View>
+          )}
+        />
       </View>
     );
   })();
+  /** One dish in the Recommended rail. */
+  function dishCard(f: FoodModel, byId: Map<string, RestaurantModel>) {
+    const cardW = px(230);
+    return (
+      <Pressable
+        key={f.id}
+        onPress={() => openRestaurantDetail(byId.get(f.restaurantId))}
+        style={{ width: cardW }}
+      >
+        <View
+          style={{
+            width: cardW,
+            height: px(190),
+            borderRadius: px(20),
+            overflow: "hidden",
+            backgroundColor: palette.bg("#F3F4F6"),
+          }}
+        >
+          <SmartImage
+            url={f.imageUrl}
+            category={ImageCategory.food}
+            fit="cover"
+          />
+        </View>
+        <View style={{ height: px(10) }} />
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <View
+            style={{
+              width: px(22),
+              height: px(22),
+              borderWidth: 1.2,
+              borderColor: f.isVeg ? "#16A34A" : "#DC2626",
+              borderRadius: 2,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <View
+              style={{
+                width: px(10),
+                height: px(10),
+                borderRadius: px(5),
+                backgroundColor: f.isVeg ? "#16A34A" : "#DC2626",
+              }}
+            />
+          </View>
+          <View style={{ width: px(8) }} />
+          <Text
+            numberOfLines={1}
+            style={{ flex: 1, fontSize: px(26), fontWeight: "700", color: ink }}
+          >
+            {f.name}
+          </Text>
+        </View>
+        <Text
+          numberOfLines={1}
+          style={{ fontSize: px(22), color: muted, marginTop: px(2) }}
+        >
+          {byId.get(f.restaurantId)?.name ?? ""}
+        </Text>
+        <Text
+          style={{
+            fontSize: px(25),
+            fontWeight: "800",
+            color: ink,
+            marginTop: px(4),
+          }}
+        >{`₹${Math.round(f.price)}`}</Text>
+      </Pressable>
+    );
+  }
 
   /** Material ElevatedButton-style retry when the feed failed outright. */
   const loadFailure = (
@@ -862,15 +1056,42 @@ export function HomeScreen() {
     const unfiltered = asDataValue(async) ?? [];
     const restaurants = unfiltered.filter(vegPass);
     if (restaurants.length === 0 && !async.isLoading) {
-      // Veg mode hid everything: say so instead of a blank page.
-      if (vegOnly && unfiltered.length > 0) {
+      // A diet filter hid everything: say so instead of a blank page.
+      if ((vegOnly || nonVegOnly) && unfiltered.length > 0) {
         return (
-          <View style={{ alignItems: 'center', paddingHorizontal: px(40), paddingVertical: px(40) }}>
-            <Icon name="eco_rounded" color="#16A34A" size={px(64)} />
+          <View
+            style={{
+              alignItems: "center",
+              paddingHorizontal: px(40),
+              paddingVertical: px(40),
+            }}
+          >
+            <Icon
+              name="eco_rounded"
+              color={vegOnly ? "#16A34A" : "#EF4444"}
+              size={px(64)}
+            />
             <View style={{ height: px(12) }} />
-            <Text style={{ textAlign: 'center', fontSize: px(30), fontWeight: '700', color: ink }}>No pure veg restaurants near you</Text>
+            <Text
+              style={{
+                textAlign: "center",
+                fontSize: px(30),
+                fontWeight: "700",
+                color: ink,
+              }}
+            >
+              {vegOnly
+                ? "No pure veg restaurants near you"
+                : "No non-veg restaurants near you"}
+            </Text>
             <View style={{ height: px(6) }} />
-            <Text style={{ textAlign: 'center', fontSize: px(24), color: muted }}>Turn off Veg mode to see all restaurants.</Text>
+            <Text
+              style={{ textAlign: "center", fontSize: px(24), color: muted }}
+            >
+              {vegOnly
+                ? "Turn off Veg mode to see all restaurants."
+                : "Clear the Non-Veg filter to see all restaurants."}
+            </Text>
           </View>
         );
       }
@@ -948,10 +1169,11 @@ export function HomeScreen() {
         >
           {renderSearchBar(-searchOverlap)}
         </View>
-        <View style={{ height: px(40) }} />
+        <View style={{ height: px(28) }} />
         {homeFailed && loadFailure}
         {categoriesSection}
-        <View style={{ height: sectionGap }} />
+        {/* No categories: Recommended sits right under the search bar. */}
+        {categoriesSection != null && <View style={{ height: sectionGap }} />}
         {recommendedSection}
         <View style={{ height: sectionGap }} />
         {topRestaurantsSection}

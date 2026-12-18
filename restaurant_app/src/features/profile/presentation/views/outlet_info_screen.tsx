@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Switch, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Switch, View, useWindowDimensions } from 'react-native';
+import MapView, { Marker, PROVIDER_GOOGLE, type LatLng } from 'react-native-maps';
+import * as Location from 'expo-location';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
@@ -17,6 +19,7 @@ import { ApiException } from '../../../../core/network/api_exception';
 import type { PendingChange, RestaurantModel } from '../../../auth/domain/restaurant_model';
 import { askImageSource, ImagePickerTile, pickImageWithSourceSheet } from '../../../registration/presentation/widgets/image_picker_tile';
 import { LabeledTextField } from '../../../registration/presentation/widgets/labeled_text_field';
+import { DatePickerDialog } from '../../../registration/presentation/views/steps/step3_documents';
 import type { XFile } from '../../../registration/domain/registration_form_data';
 import { restaurantRepositoryProvider } from '../../../restaurant_profile/data/restaurant_repository';
 import { restaurantProfileControllerProvider } from '../../../restaurant_profile/presentation/controllers/restaurant_profile_controller';
@@ -501,7 +504,18 @@ function BasicDetailsCard({ restaurant }: { restaurant: RestaurantModel }) {
 
 function AddressCard({ restaurant }: { restaurant: RestaurantModel }) {
   return (
-    <InfoCard title="Address and location" showApprovedBadge={false} hideEdit>
+    <InfoCard
+      title="Address and location"
+      showApprovedBadge={false}
+      onEdit={() =>
+        void showModalBottomSheet<void>({
+          isScrollControlled: true,
+          backgroundColor: 'transparent',
+          borderRadius: 24,
+          builder: () => <LocationEditSheet restaurant={restaurant} />,
+        })
+      }
+    >
       <DetailRow
         label="Full address"
         value={restaurant.fullAddress.length > 0 ? restaurant.fullAddress : 'Not set yet'}
@@ -549,7 +563,11 @@ function ComplianceCard({ restaurant }: { restaurant: RestaurantModel }) {
       <View style={{ height: 12 }} />
       <DetailRow
         label="FSSAI expiry"
-        value={restaurant.fssaiExpiry.length === 0 ? 'Not set' : restaurant.fssaiExpiry}
+        value={
+          restaurant.fssaiExpiry.length === 0
+            ? 'Not set'
+            : new Date(restaurant.fssaiExpiry).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+        }
         icon="event_outlined"
         showDivider={false}
       />
@@ -907,6 +925,231 @@ function DetailRow({
 }
 
 // ---------------------------------------------------------------------------
+// Address & location sheet
+// ---------------------------------------------------------------------------
+
+/// Map pin + address, like registration's location step. PATCH /profile
+/// `location`: a live restaurant's move is held for admin review
+/// (pendingLocation), so the card then shows the pending note.
+function LocationEditSheet({ restaurant }: { restaurant: RestaurantModel }) {
+  const ref = useProviderRef();
+  const pop = useOverlayClose();
+  const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
+  const mapRef = React.useRef<MapView>(null);
+  const mountedRef = React.useRef(true);
+  React.useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    [],
+  );
+
+  const startLat = restaurant.pendingLatitude ?? restaurant.latitude;
+  const startLng = restaurant.pendingLongitude ?? restaurant.longitude;
+  const [pin, setPin] = useState<LatLng | null>(
+    startLat != null && startLng != null ? { latitude: startLat, longitude: startLng } : null,
+  );
+  const [fields, setFields] = useState({
+    addressLine1: restaurant.addressLine1,
+    addressLine2: restaurant.addressLine2,
+    area: restaurant.area,
+    city: restaurant.city,
+    state: restaurant.state,
+    pincode: restaurant.pincode,
+    landmark: restaurant.landmark,
+  });
+  const set = (key: keyof typeof fields) => (v: string) => setFields((f) => ({ ...f, [key]: v }));
+  const [isLocating, setIsLocating] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const movePin = (p: LatLng) => {
+    setPin(p);
+    mapRef.current?.animateCamera({ center: p, zoom: 16 });
+  };
+
+  const onUseCurrentLocation = async () => {
+    setIsLocating(true);
+    try {
+      let permission = await Location.getForegroundPermissionsAsync();
+      if (!permission.granted && permission.canAskAgain) permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) throw new Error('Location permission denied.');
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const p = { latitude: position.coords.latitude, longitude: position.coords.longitude };
+      if (!mountedRef.current) return;
+      movePin(p);
+      const [place] = await Location.reverseGeocodeAsync(p).catch(() => []);
+      if (place != null && mountedRef.current) {
+        setFields((f) => ({
+          ...f,
+          addressLine1: [place.street, place.district].filter(Boolean).join(', ') || f.addressLine1,
+          area: place.district || f.area,
+          city: place.city || f.city,
+          state: place.region || f.state,
+          pincode: place.postalCode || f.pincode,
+        }));
+      }
+    } catch (e) {
+      showSnackBar({ message: e instanceof Error ? e.message : 'Could not get your location.', backgroundColor: AppColors.error });
+    } finally {
+      if (mountedRef.current) setIsLocating(false);
+    }
+  };
+
+  const save = async () => {
+    const t = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.trim()])) as typeof fields;
+    if (pin == null) {
+      showSnackBar({ message: "Drop a pin on the map at the restaurant's location.", backgroundColor: AppColors.error });
+      return;
+    }
+    if (t.addressLine1 === '' || t.city === '' || t.state === '' || !/^\d{6}$/.test(t.pincode)) {
+      showSnackBar({ message: 'Fill address line 1, city, state and a 6-digit pincode.', backgroundColor: AppColors.error });
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await ref.read(restaurantProfileControllerProvider.notifier).updateProfile({
+        location: {
+          ...t,
+          latitude: pin.latitude,
+          longitude: pin.longitude,
+          formattedAddress: [t.addressLine1, t.addressLine2, t.area, t.city, t.state, t.pincode].filter(Boolean).join(', '),
+        },
+      });
+      // A live restaurant's move waits for review; GET /current carries the pending state.
+      await ref.read(restaurantProfileControllerProvider.notifier).refreshSilently();
+      if (mountedRef.current) {
+        pop();
+        showSnackBar({
+          message:
+            restaurant.latitude != null
+              ? 'Location update sent. It goes live once Quick Spicy approves it.'
+              : 'Location saved.',
+        });
+      }
+    } catch (e) {
+      if (mountedRef.current) showError(e);
+    } finally {
+      if (mountedRef.current) setIsSaving(false);
+    }
+  };
+
+  return (
+    <View
+      style={{
+        backgroundColor: Colors.white,
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+        paddingHorizontal: 20,
+        paddingTop: 24,
+        maxHeight: screenHeight - insets.top,
+      }}
+    >
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={{ fontWeight: '700', fontSize: 18 }}>Edit address & location</Text>
+          <Pressable onPress={() => pop()} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="close" />
+          </Pressable>
+        </View>
+        <Text style={{ fontSize: 12, color: Colors.black54 }}>Drag the pin or tap the map to set the exact spot.</Text>
+        <View style={{ height: 12 }} />
+        <View style={{ height: 200, borderRadius: 16, overflow: 'hidden' }}>
+          <MapView
+            ref={mapRef}
+            provider={PROVIDER_GOOGLE}
+            style={{ flex: 1 }}
+            initialCamera={{
+              center: pin ?? { latitude: 20.5937, longitude: 78.9629 },
+              zoom: pin != null ? 16 : 4,
+              heading: 0,
+              pitch: 0,
+            }}
+            onPress={(e) => movePin(e.nativeEvent.coordinate)}
+            zoomControlEnabled={false}
+          >
+            {pin != null && <Marker coordinate={pin} draggable onDragEnd={(e) => movePin(e.nativeEvent.coordinate)} />}
+          </MapView>
+        </View>
+        <View style={{ height: 12 }} />
+        <Pressable
+          disabled={isLocating}
+          onPress={() => void onUseCurrentLocation()}
+          style={{
+            paddingVertical: 12,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: withAlpha(AppColors.primary, 0.4),
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {isLocating ? (
+            <ActivityIndicator size="small" color={AppColors.primary} />
+          ) : (
+            <Icon name="my_location" color={AppColors.primary} size={18} />
+          )}
+          <View style={{ width: 8 }} />
+          <Text style={{ color: AppColors.primary, fontWeight: '500' }}>{isLocating ? 'Locating...' : 'Use current location'}</Text>
+        </Pressable>
+        <View style={{ height: 16 }} />
+        <LabeledTextField label="Address line 1" required controller={fields.addressLine1} onChanged={set('addressLine1')} />
+        <View style={{ height: 12 }} />
+        <LabeledTextField label="Address line 2" controller={fields.addressLine2} onChanged={set('addressLine2')} />
+        <View style={{ height: 12 }} />
+        <View style={{ flexDirection: 'row' }}>
+          <View style={{ flex: 1 }}>
+            <LabeledTextField label="Area" controller={fields.area} onChanged={set('area')} />
+          </View>
+          <View style={{ width: 12 }} />
+          <View style={{ flex: 1 }}>
+            <LabeledTextField label="City" required controller={fields.city} onChanged={set('city')} />
+          </View>
+        </View>
+        <View style={{ height: 12 }} />
+        <View style={{ flexDirection: 'row' }}>
+          <View style={{ flex: 1 }}>
+            <LabeledTextField label="State" required controller={fields.state} onChanged={set('state')} />
+          </View>
+          <View style={{ width: 12 }} />
+          <View style={{ flex: 1 }}>
+            <LabeledTextField
+              label="Pincode"
+              required
+              keyboardType="number-pad"
+              inputFormatters={[(v) => v.replace(/[^0-9]/g, '').slice(0, 6)]}
+              controller={fields.pincode}
+              onChanged={set('pincode')}
+            />
+          </View>
+        </View>
+        <View style={{ height: 12 }} />
+        <LabeledTextField label="Landmark" controller={fields.landmark} onChanged={set('landmark')} />
+        <View style={{ height: 24 }} />
+        <Pressable
+          disabled={isSaving}
+          onPress={() => void save()}
+          style={{
+            height: 52,
+            borderRadius: 14,
+            backgroundColor: isSaving ? withAlpha(Colors.black, 0.12) : AppColors.primary,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {isSaving ? (
+            <ActivityIndicator size={20} color={Colors.white} />
+          ) : (
+            <Text style={{ color: Colors.white, fontWeight: '700', fontSize: 16 }}>Send for approval</Text>
+          )}
+        </Pressable>
+      </ScrollView>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Compliance sheet
 // ---------------------------------------------------------------------------
 
@@ -920,6 +1163,8 @@ function ComplianceEditSheet({ restaurant }: { restaurant: RestaurantModel }) {
   const [nameOnPan, setNameOnPan] = useState(restaurant.nameOnPan);
   const [gstNumber, setGstNumber] = useState(restaurant.gstNumber);
   const [fssaiNumber, setFssaiNumber] = useState(restaurant.fssaiNumber);
+  // "YYYY-MM-DD"; the server may send a full ISO date-time.
+  const [fssaiExpiry, setFssaiExpiry] = useState(restaurant.fssaiExpiry.slice(0, 10));
   const [gstRegistered, setGstRegistered] = useState(restaurant.gstRegistered);
   const [panImage, setPanImage] = useState<XFile | null>(null);
   const [gstImage, setGstImage] = useState<XFile | null>(null);
@@ -944,6 +1189,7 @@ function ComplianceEditSheet({ restaurant }: { restaurant: RestaurantModel }) {
         gstNumber: gstNumber.trim(),
         fssaiNumber: fssaiNumber.trim(),
       };
+      if (fssaiExpiry !== restaurant.fssaiExpiry.slice(0, 10)) patch['fssaiExpiry'] = fssaiExpiry;
       if (panImage != null) patch['panImage'] = await repository.uploadAttachment(panImage, { folder: 'pan' });
       if (gstImage != null) patch['gstImage'] = await repository.uploadAttachment(gstImage, { folder: 'gst' });
       if (fssaiImage != null) patch['fssaiImage'] = await repository.uploadAttachment(fssaiImage, { folder: 'fssai' });
@@ -963,6 +1209,29 @@ function ComplianceEditSheet({ restaurant }: { restaurant: RestaurantModel }) {
     } finally {
       if (mountedRef.current) setIsSaving(false);
     }
+  };
+
+  // Same calendar as registration: today or later only.
+  const pickFssaiExpiry = async () => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const [y, m, d] = fssaiExpiry.split('-').map(Number);
+    const current = y && m && d ? new Date(y, m - 1, d) : null;
+    const picked = await showDialog<Date>({
+      useDefaultContainer: false,
+      builder: (close) => (
+        <DatePickerDialog
+          initialDate={current != null && current >= today ? current : today}
+          firstDate={today}
+          lastDate={new Date(now.getFullYear() + 10, 0, 1)}
+          close={close}
+        />
+      ),
+    });
+    if (picked == null || !mountedRef.current) return;
+    setFssaiExpiry(
+      `${picked.getFullYear()}-${String(picked.getMonth() + 1).padStart(2, '0')}-${String(picked.getDate()).padStart(2, '0')}`,
+    );
   };
 
   const pickInto = (set: (f: XFile) => void) => async () => {
@@ -1030,6 +1299,15 @@ function ComplianceEditSheet({ restaurant }: { restaurant: RestaurantModel }) {
         )}
         <View style={{ height: 20 }} />
         <LabeledTextField label="FSSAI number" controller={fssaiNumber} onChanged={setFssaiNumber} keyboardType="number-pad" />
+        <View style={{ height: 16 }} />
+        <LabeledTextField
+          label="FSSAI expiry date"
+          controller={fssaiExpiry}
+          readOnly
+          hint="Select expiry date"
+          onTap={() => void pickFssaiExpiry()}
+          suffixIcon={<Icon name="calendar_today_outlined" size={18} color={Colors.black54} />}
+        />
         <View style={{ height: 16 }} />
         <ImagePickerTile
           label="FSSAI license image"

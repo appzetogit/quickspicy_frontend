@@ -42,7 +42,15 @@ export class AuthController extends Notifier<AuthState> {
   async checkAuthStatus(): Promise<void> {
     const hasToken = await this._tokenStorage.hasAccessToken();
     if (!hasToken) {
-      this.state = new AuthUnauthenticated();
+      // Mid-KYC there is no session yet, only the verify-otp registration
+      // token. Android often kills the app while the camera is open; without
+      // this the relaunch landed on the login screen instead of back in KYC.
+      const phone = (await this._tokenStorage.getPendingRegistrationPhone())?.trim() ?? '';
+      const registrationToken = (await this._tokenStorage.getRegistrationToken()) ?? '';
+      this.state =
+        phone.length > 0 && registrationToken.length > 0
+          ? new AuthNeedsRegistration(phone)
+          : new AuthUnauthenticated();
       return;
     }
     this.state = new AuthLoading();
@@ -190,6 +198,8 @@ export class AuthController extends Notifier<AuthState> {
 
   resetToUnauthenticated(): void {
     this.ref.read(socketServiceProvider).disconnect();
+    // Leaving KYC (or its token expiring) must not reopen it on next launch.
+    void this._tokenStorage.clearPendingRegistrationPhone();
     this.state = new AuthUnauthenticated();
   }
 

@@ -740,33 +740,16 @@ export class OrderModel {
   }
 
   /**
-   * Live ETA line, e.g. "Arriving in 18 mins" — recomputed server-side from
-   * the rider's live position on every order read (see [OrderEta]). Falls
-   * back to the older pricing-derived road duration for callers still on a
-   * cached response without an `eta` object. Never invents a number.
+   * ETA line, e.g. "Arriving in 18 mins". Built from [etaMinutes] -- the one
+   * number the tracking page shows too -- so the success page, the floating
+   * card, order details and tracking never disagree (QA #134). "~" marks the
+   * app's own estimate (no server ETA yet). Never invents a number.
    */
   get etaLabel(): string | null {
-    if (this.isDelivered || this.isCancelled) return null;
-    const door = this.eta.minutesToDoor;
-    if (door != null && door > 0) {
-      return `Arriving in ${door} min${door === 1 ? '' : 's'}`;
-    }
-    switch (this.eta.source) {
-      case 'live':
-      case 'estimate': {
-        const mins = this.eta.minutes;
-        if (mins == null || mins <= 0) break;
-        const verb = this.eta.target === 'restaurant' ? 'Rider reaching restaurant in' : 'Arriving in';
-        return `${verb} ${mins} min${mins === 1 ? '' : 's'}`;
-      }
-      case 'completed':
-        return null;
-    }
-    // No live ETA yet (no rider assigned): estimate it instead of showing
-    // "Calculating..." until a rider turns up.
-    const mins = this.estimatedMinutes;
+    if (this.isDelivered || this.isCancelled || this.eta.source === 'completed') return null;
+    const mins = this.etaMinutes;
     if (mins == null) return 'Calculating...';
-    return `Arriving in ~${mins} min${mins === 1 ? '' : 's'}`;
+    return `Arriving in ${this.etaIsEstimate ? '~' : ''}${mins} min${mins === 1 ? '' : 's'}`;
   }
 
   /**

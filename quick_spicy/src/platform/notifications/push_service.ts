@@ -335,6 +335,12 @@ Notification Type: ${link.type}`);
           this._foreground.add(message);
         }
 
+        // Data-only pushes refresh the app and are not shown: the customer is
+        // shown only the order pushes the server sends with a notification.
+        if (message.notification == null && message.data?.['title'] == null) {
+          this._log('Data-only message, not displayed.');
+          return;
+        }
         const title = titleOf(message);
         const body = bodyOf(message);
 

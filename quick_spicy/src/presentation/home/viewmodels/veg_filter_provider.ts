@@ -32,3 +32,20 @@ export class VegFilterNotifier extends Notifier<boolean> {
 }
 
 export const vegFilterProvider = NotifierProvider<VegFilterNotifier, boolean>(() => new VegFilterNotifier());
+
+/**
+ * Home's "Non-Veg" chip: only restaurants that serve non-veg (not pure-veg).
+ * Kept for the session only. Veg mode wins when both are on, so turning Veg
+ * on anywhere (e.g. Profile) can never leave the two filters fighting.
+ */
+export class NonVegFilterNotifier extends Notifier<boolean> {
+  build(): boolean {
+    return false;
+  }
+
+  set(value: boolean) {
+    this.state = value;
+  }
+}
+
+export const nonVegFilterProvider = NotifierProvider<NonVegFilterNotifier, boolean>(() => new NonVegFilterNotifier());

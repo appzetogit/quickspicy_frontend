@@ -94,7 +94,10 @@ export function OrderDetailsScreen({ orderId }: OrderDetailsScreenProps) {
     const current = order;
     if (current == null) return;
     try {
-      const updated = await ref.read(orderRepositoryProvider).updateStatus(current.id, newStatus);
+      const repo = ref.read(orderRepositoryProvider);
+      let updated = await repo.updateStatus(current.id, newStatus);
+      // "Accept & Prepare", as on the home card (live_orders_controller).
+      if (newStatus === 'confirmed') updated = await repo.updateStatus(current.id, 'preparing').catch(() => updated);
       await ref.read(liveOrdersControllerProvider.notifier).refresh();
       if (!mountedRef.current) return;
       setOrder(updated);
@@ -148,14 +151,13 @@ export function OrderDetailsScreen({ orderId }: OrderDetailsScreenProps) {
             >
               <Icon name="check" size={18} color={Colors.white} />
               <View style={{ width: 8 }} />
-              <Text style={{ fontSize: 16, fontWeight: 'bold', color: Colors.white }}>Accept</Text>
+              <Text style={{ fontSize: 16, fontWeight: 'bold', color: Colors.white }}>Accept &amp; Prepare</Text>
             </Pressable>
           </View>
         );
       case 'confirmed':
-        return <_PrimaryButton label="Start Preparing" onPress={() => void updateStatus('preparing')} />;
       case 'preparing':
-        return <_PrimaryButton label="Mark Ready for Pickup" onPress={() => void updateStatus('ready_for_pickup')} />;
+        return <_PrimaryButton label="Ready for Pickup" onPress={() => void updateStatus('ready_for_pickup')} />;
       default:
         if (o.isCancelled) {
           return (

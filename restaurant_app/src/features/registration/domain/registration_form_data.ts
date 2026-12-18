@@ -25,12 +25,15 @@ export type RegistrationField =
   | 'ownerEmail'
   | 'primaryContactNumber'
   | 'addressLine1'
+  | 'area'
   | 'city'
   | 'state'
   | 'pincode'
   | 'panNumber'
   | 'nameOnPan'
   | 'gstNumber'
+  | 'gstLegalName'
+  | 'gstAddress'
   | 'fssaiNumber'
   | 'fssaiExpiry'
   | 'accountHolderName'
@@ -116,16 +119,6 @@ export class RegistrationFormData {
     return this.missingFieldsForStep(3).length === 0;
   }
 
-  /** True once any bank field is touched: then the whole bank block is required. */
-  get hasBankDetails(): boolean {
-    return (
-      this.accountHolderName.trim() !== '' ||
-      this.accountNumber.trim() !== '' ||
-      this.confirmAccountNumber.trim() !== '' ||
-      this.ifscCode.trim() !== ''
-    );
-  }
-
   /**
    * Inline error for a field that has a value but a wrong one; null when the
    * field is empty (an empty required field is listed by [missingFieldsForStep]
@@ -194,11 +187,13 @@ export class RegistrationFormData {
         need(filled('restaurantName'), 'Restaurant name');
         need(this.pureVegRestaurant != null, 'Pure veg selection (Yes/No)');
         need(filled('ownerName'), 'Owner full name');
+        need(filled('ownerEmail'), 'Email address');
         check(['restaurantName', 'ownerName', 'ownerEmail', 'primaryContactNumber']);
         return out;
       case 1:
         need(this.latitude != null && this.longitude != null, 'Your location — tap the map or use "Use current location"');
         need(filled('addressLine1'), 'Address line 1');
+        need(filled('area'), 'Area');
         need(filled('city'), 'City');
         need(filled('state'), 'State');
         need(filled('pincode'), 'Pincode');
@@ -209,24 +204,29 @@ export class RegistrationFormData {
         return out;
       case 2:
         need(this.profileImage != null, 'Restaurant logo photo');
+        need(this.menuImages.length > 0, 'At least one menu photo');
+        need(filled('panNumber'), 'PAN number');
+        need(filled('nameOnPan'), 'Name on PAN');
         check(['panNumber', 'nameOnPan']);
+        need(this.panImage != null, 'PAN card image');
         if (this.gstRegistered) {
           need(filled('gstNumber'), 'GST number (since GST is marked as registered)');
           check(['gstNumber']);
+          need(filled('gstLegalName'), 'GST legal name');
+          need(filled('gstAddress'), 'GST address');
           need(this.gstImage != null, 'GST certificate image (since GST is marked as registered)');
         }
+        need(filled('fssaiNumber'), 'FSSAI number');
+        need(filled('fssaiExpiry'), 'FSSAI expiry date');
         check(['fssaiNumber', 'fssaiExpiry']);
-        need(!filled('fssaiNumber') || filled('fssaiExpiry'), 'FSSAI expiry date');
-        need(!filled('fssaiExpiry') || filled('fssaiNumber'), 'FSSAI number (an expiry date is set)');
+        need(this.fssaiImage != null, 'FSSAI license image');
         return out;
       case 3:
-        if (this.hasBankDetails) {
-          need(filled('accountHolderName'), 'Account holder name');
-          need(filled('accountNumber'), 'Account number');
-          need(filled('confirmAccountNumber'), 'Re-enter account number');
-          need(filled('ifscCode'), 'IFSC code');
-          check(['accountHolderName', 'accountNumber', 'confirmAccountNumber', 'ifscCode']);
-        }
+        need(filled('accountHolderName'), 'Account holder name');
+        need(filled('accountNumber'), 'Account number');
+        need(filled('confirmAccountNumber'), 'Re-enter account number');
+        need(filled('ifscCode'), 'IFSC code');
+        check(['accountHolderName', 'accountNumber', 'confirmAccountNumber', 'ifscCode']);
         return out;
       default:
         return [];

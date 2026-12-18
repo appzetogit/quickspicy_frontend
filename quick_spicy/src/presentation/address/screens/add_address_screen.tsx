@@ -216,14 +216,19 @@ export function AddAddressScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /// Asks the server which zone the pin is in. Only the latest pin's answer
+  /// Whether anything can be delivered to the pin: it is in a zone, or some
+  /// restaurant's delivery radius reaches it. Only the latest pin's answer
   /// counts, so a slow reply cannot overwrite a newer one.
   const checkZone = async (lat: number, lng: number) => {
     const call = ++s.zoneCheck;
     try {
-      const zone = await ref.read(catalogRemoteDataSourceProvider).detectZone({ lat, lng });
+      const catalog = ref.read(catalogRemoteDataSourceProvider);
+      // Restaurants that deliver here come first, so a few are enough.
+      const served =
+        (await catalog.detectZone({ lat, lng })).isInService ||
+        (await catalog.getRestaurants({ lat, lng, limit: 5 })).some((r) => r.isDeliverable);
       if (!mountedRef.current || call !== s.zoneCheck) return;
-      setState(() => (s.outOfZone = !zone.isInService));
+      setState(() => (s.outOfZone = !served));
     } catch {
       // No answer is not "out of zone" — say nothing rather than guess.
       if (mountedRef.current && call === s.zoneCheck) setState(() => (s.outOfZone = null));

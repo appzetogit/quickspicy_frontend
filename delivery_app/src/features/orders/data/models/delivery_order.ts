@@ -900,6 +900,8 @@ export class DeliveryOrder {
       store: new StoreInfo({
         name: asStr(data['restaurantName']) ?? '',
         addressLine1: asStr(data['restaurantAddress'] ?? data['pickupAddress']),
+        // The push names it restaurantImage, the socket restaurantCoverImage.
+        coverImage: asStr(data['restaurantImage'] ?? data['restaurantCoverImage']),
       }),
       deliveryAddress: new DeliveryAddress({
         street: asStr(data['customerAddress'] ?? data['dropAddress']) ?? '',

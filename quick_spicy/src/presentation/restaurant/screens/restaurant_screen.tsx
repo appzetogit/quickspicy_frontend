@@ -361,6 +361,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
   // RN: hooks can't be conditional, so without an id an always-empty menu is watched.
   const menuAsync = useWatch(hasId ? restaurantMenuProvider(id!) : _noMenuProvider);
   const loadedMenu: FoodModel[] = hasId ? (menuAsync.value ?? []) : [];
+  const vegKitchen = _restaurant?.isPureVeg === true || (loadedMenu.length > 0 && loadedMenu.every((f) => f.isVeg));
   const favState = useWatch(favoritesViewModelProvider).value;
   const homeCategories = useWatch(homeViewModelProvider.select((s) => s.categories));
 
@@ -851,8 +852,8 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
           mark: <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: palette.bg('#16A34A') }} />,
           onPress: () => setDiet('veg'),
         })}
-        {/* A pure-veg kitchen has nothing non-veg or egg to filter for. */}
-        {!_restaurant?.isPureVeg && dietChip({
+        {/* A pure-veg kitchen (flagged, or a menu of only veg dishes) has nothing non-veg or egg to filter for. */}
+        {!vegKitchen && dietChip({
           label: 'Non-Veg',
           color: '#EF4444',
           tint: '#FFEBEE',
@@ -860,7 +861,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
           mark: <Triangle size={6} color="#EF4444" />,
           onPress: () => setDiet('nonveg'),
         })}
-        {!_restaurant?.isPureVeg && dietChip({
+        {!vegKitchen && dietChip({
           label: 'Egg',
           color: '#D97706',
           tint: '#FEF3C7',

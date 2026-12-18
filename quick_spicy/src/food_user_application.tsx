@@ -144,7 +144,8 @@ export function FoodUserApplication() {
     const wasSignedIn = previous?.value != null;
     const isSignedIn = next.value != null;
     if (wasSignedIn && !isSignedIn && router.currentPath === RouteNames.profile) {
-      setTimeout(() => router.go(`${RouteNames.login}?from=${encodeURIComponent(RouteNames.profile)}`), 0);
+      // No `from`: logging back in always lands on home (QA #197).
+      setTimeout(() => router.go(RouteNames.login), 0);
     }
   });
 

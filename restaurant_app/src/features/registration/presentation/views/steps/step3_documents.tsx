@@ -86,7 +86,10 @@ export function Step3Documents({ onValidityChanged }: Step3DocumentsProps) {
           }}
         />
         <View style={{ height: 20 }} />
-        <Text style={{ fontSize: 13, fontWeight: '700', color: Colors.black87 }}>Menu photos (up to 10)</Text>
+        <Text style={{ fontSize: 13, fontWeight: '700', color: Colors.black87 }}>
+          Menu photos (up to 10)
+          <Text style={{ color: AppColors.error }}> *</Text>
+        </Text>
         <View style={{ height: 8 }} />
         <MultiImagePickerGrid
           images={form.menuImages}
@@ -95,11 +98,13 @@ export function Step3Documents({ onValidityChanged }: Step3DocumentsProps) {
             if (file != null) {
               form.menuImages.push(file);
               setState();
+              notify();
             }
           }}
           onRemove={(index) => {
             form.menuImages.splice(index, 1);
             setState();
+            notify();
           }}
         />
       </SectionCard>
@@ -109,6 +114,7 @@ export function Step3Documents({ onValidityChanged }: Step3DocumentsProps) {
           label="PAN number"
           controller={panNumber}
           hint="ABCDE1234F"
+          required
           autoCapitalize="characters"
           inputFormatters={[_alnumOnly, _maxLength(10), _upperCase]}
           errorText={form.fieldError('panNumber')}
@@ -122,6 +128,7 @@ export function Step3Documents({ onValidityChanged }: Step3DocumentsProps) {
         <LabeledTextField
           label="Name on PAN"
           controller={nameOnPan}
+          required
           autoCapitalize="characters"
           errorText={form.fieldError('nameOnPan')}
           onChanged={(v) => {
@@ -135,6 +142,7 @@ export function Step3Documents({ onValidityChanged }: Step3DocumentsProps) {
           label="PAN card image"
           image={form.panImage}
           height={100}
+          required
           onPick={async () => {
             const file = await pickImageWithSourceSheet();
             if (file != null) {
@@ -186,9 +194,11 @@ export function Step3Documents({ onValidityChanged }: Step3DocumentsProps) {
             <LabeledTextField
               label="GST legal name"
               controller={gstLegalName}
+              required
               onChanged={(v) => {
                 setGstLegalName(v);
                 form.gstLegalName = v;
+                notify();
               }}
             />
             <View style={{ height: 16 }} />
@@ -196,9 +206,11 @@ export function Step3Documents({ onValidityChanged }: Step3DocumentsProps) {
               label="GST address"
               controller={gstAddress}
               maxLines={2}
+              required
               onChanged={(v) => {
                 setGstAddress(v);
                 form.gstAddress = v;
+                notify();
               }}
             />
             <View style={{ height: 16 }} />
@@ -231,6 +243,7 @@ export function Step3Documents({ onValidityChanged }: Step3DocumentsProps) {
           controller={fssaiNumber}
           keyboardType="number-pad"
           hint="14-digit licence number"
+          required
           inputFormatters={[(t) => t.replace(/[^0-9]/g, ''), _maxLength(14)]}
           errorText={form.fieldError('fssaiNumber')}
           onChanged={(v) => {
@@ -244,6 +257,7 @@ export function Step3Documents({ onValidityChanged }: Step3DocumentsProps) {
           label="Expiry date"
           controller={form.fssaiExpiry}
           readOnly
+          required
           hint="Select expiry date"
           errorText={form.fieldError('fssaiExpiry')}
           onTap={() => void pickFssaiExpiry()}
@@ -254,16 +268,19 @@ export function Step3Documents({ onValidityChanged }: Step3DocumentsProps) {
           label="FSSAI license image"
           image={form.fssaiImage}
           height={100}
+          required
           onPick={async () => {
             const file = await pickImageWithSourceSheet();
             if (file != null) {
               form.fssaiImage = file;
               setState();
+              notify();
             }
           }}
           onRemove={() => {
             form.fssaiImage = null;
             setState();
+            notify();
           }}
         />
       </SectionCard>
@@ -300,7 +317,7 @@ const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 /// RN: no native date picker package in the project, so Flutter's Material
 /// showDatePicker calendar dialog is drawn here.
-function DatePickerDialog({
+export function DatePickerDialog({
   initialDate,
   firstDate,
   lastDate,

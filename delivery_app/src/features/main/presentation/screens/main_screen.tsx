@@ -10,6 +10,8 @@ import { EarningsScreen } from '../../../earnings/presentation/screens/earnings_
 import { ProfileScreen } from '../../../profile/presentation/screens/profile_screen';
 import { unreadNotificationsProvider } from '../../../notifications/application/unread_notifications_controller';
 import { PocketScreen } from '../../../pocket/presentation/screens/pocket_screen';
+import { authControllerProvider } from '../../../auth/application/auth_controller';
+import { AuthUnauthenticated } from '../../../auth/application/auth_state';
 import { CustomBottomNavBar } from '../widgets/custom_bottom_nav_bar';
 import { Colors } from '../../../../presentation/branding/app_colors';
 import { useIsDarkMode } from '../../../../presentation/branding/app_theme';
@@ -22,6 +24,11 @@ import { Text } from '../../../../ui/Text';
 
 export class MainTabIndexNotifier extends Notifier<number> {
   build(): number {
+    // The tab outlives a session: without this, logging out from Profile
+    // and back in lands on Profile instead of Home.
+    this.ref.listen(authControllerProvider, (_prev, next) => {
+      if (next instanceof AuthUnauthenticated) this.state = 0;
+    });
     return 0;
   }
 

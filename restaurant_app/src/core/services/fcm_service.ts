@@ -459,7 +459,12 @@ export class FcmService {
         ? buildOrderNotificationBody(data)
         : (_nonEmpty(notification?.body) ?? _nonEmpty(data['body']) ?? '');
 
-      void LocalNotificationService.instance
+      // A data-only push is the server keeping this app current (accepted,
+      // ready, picked up...): the restaurant is shown only "New order" and
+      // "Order delivered", which come with a notification block. Showing the
+      // silent ones put up blank "QuickSpicy Restaurant Partner" alerts.
+      const silentPush = notification == null && !isNewOrder;
+      if (!silentPush) void LocalNotificationService.instance
         .show({
           title,
           body,

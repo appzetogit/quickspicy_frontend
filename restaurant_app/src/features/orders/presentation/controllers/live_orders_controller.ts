@@ -141,6 +141,12 @@ export class LiveOrdersController extends AsyncNotifier<OrderModel[]> {
     { note, packingMinutes }: { note?: string | null; packingMinutes?: number | null } = {},
   ): Promise<void> {
     await this.ref.read(orderRepositoryProvider).updateStatus(orderId, orderStatus, { note, packingMinutes });
+    // "Accept & Prepare": one tap accepts and starts the kitchen, so the only
+    // step left on the card is Ready for Pickup. Best effort: an accepted order
+    // can still go straight to ready on the server.
+    if (orderStatus === 'confirmed') {
+      await this.ref.read(orderRepositoryProvider).updateStatus(orderId, 'preparing').catch(() => {});
+    }
     // Answered: nothing may keep ringing for it, whichever screen answered.
     // A dialog's own ring otherwise ran on until its poll saw the new status.
     if (orderStatus === 'confirmed' || orderStatus.startsWith('cancelled')) {

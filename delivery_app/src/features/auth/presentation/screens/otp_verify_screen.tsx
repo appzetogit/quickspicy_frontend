@@ -175,8 +175,19 @@ export function OtpVerifyScreen({ phone }: OtpVerifyScreenProps) {
   };
 
   const onChanged = (index: number, raw: string) => {
-    // FilteringTextInputFormatter.digitsOnly + maxLength: 1
-    const value = raw.replace(/\D/g, '').slice(-1);
+    const clean = raw.replace(/\D/g, '');
+    // A pasted or autofilled code fills every box at once.
+    if (clean.length === OTP_LENGTH) {
+      setDigits(clean.split(''));
+      Keyboard.dismiss();
+      if (!submittingRef.current) void submit();
+      return;
+    }
+    // Typing next to the box's old digit (cursor before or after it) keeps
+    // only the new one; there is no maxLength, which blocked any change once
+    // a box was filled — a wrong code could not be corrected.
+    const old = digitsRef.current[index] ?? '';
+    const value = (clean.length > 1 && clean.includes(old) ? clean.replace(old, '') : clean).slice(-1);
     const next = [...digitsRef.current];
     next[index] = value;
     setDigits(next);
@@ -242,9 +253,24 @@ export function OtpVerifyScreen({ phone }: OtpVerifyScreenProps) {
                   value={d}
                   onChangeText={(v) => onChanged(index, v)}
                   onFocus={() => setFocused(index)}
+                  contextMenuHidden
+                  onKeyPress={({ nativeEvent }) => {
+                    if (nativeEvent.key !== 'Backspace') return;
+                    // Backspace always empties this box, wherever the cursor
+                    // sits (before the digit it deleted nothing); in an empty
+                    // box it clears and moves to the one before.
+                    const next = [...digitsRef.current];
+                    if (next[index] !== '') {
+                      next[index] = '';
+                      setDigits(next);
+                    } else if (index > 0) {
+                      next[index - 1] = '';
+                      setDigits(next);
+                      inputs.current[index - 1]?.focus();
+                    }
+                  }}
                   onBlur={() => setFocused((f) => (f === index ? null : f))}
                   keyboardType="number-pad"
-                  maxLength={1}
                   textAlign="center"
                   style={{
                     width: w(56),

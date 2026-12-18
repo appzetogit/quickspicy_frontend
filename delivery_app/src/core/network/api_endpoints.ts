@@ -25,6 +25,8 @@ export class ApiEndpoints {
 
   // Availability
   static readonly availability = '/food/delivery/availability';
+  // The rider's own zones and cohort, with boundaries, for the Home map.
+  static readonly serviceArea = '/food/delivery/service-area';
 
   // Orders
   static readonly ordersAvailable = '/food/delivery/orders/available';

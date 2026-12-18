@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, View, type TextStyle } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
+import { Image } from 'expo-image';
 import { Text } from '../../../../ui/Text';
 import { Icon } from '../../../../ui/Icon';
 import { Colors, withAlpha } from '../../../../presentation/branding/app_colors';
@@ -190,6 +191,14 @@ export function IncomingOrderCard({ order, secondsLeft, totalSeconds, onAccept, 
               style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#1E1E1E', alignItems: 'center', justifyContent: 'center' }}
             >
               <Icon name="soup_kitchen_rounded" color="#FFB800" size={22} />
+              {/* The restaurant's photo over the chef hat, once it loads. */}
+              {order.store.displayImage != null && order.store.displayImage.length > 0 && (
+                <Image
+                  source={{ uri: order.store.displayImage }}
+                  style={{ position: 'absolute', width: 44, height: 44, borderRadius: 22 }}
+                  contentFit="cover"
+                />
+              )}
             </View>
             <View style={{ width: 12 }} />
             <View style={{ flex: 1 }}>
@@ -328,6 +337,23 @@ export function IncomingOrderCard({ order, secondsLeft, totalSeconds, onAccept, 
             </View>
             <Text style={{ fontSize: 12, fontWeight: '700', color: _tealPrimary }}>View Details {'>'}</Text>
           </View>
+
+          {/* Photos of the dishes, when the push carried them. */}
+          {order.items.some((i) => (i.image ?? '').length > 0) && (
+            <View style={{ flexDirection: 'row', marginTop: 8 }}>
+              {order.items
+                .filter((i) => (i.image ?? '').length > 0)
+                .slice(0, 4)
+                .map((i, k) => (
+                  <Image
+                    key={k}
+                    source={{ uri: i.image! }}
+                    style={{ width: 44, height: 44, borderRadius: 8, marginRight: 8, backgroundColor: '#F1F5F9' }}
+                    contentFit="cover"
+                  />
+                ))}
+            </View>
+          )}
 
           {/* SPECIAL INSTRUCTIONS BOX — only when the customer left any. It
               used to render "Please ring the bell. Don't call." on every order

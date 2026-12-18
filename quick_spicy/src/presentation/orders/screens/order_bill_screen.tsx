@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, Share, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { read, useProviderRef } from '../../../core/state/riverpod';
@@ -72,15 +74,13 @@ export function OrderBillScreen({ orderId, orderNumber = '', onClose }: OrderBil
 
   const label = orderNumber.length > 0 ? orderNumber : orderId;
 
+  const [sharing, setSharing] = useState(false);
+  /** Shares the server's PDF of this bill, not the page's markup (QA #222). */
   const share = async () => {
-    if (html == null) return;
-    try {
-      // RN: Flutter shared an .html file (Quick Spicy-bill-<label>.html); without
-      // a file-sharing module the markup itself goes to the share sheet.
-      await Share.share({ message: html, title: `Bill for order ${label}` }, { subject: `Bill for order ${label}` });
-    } catch {
-      if (mounted.current) AppSnackbar.error("Couldn't open the share sheet.");
-    }
+    if (sharing) return;
+    setSharing(true);
+    await downloadInvoice(orderId, orderNumber);
+    if (mounted.current) setSharing(false);
   };
 
   const isDark = theme.isDark;
@@ -158,7 +158,7 @@ export function OrderBillScreen({ orderId, orderNumber = '', onClose }: OrderBil
             onPress={() => void share()}
             style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
           >
-            <Icon name="ios_share_rounded" size={24} color={fg} />
+            {sharing ? <ActivityIndicator size="small" color={fg} /> : <Icon name="ios_share_rounded" size={24} color={fg} />}
           </Pressable>
         )}
       </View>
@@ -168,45 +168,28 @@ export function OrderBillScreen({ orderId, orderNumber = '', onClose }: OrderBil
 }
 
 /**
- * "Download invoice": saves the server's bill (`GET /orders/:id/invoice.html`,
- * fetched with the customer's token) as a file the customer keeps.
- *
- * Android: the system folder picker (opens on Documents — Android refuses the Download root), then the file is
- * written there. iOS: written to the app's documents and handed to the share
- * sheet, whose "Save to Files" / "Print" (→ PDF) do the rest.
- *
- * ponytail: the server only renders HTML, so the file is .html (opens in any
- * browser, prints to PDF). Switch the mime type to application/pdf once the
- * backend serves a PDF.
+ * The bill as a PDF file (`GET /orders/:id/invoice.pdf`, fetched with the
+ * customer's token), written to the app's cache and handed to the system share
+ * sheet as `application/pdf` -- never the raw HTML (QA #222).
  */
 export async function downloadInvoice(orderId: string, orderNumber = ''): Promise<void> {
-  let html: string;
+  let pdf: string;
   try {
-    html = await read(orderRemoteDataSourceProvider).getInvoiceHtml(orderId);
+    pdf = await read(orderRemoteDataSourceProvider).getInvoicePdfBase64(orderId);
   } catch (e) {
     AppSnackbar.error(e instanceof Failure ? e.message : "Couldn't download the invoice. Try again.");
     return;
   }
   const label = (orderNumber.length > 0 ? orderNumber : orderId).replace(/[^A-Za-z0-9_-]/g, '');
-  const name = `QuickSpicy-Invoice-${label}`;
   try {
-    // Lazy: expo-file-system ships inside `expo`; required here so a build
-    // without it can only fail this tap, never the whole screen.
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const FS = require('expo-file-system') as typeof import('expo-file-system');
-    if (Platform.OS === 'android') {
-      const SAF = FS.StorageAccessFramework;
-      const perm = await SAF.requestDirectoryPermissionsAsync(SAF.getUriForDirectoryInRoot('Documents'));
-      if (!perm.granted) return;
-      const uri = await SAF.createFileAsync(perm.directoryUri, name, 'text/html');
-      await FS.writeAsStringAsync(uri, html, { encoding: FS.EncodingType.UTF8 });
-      AppSnackbar.success('Invoice saved. Open it from your Files app.');
-    } else {
-      const uri = `${FS.documentDirectory}${name}.html`;
-      await FS.writeAsStringAsync(uri, html, { encoding: FS.EncodingType.UTF8 });
-      await Share.share({ url: uri, title: `Invoice ${label}` });
+    if (!(await Sharing.isAvailableAsync())) {
+      AppSnackbar.error("Sharing isn't available on this phone.");
+      return;
     }
+    const uri = `${FileSystem.cacheDirectory}QuickSpicy-Invoice-${label}.pdf`;
+    await FileSystem.writeAsStringAsync(uri, pdf, { encoding: FileSystem.EncodingType.Base64 });
+    await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: `Invoice ${label}` });
   } catch {
-    AppSnackbar.error("Couldn't save the invoice on this phone.");
+    AppSnackbar.error("Couldn't share the invoice. Try again.");
   }
 }

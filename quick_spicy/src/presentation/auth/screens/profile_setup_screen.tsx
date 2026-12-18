@@ -187,6 +187,10 @@ export function ProfileSetupScreen({ redirectTo }: ProfileSetupScreenProps) {
           onSubmitEditing={o.onSubmitted}
           blurOnSubmit={o.returnKeyType === 'done'}
           autoCapitalize={o.autoCapitalize}
+          // A new account starts blank: Android autofill otherwise drops the
+          // phone owner's saved name / email into the form (QA #4).
+          autoComplete="off"
+          importantForAutofill="no"
           placeholder={o.hint}
           placeholderTextColor={secondary}
           style={[

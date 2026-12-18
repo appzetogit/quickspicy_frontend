@@ -1,6 +1,7 @@
 import { Notifier, NotifierProvider } from '../../../../core/state/riverpod';
 import { ApiException } from '../../../../core/network/api_exception';
 import { dioProvider } from '../../../../core/network/dio_client';
+import { fcmServiceProvider } from '../../../../core/services/fcm_service';
 import { RegistrationFormData } from '../../domain/registration_form_data';
 
 export class RegistrationUiState {
@@ -74,6 +75,14 @@ export class RegistrationController extends Notifier<RegistrationUiState> {
     try {
       const dio = this.ref.read(dioProvider);
       const formData = await this.form.toFormData();
+      // The new restaurant has no device token on the server yet (OTP verify
+      // found no restaurant to attach it to), so the "approved" push had
+      // nowhere to go (QA 233). Ignored by the server until it reads it.
+      const fcmToken = await this.ref.read(fcmServiceProvider).currentToken().catch(() => null);
+      if (fcmToken) {
+        formData.append('fcmToken', fcmToken);
+        formData.append('platform', 'mobile');
+      }
       await dio.post('/food/restaurant/register', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });

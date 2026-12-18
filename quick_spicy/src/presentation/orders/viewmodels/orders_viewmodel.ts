@@ -153,7 +153,17 @@ export class OrdersViewModel extends Notifier<OrdersState> {
       this.state = this.state.copyWith({ clearError: true });
     }
     try {
-      const result = await this.ref.read(orderRemoteDataSourceProvider).getOrderModels({ page: 1, limit: 50 });
+      // QA #234: the last copy of the list paints at once instead of a
+      // skeleton while the server answers.
+      const result = await this.ref.read(orderRemoteDataSourceProvider).getOrderModels({
+        page: 1,
+        limit: 50,
+        onCache: (orders) => {
+          if (this.state.orders.length === 0 && orders.length > 0) {
+            this.state = this.state.copyWith({ orders, isLoading: false });
+          }
+        },
+      });
       this.state = new OrdersState({
         orders: result.orders,
         totalPages: result.totalPages,

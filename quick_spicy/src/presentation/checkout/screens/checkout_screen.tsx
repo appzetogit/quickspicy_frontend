@@ -334,9 +334,12 @@ export function CheckoutScreen() {
     // picked or filled in now, before it can be placed. The address form
     // opens filled at the phone's position; saving it ends exploring and
     // makes it the address.
+    // With saved addresses, offer those first: going straight to a new-address
+    // form made a customer with a saved home type it in again.
     if (ref.read(exploringHereProvider)) {
       toast('Confirm your delivery address to place the order.');
-      await router.push(RouteNames.addAddress, 'current');
+      if (ref.read(addressViewModelProvider).length > 0) await AddressPickerSheet.show();
+      else await router.push(RouteNames.addAddress, 'current');
       return;
     }
 
@@ -427,7 +430,8 @@ export function CheckoutScreen() {
           value: ref.read(checkoutViewModelProvider).pricing?.total ?? currentCart.subtotal,
           paymentMethod,
         });
-        void router.push(`/orders/details/${result.orderId}?isNewOrder=true`);
+        // Straight to live tracking: it carries the details, bill and cancel too.
+        void router.push(`/orders/track/${result.orderId}?isNewOrder=true`);
       }
     } finally {
       if (mountedRef.current) setIsPlacingOrder(false);
@@ -863,8 +867,12 @@ export function CheckoutScreen() {
     // looking address they had never entered — and could order to it.
     const hasAddress = (address?.fullAddress.length ?? 0) > 0;
 
+    // The address's own name ("Test Home"), as the cart shows it; the type
+    // read "Other" for the same address.
     const addressLabel =
-      (address?.type.length ?? 0) > 0
+      (address?.title.length ?? 0) > 0
+        ? address!.title
+        : (address?.type.length ?? 0) > 0
         ? address!.type[0].toUpperCase() + address!.type.substring(1).toLowerCase()
         : 'Delivery address';
 

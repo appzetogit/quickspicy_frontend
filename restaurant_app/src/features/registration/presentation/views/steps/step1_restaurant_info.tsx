@@ -92,6 +92,7 @@ export function Step1RestaurantInfo({ onValidityChanged }: Step1RestaurantInfoPr
           label="Email address"
           controller={ownerEmail}
           hint="owner@example.com"
+          required
           keyboardType="email-address"
           autoCapitalize="none"
           errorText={form.fieldError('ownerEmail')}

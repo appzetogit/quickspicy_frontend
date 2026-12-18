@@ -90,6 +90,8 @@ export class FinanceModel {
   readonly invoiceCount: number;
   readonly invoiceSubtotal: number;
   readonly invoiceTaxes: number;
+  /** Lifetime platform commission (`invoiceSummary.commission`); null until the server sends it. */
+  readonly invoiceCommission: number | null;
   readonly invoiceGross: number;
   readonly orders: FinanceOrderRow[];
 
@@ -109,6 +111,7 @@ export class FinanceModel {
     invoiceCount: number;
     invoiceSubtotal: number;
     invoiceTaxes: number;
+    invoiceCommission: number | null;
     invoiceGross: number;
     orders: FinanceOrderRow[];
   }) {
@@ -127,6 +130,7 @@ export class FinanceModel {
     this.invoiceCount = p.invoiceCount;
     this.invoiceSubtotal = p.invoiceSubtotal;
     this.invoiceTaxes = p.invoiceTaxes;
+    this.invoiceCommission = p.invoiceCommission;
     this.invoiceGross = p.invoiceGross;
     this.orders = p.orders;
   }
@@ -157,6 +161,7 @@ export class FinanceModel {
       invoiceCount: numToInt(invoiceSummary['count']),
       invoiceSubtotal: asNum(invoiceSummary['subtotal']) ?? 0,
       invoiceTaxes: asNum(invoiceSummary['taxes']) ?? 0,
+      invoiceCommission: asNum(invoiceSummary['commission']) ?? null,
       invoiceGross: asNum(invoiceSummary['gross']) ?? 0,
       orders,
     });

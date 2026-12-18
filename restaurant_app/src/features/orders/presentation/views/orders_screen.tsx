@@ -138,7 +138,7 @@ export function OrdersScreen() {
             contentContainerStyle={{ paddingLeft: 16, paddingTop: 16, paddingRight: 16, paddingBottom: navClearance }}
             data={[null, ...orders]} // +1 for header
             keyExtractor={(o, i) => (o == null ? '__header' : `${o.id}_${i}`)}
-            ItemSeparatorComponent={() => <View style={{ height: 16 }} />}
+            ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
             renderItem={({ item }) => (item == null ? <_LiveOrderHeader /> : <LiveOrderCard order={item} />)}
           />
         }
@@ -158,7 +158,7 @@ export function OrdersScreen() {
             contentContainerStyle={{ paddingLeft: 16, paddingTop: 16, paddingRight: 16, paddingBottom: navClearance }}
             data={[...orders, null]} // +1 for banner
             keyExtractor={(o, i) => (o == null ? '__banner' : `${o.id}_${i}`)}
-            ItemSeparatorComponent={() => <View style={{ height: 16 }} />}
+            ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
             renderItem={({ item }) => (item == null ? <_DeliveryBanner /> : <_OrderCard order={item} />)}
           />
         }
@@ -517,7 +517,7 @@ function _OrderCard({ order }: { order: OrderModel }) {
             <Pressable
               style={{
                 flex: 1,
-                paddingVertical: 14,
+                paddingVertical: 10,
                 borderRadius: 30,
                 borderWidth: 1,
                 borderColor: Colors.red,
@@ -530,15 +530,15 @@ function _OrderCard({ order }: { order: OrderModel }) {
                 if (confirmed === true) await updateStatus('cancelled_by_restaurant');
               }}
             >
-              <Icon name="close" size={20} color={Colors.red} />
+              <Icon name="close" size={18} color={Colors.red} />
               <View style={{ width: 8 }} />
-              <Text style={{ fontSize: 16, fontWeight: 'bold', color: Colors.red }}>Reject</Text>
+              <Text style={{ fontSize: 14, fontWeight: 'bold', color: Colors.red }}>Reject</Text>
             </Pressable>
-            <View style={{ width: 12 }} />
+            <View style={{ width: 10 }} />
             <Pressable
               style={{
                 flex: 1,
-                paddingVertical: 14,
+                paddingVertical: 10,
                 borderRadius: 30,
                 backgroundColor: AppColors.primary,
                 flexDirection: 'row',
@@ -547,27 +547,20 @@ function _OrderCard({ order }: { order: OrderModel }) {
               }}
               onPress={() => void updateStatus('confirmed')}
             >
-              <Icon name="check_circle" size={20} color={Colors.white} />
+              <Icon name="check_circle" size={18} color={Colors.white} />
               <View style={{ width: 8 }} />
-              <Text style={{ fontSize: 16, fontWeight: 'bold', color: Colors.white }}>Accept</Text>
+              <Text style={{ fontSize: 14, fontWeight: 'bold', color: Colors.white }}>Accept &amp; Prepare</Text>
             </Pressable>
           </View>
         );
       case 'confirmed':
-        return (
-          <Pressable style={[fullButton, { paddingVertical: 14 }]} onPress={() => void updateStatus('preparing')}>
-            <Icon name="soup_kitchen" size={20} color={Colors.white} />
-            <View style={{ width: 8 }} />
-            <Text style={{ fontSize: 16, fontWeight: 'bold', color: Colors.white }}>Start Preparing</Text>
-          </Pressable>
-        );
       case 'preparing':
         return (
           <Pressable
             style={[
               fullButton,
               {
-                paddingVertical: 16,
+                paddingVertical: 11,
                 elevation: 1,
                 shadowColor: Colors.black,
                 shadowOpacity: 0.15,
@@ -577,7 +570,7 @@ function _OrderCard({ order }: { order: OrderModel }) {
             ]}
             onPress={() => void updateStatus('ready_for_pickup')}
           >
-            <Text style={{ fontSize: 16, fontWeight: 'bold', color: Colors.white }}>Mark Ready for Pickup</Text>
+            <Text style={{ fontSize: 14, fontWeight: 'bold', color: Colors.white }}>Ready for Pickup</Text>
           </Pressable>
         );
       case 'ready_for_pickup':
@@ -585,11 +578,11 @@ function _OrderCard({ order }: { order: OrderModel }) {
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Icon
               name={order.dispatchStatus === 'unassigned' ? 'hourglass_top' : 'delivery_dining'}
-              size={20}
+              size={18}
               color={Colors.grey}
             />
             <View style={{ width: 8 }} />
-            <Text style={{ flex: 1, fontSize: 14, color: Colors.grey }}>
+            <Text style={{ flex: 1, fontSize: 13, color: Colors.grey }}>
               {order.riderAccepted
                 ? order.riderName.length > 0
                   ? `Delivery partner: ${order.riderName}`
@@ -617,13 +610,13 @@ function _OrderCard({ order }: { order: OrderModel }) {
       case 'reached_pickup':
       case 'picked_up':
       case 'reached_drop':
-        return <Text style={{ fontSize: 14, color: Colors.grey }}>{`On the way — ${order.dispatchStatus}`}</Text>;
+        return <Text style={{ fontSize: 13, color: Colors.grey }}>{`On the way — ${order.dispatchStatus}`}</Text>;
       case 'delivered':
         return (
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Icon name="check_circle" size={20} color={Colors.green} />
+            <Icon name="check_circle" size={18} color={Colors.green} />
             <View style={{ width: 8 }} />
-            <Text style={{ color: Colors.green, fontWeight: 'bold', fontSize: 14 }}>Delivered</Text>
+            <Text style={{ color: Colors.green, fontWeight: 'bold', fontSize: 13 }}>Delivered</Text>
           </View>
         );
       case 'cancelled':
@@ -632,22 +625,22 @@ function _OrderCard({ order }: { order: OrderModel }) {
           <View
             style={{
               width: '100%',
-              paddingVertical: 12,
-              paddingHorizontal: 16,
+              paddingVertical: 8,
+              paddingHorizontal: 12,
               backgroundColor: '#FFF0F0',
               borderRadius: 12,
               flexDirection: 'row',
               alignItems: 'center',
             }}
           >
-            <Icon name="cancel_outlined" color={Colors.red} size={20} />
+            <Icon name="cancel_outlined" color={Colors.red} size={18} />
             <View style={{ width: 8 }} />
-            <Text style={{ color: Colors.red, fontWeight: 'bold', fontSize: 15 }}>Cancelled</Text>
+            <Text style={{ color: Colors.red, fontWeight: 'bold', fontSize: 14 }}>Cancelled</Text>
           </View>
         );
       default:
         return (
-          <Text style={{ color: AppColors.error, fontSize: 14 }}>
+          <Text style={{ color: AppColors.error, fontSize: 13 }}>
             {order.cancellationReason.length > 0 ? `Cancelled: ${order.cancellationReason}` : 'Cancelled'}
           </Text>
         );
@@ -660,7 +653,7 @@ function _OrderCard({ order }: { order: OrderModel }) {
   return (
     <View
       style={{
-        borderRadius: 24,
+        borderRadius: 18,
         shadowColor: isDarkMode ? Colors.black : Colors.grey,
         shadowOpacity: isDarkMode ? 0.2 : 0.05,
         shadowRadius: 5,
@@ -669,21 +662,21 @@ function _OrderCard({ order }: { order: OrderModel }) {
         backgroundColor: isDarkMode ? AppColors.surfaceDark : Colors.white,
       }}
     >
-      <View style={{ borderRadius: 24, overflow: 'hidden', backgroundColor: isDarkMode ? AppColors.surfaceDark : Colors.white }}>
+      <View style={{ borderRadius: 18, overflow: 'hidden', backgroundColor: isDarkMode ? AppColors.surfaceDark : Colors.white }}>
         <Pressable
           onPress={() => void router.push(`/order-details/${order.id}`)}
           android_ripple={{ color: withAlpha(AppColors.primary, 0.08) }}
-          style={{ padding: 20 }}
+          style={{ padding: 14 }}
         >
           {/* Row 1: ID, Badge, Date */}
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <View style={{ padding: 10, backgroundColor: surface, borderRadius: 12 }}>
-              <Icon name="receipt_long" color={accent} size={20} />
+            <View style={{ padding: 7, backgroundColor: surface, borderRadius: 12 }}>
+              <Icon name="receipt_long" color={accent} size={18} />
             </View>
-            <View style={{ width: 12 }} />
+            <View style={{ width: 10 }} />
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
               <Text
-                style={{ flexShrink: 1, fontWeight: '900', fontSize: 16, color: isDarkMode ? Colors.white : Colors.black87 }}
+                style={{ flexShrink: 1, fontWeight: '900', fontSize: 14, color: isDarkMode ? Colors.white : Colors.black87 }}
                 numberOfLines={1}
               >
                 {order.displayId}
@@ -705,48 +698,48 @@ function _OrderCard({ order }: { order: OrderModel }) {
               ) : null}
             </View>
             <View style={{ width: 8 }} />
-            <Text style={{ color: Colors.grey, fontSize: 12, fontWeight: '500' }}>{_formatDate(order.createdAt)}</Text>
+            <Text style={{ color: Colors.grey, fontSize: 11, fontWeight: '500' }}>{_formatDate(order.createdAt)}</Text>
           </View>
           {order.etaLabel != null && order.orderStatus !== 'created' ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
-              <Icon name="access_time" size={14} color={AppColors.primary} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}>
+              <Icon name="access_time" size={13} color={AppColors.primary} />
               <View style={{ width: 4 }} />
-              <Text style={{ color: AppColors.primary, fontSize: 12, fontWeight: '600' }}>{order.etaLabel}</Text>
+              <Text style={{ color: AppColors.primary, fontSize: 11, fontWeight: '600' }}>{order.etaLabel}</Text>
             </View>
           ) : null}
-          <View style={{ height: 16 }} />
+          <View style={{ height: 10 }} />
 
           {/* Row 2: Customer info */}
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <View
               style={{
-                width: 44,
-                height: 44,
-                borderRadius: 22,
+                width: 36,
+                height: 36,
+                borderRadius: 18,
                 backgroundColor: surface,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <Icon name="person" color={accent} size={24} />
+              <Icon name="person" color={accent} size={20} />
             </View>
-            <View style={{ width: 12 }} />
+            <View style={{ width: 10 }} />
             <View style={{ flex: 1, alignItems: 'flex-start' }}>
-              <Text style={{ fontSize: 15, color: isDarkMode ? Colors.white : Colors.black87, fontWeight: 'bold' }}>
+              <Text style={{ fontSize: 14, color: isDarkMode ? Colors.white : Colors.black87, fontWeight: 'bold' }}>
                 {order.customerName}
               </Text>
             </View>
           </View>
 
-          <View style={{ height: 16 }} />
+          <View style={{ height: 10 }} />
           <_DashedDivider />
-          <View style={{ height: 16 }} />
+          <View style={{ height: 10 }} />
 
           {/* Row 3: Order Amount & Illustration */}
           <View
             style={{
-              paddingHorizontal: 16,
-              paddingVertical: 12,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
               backgroundColor: isCancelled ? '#FFF0F0' : '#F0F8F1',
               borderRadius: 12,
               flexDirection: 'row',
@@ -755,21 +748,21 @@ function _OrderCard({ order }: { order: OrderModel }) {
             }}
           >
             <View style={{ alignItems: 'flex-start' }}>
-              <Text style={{ fontSize: 12, color: Colors.grey, fontWeight: '500' }}>Your earning</Text>
+              <Text style={{ fontSize: 11, color: Colors.grey, fontWeight: '500' }}>Your earning</Text>
               <View style={{ height: 4 }} />
-              <Text style={{ fontWeight: '900', fontSize: 24, color: Colors.black87 }}>
+              <Text style={{ fontWeight: '900', fontSize: 20, color: Colors.black87 }}>
                 {`₹${rupees(order.finance.netPayout)}`}
               </Text>
             </View>
             <Image
               source={isCancelled ? _images.cancelled : _images.newOrder}
-              style={{ height: 60, width: 60 }}
+              style={{ height: 44, width: 44 }}
               contentFit="contain"
             />
           </View>
 
           <OrderRatingStrip order={order} />
-          <View style={{ height: 16 }} />
+          <View style={{ height: 10 }} />
           {/* Actions */}
           {buildActions()}
         </Pressable>

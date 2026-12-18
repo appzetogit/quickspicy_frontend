@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useListen, useProviderRef, useWatch } from '../../../core/state/riverpod';
@@ -23,11 +23,18 @@ import { PromoBannerCarousel } from '../../home/widgets/promo_banner_carousel';
 import { RouteNames } from '../../navigation/route_names';
 import { orderTrackingProvider } from '../viewmodels/order_tracking_viewmodel';
 import { LiveTrackingMap } from '../widgets/live_tracking_map';
+import { OrderTimelineCard } from '../widgets/order_timeline_card';
+import { PriceDetailsCard } from '../widgets/price_details_card';
 import { TrackingAdKind, TrackingAdSlot } from '../widgets/tracking_ad_slot';
 import { leaveCancelledOrder } from '../utils/cancelled_order_exit';
+import { CancelButton, CancelWindow, showCancelOrderDialog } from '../widgets/cancel_order';
+import { leaveOrderDetails } from '../widgets/order_details_header';
+import { usePopScope } from '../../../ui/pop_scope';
 
 export interface OrderTrackingScreenProps {
   orderId: string;
+  /** Just placed: checkout lands here, and back goes to the order list. */
+  isNewOrder?: boolean;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -96,7 +103,8 @@ const softShadow = (blur: number, opacity = 0.03) => ({
   elevation: 1,
 });
 
-export function OrderTrackingScreen({ orderId }: OrderTrackingScreenProps) {
+export function OrderTrackingScreen({ orderId, isNewOrder = false }: OrderTrackingScreenProps) {
+  const { height: screenHeight } = useWindowDimensions();
   const theme = useAppTheme();
   const palette = usePalette();
   const insets = useSafeAreaInsets();
@@ -121,7 +129,10 @@ export function OrderTrackingScreen({ orderId }: OrderTrackingScreenProps) {
   }, []);
 
   const t = useWatch(orderTrackingProvider);
-  const order = t.order;
+  // The provider outlives this screen: until start() reloads it, it still
+  // holds the last order tracked, and a delivered one sent a brand-new order
+  // straight to the "Delivered" page.
+  const order = t.order != null && (t.order.id === orderId || t.order.orderNumber === orderId) ? t.order : null;
 
   /**
    * Once the order flips to delivered, replace this screen with the rating
@@ -151,6 +162,14 @@ export function OrderTrackingScreen({ orderId }: OrderTrackingScreenProps) {
     await ref.read(orderTrackingProvider.notifier).refresh();
   });
 
+  // A just-placed order goes back to the order list, never the checkout.
+  usePopScope({
+    canPop: !isNewOrder && router.canPop(),
+    onPopInvoked: (didPop) => {
+      if (!didPop) router.go(RouteNames.orders);
+    },
+  });
+
   /** `canOpenURL` answers false for `tel:` on some devices, so it is not asked. */
   const makeCall = async (phone: string) => {
     const cleanPhone = phone.replace(/[^\d+]/g, '');
@@ -174,7 +193,7 @@ export function OrderTrackingScreen({ orderId }: OrderTrackingScreenProps) {
       }}
     >
       {/* 1. Top Header Row: Back button, Title, Support Headset Icon */}
-      <TopHeader orderId={orderId} palette={palette} />
+      <TopHeader orderId={orderId} palette={palette} isNewOrder={isNewOrder} />
 
       <ScrollView
         style={{ flex: 1 }}
@@ -185,33 +204,10 @@ export function OrderTrackingScreen({ orderId }: OrderTrackingScreenProps) {
       >
         <View style={{ height: 12 }} />
 
-        {/* 2. Main Status Header ("Your order is on the way!" + ETA Box) */}
-        <MainStatusHeader order={order} palette={palette} />
-
-        <View style={{ height: 16 }} />
-
-        {order?.delay != null && order.isActive && <RunningLateBanner delay={order.delay} />}
-
-        {/* 2b. Handover OTP, once the rider has the order */}
-        <HandoverOtpCard order={order} otp={t.dropOtp} palette={palette} />
-
-        {/* 3. Dynamic Step Tracker Stepper Card */}
-        <StepTrackerCard order={order} palette={palette} />
-
-        <View style={{ height: 16 }} />
-
-        {/* 4. Live Status Announcement Banner */}
-        <AnnouncementBanner order={order} palette={palette} />
-
-        {/* Paid slot 1, near the top. */}
-        <TrackingBanner slot={0} />
-
-        <View style={{ height: 16 }} />
-
-        {/* 5. Live GPS Tracking Map Card */}
+        {/* Live map first and large: what the customer opens this page for. */}
         <View
           style={{
-            height: 220,
+            height: Math.round(screenHeight * 0.42),
             borderRadius: 20,
             borderWidth: 1,
             borderColor: palette.line('#E2E8F0'),
@@ -247,6 +243,29 @@ export function OrderTrackingScreen({ orderId }: OrderTrackingScreenProps) {
 
         <View style={{ height: 16 }} />
 
+        {/* 2. Main Status Header ("Your order is on the way!" + ETA Box) */}
+        <MainStatusHeader order={order} palette={palette} />
+
+        <View style={{ height: 16 }} />
+
+        {order?.delay != null && order.isActive && <RunningLateBanner delay={order.delay} />}
+
+        {/* 2b. Handover OTP, once the rider has the order */}
+        <HandoverOtpCard order={order} otp={t.dropOtp} palette={palette} />
+
+        {/* 3. Dynamic Step Tracker Stepper Card */}
+        <StepTrackerCard order={order} palette={palette} />
+
+        <View style={{ height: 16 }} />
+
+        {/* 4. Live Status Announcement Banner */}
+        <AnnouncementBanner order={order} palette={palette} />
+
+        {/* Paid slot 1, near the top. */}
+        <TrackingBanner slot={0} />
+
+        <View style={{ height: 16 }} />
+
         {/* 6. Delivery Partner Card */}
         <DeliveryPartnerCard order={order} orderId={orderId} palette={palette} onCall={(p) => void makeCall(p)} />
 
@@ -266,6 +285,16 @@ export function OrderTrackingScreen({ orderId }: OrderTrackingScreenProps) {
         {/* 7. Restaurant Details & Order ID Card */}
         <RestaurantDetailsCard order={order} orderId={orderId} palette={palette} />
 
+        {/* Delivery address and the bill on this page itself, so nothing needs
+            a second "View Details" page (QA #236). The cards carry their own
+            16px side margin, which this list already has. */}
+        {order != null && (
+          <View style={{ marginHorizontal: -16 }}>
+            <OrderTimelineCard order={order} />
+            <PriceDetailsCard order={order} />
+          </View>
+        )}
+
         <View style={{ height: 16 }} />
 
         {/* 8. Estimated Delivery Time & Need Help Card */}
@@ -284,12 +313,28 @@ export function OrderTrackingScreen({ orderId }: OrderTrackingScreenProps) {
 
         <View style={{ height: 24 }} />
       </ScrollView>
+
+      {/* Cancel, for the minute after placing. */}
+      {order?.isActive === true && order.canCancel && (
+        <CancelWindow
+          order={order}
+          builder={(left) =>
+            left > 0 ? (
+              <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 }}>
+                <CancelButton left={left} onPressed={() => showCancelOrderDialog(ref, orderId, () => mounted.current)} />
+              </View>
+            ) : (
+              <></>
+            )
+          }
+        />
+      )}
     </View>
   );
 }
 
 /** 1. Top Navigation Header Row */
-function TopHeader({ orderId, palette }: { orderId: string; palette: Palette }) {
+function TopHeader({ orderId, palette, isNewOrder }: { orderId: string; palette: Palette; isNewOrder: boolean }) {
   const circle = {
     width: 38,
     height: 38,
@@ -315,11 +360,7 @@ function TopHeader({ orderId, palette }: { orderId: string; palette: Palette }) 
       <Pressable
         onPress={() => {
           Haptics.light();
-          if (router.canPop()) {
-            router.pop();
-          } else {
-            router.go(RouteNames.home);
-          }
+          leaveOrderDetails({ isNewOrder });
         }}
       >
         <View style={circle}>
@@ -336,23 +377,8 @@ function TopHeader({ orderId, palette }: { orderId: string; palette: Palette }) 
         </Text>
       </View>
 
-      {/* Support Headset Button */}
-      <ChatUnreadBadge
-        orderId={orderId}
-        peerRole="ADMIN"
-        child={
-          <Pressable
-            onPress={() => {
-              Haptics.light();
-              void router.push(RouteNames.chat, new ChatArgs({ orderId, peerName: 'Support', peerRole: 'ADMIN' }));
-            }}
-          >
-            <View style={circle}>
-              <Icon name="headset_mic_outlined" color={AppColors.primary} size={20} />
-            </View>
-          </Pressable>
-        }
-      />
+      {/* Keeps the title centred; support is in the Need help card below. */}
+      <View style={{ width: 38 }} />
     </View>
   );
 }
@@ -668,7 +694,7 @@ function AnnouncementBanner({ order, palette }: { order: OrderModel | null; pale
  * `delivery_drop_otp` and serves it from `GET /food/orders/:orderId/drop-otp`;
  * without this card the rider asked for a code the customer could not read.
  */
-function HandoverOtpCard({ order, otp, palette }: { order: OrderModel | null; otp: string | null; palette: Palette }) {
+export function HandoverOtpCard({ order, otp, palette }: { order: OrderModel | null; otp: string | null; palette: Palette }) {
   if (order == null || !order.showDropOtp) return null;
 
   return (
@@ -1066,26 +1092,6 @@ function RestaurantDetailsCard({
         </Pressable>
       </View>
 
-      {/* View Details Button */}
-      <Pressable
-        onPress={() => {
-          Haptics.light();
-          void router.push(`/orders/details/${orderId}`);
-        }}
-      >
-        <View
-          style={{
-            paddingHorizontal: 12,
-            paddingVertical: 7,
-            backgroundColor: palette.bg(Colors.white),
-            borderRadius: 12,
-            borderWidth: 1.2,
-            borderColor: AppColors.primary,
-          }}
-        >
-          <Text style={{ fontSize: 11.5, fontWeight: '800', color: AppColors.primary }}>View Details</Text>
-        </View>
-      </Pressable>
     </View>
   );
 }

@@ -306,7 +306,8 @@ export class RestaurantModel {
       json['pureVeg'] === true ||
       json['veg'] === true ||
       json['isVegOnly'] === true ||
-      (json['category'] != null && str(json['category']).toLowerCase().includes('veg')) ||
+      // Exact match: a "Non-Veg" category also contains "veg".
+      ['veg', 'pure veg'].includes(str(json['category'] ?? '').trim().toLowerCase()) ||
       (json['foodType'] != null && str(json['foodType']).toLowerCase() === 'veg');
     const isFreeDeliv =
       json['isFreeDelivery'] === true || json['freeDelivery'] === true || _numOrNull(json['deliveryFee']) === 0.0;

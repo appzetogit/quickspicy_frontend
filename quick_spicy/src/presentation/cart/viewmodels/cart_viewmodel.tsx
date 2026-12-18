@@ -127,6 +127,13 @@ export class CartViewModel extends Notifier<CartState> {
 
   build(): CartState {
     void Promise.resolve().then(() => this.loadFromLocal());
+    // The server keeps carts per user; this phone-local copy must not follow
+    // the device into the next account (QA #227). Signing out, or a different
+    // account signing in, wipes it locally without touching the server's cart.
+    this.ref.listen(authViewModelProvider, (previous, next) => {
+      const was = previous?.value?.id ?? null;
+      if (was != null && was !== (next.value?.id ?? null)) this.wipeLocal();
+    });
     this.ref
       .read(orderRemoteDataSourceProvider)
       .getMaxItemQuantity()
@@ -392,6 +399,13 @@ export class CartViewModel extends Notifier<CartState> {
     this.state = this.state.copyWith({ items: newItems });
 
     this.syncToServer();
+  }
+
+  /** Drops every cart on this phone; no server sync (that cart belongs to the old account). */
+  private wipeLocal() {
+    this.lastRestaurantId = null;
+    this.state = new CartState();
+    void this.persistToLocal();
   }
 
   /** Empties the active cart only; carts at other restaurants are kept. */

@@ -6,8 +6,12 @@ import { CategoryModel } from '../domain/category_model';
 export class CategoryRepository {
   constructor(private readonly _dio: Dio) {}
 
-  async list(): Promise<CategoryModel[]> {
-    const response = await this._dio.get('/food/restaurant/categories');
+  /**
+   * `compact: true` is the dish form's picker list: every approved category the
+   * restaurant may use (admin/global ones included), already diet-filtered.
+   */
+  async list({ compact = false }: { compact?: boolean } = {}): Promise<CategoryModel[]> {
+    const response = await this._dio.get('/food/restaurant/categories', compact ? { params: { compact: true } } : undefined);
     const data = response.data as Record<string, any>;
     const list: any[] = (data['categories'] as any[] | undefined) ?? [];
     return list.map((e) => CategoryModel.fromJson(e as Record<string, any>));

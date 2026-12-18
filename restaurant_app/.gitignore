@@ -1,8 +1,12 @@
 node_modules/
 .expo/
 dist/
-android/
-ios/
+/android/
+/ios/
 *.jks
 *.keystore
 .env
+
+# Build output of the local native modules (their source is tracked).
+modules/*/android/build/
+modules/*/android/.cxx/

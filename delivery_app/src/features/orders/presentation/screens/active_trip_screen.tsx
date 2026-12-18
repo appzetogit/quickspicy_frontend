@@ -5,6 +5,7 @@ import {
   FlatList,
   Linking,
   PanResponder,
+  type PanResponderGestureState,
   Platform,
   Pressable,
   ScrollView,
@@ -225,6 +226,9 @@ function orderDayLabel(date: Date | null | undefined): string {
 
 type TripAction = { label: string; icon: string; action: () => Promise<void> };
 
+/** "Reached restaurant" / "Reached customer" unlock only this close (metres), as the server requires. */
+const REACH_RADIUS_M = 50;
+
 /** Mutable per-screen fields (the Dart State's instance fields). */
 interface TripFields {
   routePoints: LatLng[];
@@ -260,6 +264,8 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
   const confettiRef = useRef<ConfettiCannon | null>(null);
   const mountedRef = useRef(true);
   const [, rerender] = useReducer((x: number) => x + 1, 0);
+  // The store pin's photo has drawn; the marker can stop re-snapshotting.
+  const [pinPhotoReady, setPinPhotoReady] = useState(false);
   const locationService = ref.read(locationServiceProvider);
 
   const s = useRef<TripFields>({
@@ -315,6 +321,29 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
   };
 
   /**
+   * Why "Reached" is locked on this leg, or null when the rider may tap it.
+   * It unlocks only within REACH_RADIUS_M of the restaurant / customer by the
+   * live GPS, and the server checks the same position again. A place with no
+   * pin is not checked by the server either, so it is not locked here.
+   */
+  const reachLock = (order: DeliveryOrder): string | null => {
+    const phase = order.currentPhase;
+    if (phase !== 'en_route_to_pickup' && phase !== 'en_route_to_delivery') return null;
+    const dest = phase === 'en_route_to_pickup' ? order.store.location : order.deliveryAddress.location;
+    if (dest == null) return null;
+    const pos = liveAt();
+    if (pos == null) return 'Waiting for your GPS location…';
+    const m = distanceBetween(pos.lat, pos.lng, dest.lat, dest.lng);
+    return m > REACH_RADIUS_M ? `You are ${Math.round(m)} m away · unlocks within ${REACH_RADIUS_M} m` : null;
+  };
+
+  /** The rider's live position, sent with the "Reached" tap. */
+  const liveAt = (): { lat: number; lng: number } | null => {
+    const pos = (s.streamPos ?? locationService.lastPosition) as TripPosition | null | undefined;
+    return pos == null ? null : { lat: pos.latitude, lng: pos.longitude };
+  };
+
+  /**
    * Arrival clock time, or `—` while the route call has not answered. The
    * fallback used to be a flat 15 minutes, which read as a real ETA.
    */
@@ -326,16 +355,17 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
   };
 
   /**
-   * Minutes to the current stop: the routed figure; else, once the food is
-   * on board, the server's delivery ETA; else the straight-line distance at
-   * city speed, marked "~". Null only with no route, no ETA and no GPS fix.
+   * Minutes to the current stop. Once the food is on board: the server's
+   * delivery ETA (estimatedDeliveryAt / etaMinutes) — the same figure the
+   * customer, the offer card and Order Details show. Otherwise the routed
+   * figure; else the straight-line distance at city speed, marked "~". Null
+   * only with no route, no ETA and no GPS fix.
    */
   const legEta = (order: DeliveryOrder): { mins: number; approx: boolean } | null => {
+    const serverEta = order.isPickupPhase ? null : order.eta;
+    if (serverEta != null && !serverEta.approx) return serverEta;
     if (s.etaMins != null) return { mins: Math.round(s.etaMins), approx: false };
-    if (!order.isPickupPhase) {
-      const e = order.eta;
-      if (e != null) return e;
-    }
+    if (serverEta != null) return serverEta;
     let km = distanceToDestinationKm();
     const pos = locationService.lastPosition as TripPosition | null | undefined;
     const dest = order.activeDestination;
@@ -515,7 +545,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
         return {
           label: 'Reached Restaurant',
           icon: 'storefront_outlined',
-          action: () => runAction(() => controller.reachedPickup(order.id)),
+          action: () => runAction(() => controller.reachedPickup(order.id, liveAt())),
         };
       case 'at_pickup':
         return { label: 'Confirm Pickup', icon: 'check_circle_outline', action: () => confirmPickup(order) };
@@ -523,7 +553,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
         return {
           label: 'Reached Customer',
           icon: 'flag_outlined',
-          action: () => runAction(() => controller.reachedDrop(order.id)),
+          action: () => runAction(() => controller.reachedDrop(order.id, liveAt())),
         };
       case 'at_drop':
         if (order.dropOtpRequired && !order.dropOtpVerified) {
@@ -1084,6 +1114,8 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
           <Marker
             identifier="trip_destination"
             coordinate={s.routeDestination}
+            // A remote photo draws after the first snapshot of the marker view.
+            tracksViewChanges={isPickupPhase && order.store.displayImage != null && !pinPhotoReady}
             anchor={{ x: 0.5, y: 1 }}
             onPress={
               isPickupPhase && hasGalleryImages
@@ -1094,7 +1126,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
                 : undefined
             }
           >
-            <CutleryMarker />
+            <CutleryMarker photo={isPickupPhase ? order.store.displayImage : null} onPhotoLoaded={() => setPinPhotoReady(true)} />
           </Marker>
         ) : null}
         {pos != null ? (
@@ -1154,6 +1186,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
 
   const buildBottomCard = (isPickupPhase: boolean, sheet: SheetScrollProps) => {
     const action = actionFor(order);
+    const lock = reachLock(order);
     const name = isPickupPhase
       ? order.store.name.length > 0
         ? order.store.name
@@ -1277,13 +1310,15 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
           </View>
           <View style={{ height: h(14) }} />
 
-          {/* 4. Action Buttons Row (Call Restaurant, Message, Reached Restaurant CTA) */}
+          {/* 4. Action Buttons Row (Call Restaurant / Customer, Message, CTA) */}
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Pressable onPress={() => void dial(isPickupPhase ? (order.store.phone ?? '') : order.customerPhone)}>
               <View style={outlinedTile}>
                 {circleIcon('phone_outlined', r(6), sp(16))}
                 <View style={{ height: h(4) }} />
-                <Text style={{ fontWeight: '700', fontSize: sp(10), color: Colors.black87 }}>Call Restaurant</Text>
+                <Text style={{ fontWeight: '700', fontSize: sp(10), color: Colors.black87 }}>
+                  {isPickupPhase ? 'Call Restaurant' : 'Call Customer'}
+                </Text>
               </View>
             </Pressable>
             <View style={{ width: w(8) }} />
@@ -1302,7 +1337,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
             <View style={{ width: w(8) }} />
             <Pressable
               style={{ flex: 1 }}
-              disabled={s.isActionLoading}
+              disabled={s.isActionLoading || lock != null}
               onPress={() => {
                 HapticService.light();
                 void action?.action();
@@ -1315,10 +1350,10 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
                     alignItems: 'center',
                     paddingHorizontal: w(14),
                     paddingVertical: h(10),
-                    backgroundColor: AppColors.primaryDark,
+                    backgroundColor: lock != null ? Colors.grey500 : AppColors.primaryDark,
                     borderRadius: r(14),
                   },
-                  shadow(AppColors.primaryDark, 0.3, 10, 4),
+                  lock != null ? null : shadow(AppColors.primaryDark, 0.3, 10, 4),
                 ]}
               >
                 <View style={{ flex: 1 }}>
@@ -1327,7 +1362,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
                   </Text>
                   <View style={{ height: h(2) }} />
                   <Text style={{ fontSize: sp(10), color: withAlpha(Colors.white, 0.8) }}>
-                    {isPickupPhase ? 'Verify & pick up order' : 'Deliver to customer'}
+                    {lock ?? (isPickupPhase ? 'Verify & pick up order' : 'Deliver to customer')}
                   </Text>
                 </View>
                 <Icon name="chevron_right_rounded" color={Colors.white} size={sp(24)} />
@@ -1648,8 +1683,8 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
                 {storeAddress}
               </Text>
             </View>
-            <View style={{ width: w(8) }} />
-            {viewDetailsButton()}
+            {/* No "View Details" here: the "Items to pick up" header below
+                opens the same sheet, and two of them read as a duplicate. */}
           </View>
           <View style={{ height: h(14) }} />
 
@@ -1840,6 +1875,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
   };
 
   const buildOnTheWayScreen = () => {
+    const dropLock = reachLock(order);
     const storeName = order.store.name.length > 0 ? order.store.name : 'Pickup store';
     const storeAddress = order.store.address.length > 0 ? order.store.address : 'Address not provided';
     const customerName = order.customerName.length > 0 ? order.customerName : 'Customer';
@@ -2174,7 +2210,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
 
                 {/* Reached Customer Location Main Swipe CTA Button */}
                 <CtaButton
-                  disabled={s.isActionLoading}
+                  disabled={s.isActionLoading || dropLock != null}
                   onPress={() => {
                     HapticService.light();
                     void reachDropoff(order);
@@ -2198,7 +2234,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
                       Reached Customer Location
                     </Text>
                     <Text style={{ fontSize: sp(11), color: withAlpha(Colors.white, 0.8) }}>
-                      Swipe right to continue
+                      {dropLock ?? 'Swipe right to continue'}
                     </Text>
                   </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -2227,7 +2263,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
   };
 
   async function reachDropoff(order: DeliveryOrder): Promise<void> {
-    await runAction(() => ref.read(ordersControllerProvider.notifier).reachedDrop(order.id));
+    await runAction(() => ref.read(ordersControllerProvider.notifier).reachedDrop(order.id, liveAt()));
   }
 
   const buildPhaseScreen = (): React.ReactNode => {
@@ -2320,10 +2356,13 @@ interface SheetScrollProps {
   onScroll: (e: { nativeEvent: { contentOffset: { y: number } } }) => void;
   scrollEventThrottle: number;
   bounces: boolean;
+  scrollEnabled: boolean;
 }
 
 const SHEET_MIN = 0.16;
-const SHEET_INITIAL = 0.58;
+// Starts lowered so the map shows; an arrow on the handle says it pulls up.
+const SHEET_INITIAL = 0.16;
+const SHEET_MID = 0.58;
 const SHEET_MAX = 0.92;
 const SHEET_SNAPS = [0.16, 0.58, 0.92];
 
@@ -2343,33 +2382,63 @@ function DraggableDetailSheet({ builder }: { builder: (sheet: SheetScrollProps) 
   const current = useRef(SHEET_INITIAL);
   const start = useRef(SHEET_INITIAL);
   const scrollY = useRef(0);
+  // The content scrolls only once the sheet is fully open. Before that the
+  // drag belongs to the sheet: Android's native ScrollView otherwise took the
+  // touch, the sheet never moved, and the map stayed covered.
+  const [atMax, setAtMax] = useState(false);
+  const [atMin, setAtMin] = useState(true);
+  const snapTo = (target: number) => {
+    current.current = target;
+    setAtMax(target >= SHEET_MAX - 0.001);
+    setAtMin(target <= SHEET_MIN + 0.001);
+    Animated.timing(size, { toValue: target, duration: 200, useNativeDriver: false }).start();
+  };
 
+  const drag = {
+    onPanResponderGrant: () => {
+      size.stopAnimation();
+      start.current = current.current;
+    },
+    onPanResponderMove: (_: unknown, g: PanResponderGestureState) => {
+      const v = Math.min(SHEET_MAX, Math.max(SHEET_MIN, start.current - g.dy / parentHRef.current));
+      current.current = v;
+      size.setValue(v);
+    },
+    onPanResponderRelease: (_: unknown, g: PanResponderGestureState) => {
+      // A tap on the handle: lowered opens to the middle, otherwise lowers.
+      if (Math.abs(g.dy) < 6 && Math.abs(g.dx) < 6) {
+        snapTo(current.current <= SHEET_MIN + 0.001 ? SHEET_MID : SHEET_MIN);
+        return;
+      }
+      // Flings carry towards the next snap in their direction.
+      const projected = current.current - (g.vy * 0.25 * 1000) / parentHRef.current;
+      let target = SHEET_SNAPS[0];
+      for (const snap of SHEET_SNAPS) {
+        if (Math.abs(snap - projected) < Math.abs(target - projected)) target = snap;
+      }
+      snapTo(target);
+    },
+    onPanResponderTerminationRequest: () => false,
+  };
+
+  // Anywhere on the sheet: a vertical drag, unless the open sheet's content
+  // is mid-scroll.
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, g) =>
         Math.abs(g.dy) > 6 &&
         Math.abs(g.dy) > Math.abs(g.dx) &&
         ((g.dy < 0 && current.current < SHEET_MAX - 0.001) || (g.dy > 0 && scrollY.current <= 0)),
-      onPanResponderGrant: () => {
-        size.stopAnimation();
-        start.current = current.current;
-      },
-      onPanResponderMove: (_, g) => {
-        const v = Math.min(SHEET_MAX, Math.max(SHEET_MIN, start.current - g.dy / parentHRef.current));
-        current.current = v;
-        size.setValue(v);
-      },
-      onPanResponderRelease: (_, g) => {
-        // Flings carry towards the next snap in their direction.
-        const projected = current.current - (g.vy * 0.25 * 1000) / parentHRef.current;
-        let target = SHEET_SNAPS[0];
-        for (const snap of SHEET_SNAPS) {
-          if (Math.abs(snap - projected) < Math.abs(target - projected)) target = snap;
-        }
-        current.current = target;
-        Animated.timing(size, { toValue: target, duration: 200, useNativeDriver: false }).start();
-      },
-      onPanResponderTerminationRequest: () => false,
+      ...drag,
+    }),
+  ).current;
+
+  // The handle strip: always the sheet's.
+  const grab = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      ...drag,
     }),
   ).current;
 
@@ -2380,6 +2449,7 @@ function DraggableDetailSheet({ builder }: { builder: (sheet: SheetScrollProps) 
     },
     scrollEventThrottle: 16,
     bounces: false,
+    scrollEnabled: atMax,
   };
 
   return (
@@ -2389,6 +2459,31 @@ function DraggableDetailSheet({ builder }: { builder: (sheet: SheetScrollProps) 
         style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: Animated.multiply(size, parentH) }}
       >
         {builder(sheet)}
+        {/* A grab strip over the handle: drags the sheet even when it is fully
+            open and the content has the scroll. */}
+        <View {...grab.panHandlers} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 36 }} />
+        {/* Lowered: a round arrow on the sheet's edge says it pulls up (tap works too). */}
+        {atMin && (
+          <View
+            {...grab.panHandlers}
+            style={[
+              {
+                position: 'absolute',
+                top: -22,
+                alignSelf: 'center',
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                backgroundColor: Colors.white,
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+              shadow(Colors.black, 0.15, 8, 2),
+            ]}
+          >
+            <Icon name="keyboard_arrow_up_rounded" size={28} color={AppColors.primary} />
+          </View>
+        )}
       </Animated.View>
     </View>
   );
@@ -2473,7 +2568,8 @@ function FallbackFoodPlaceholder() {
 const MARKER_SCALE = 0.6;
 
 /** Store pin (was a canvas-rendered bitmap; drawn as an SVG marker view). */
-function CutleryMarker() {
+function CutleryMarker({ photo = null, onPhotoLoaded }: { photo?: string | null; onPhotoLoaded?: () => void } = {}) {
+  const [photoFailed, setPhotoFailed] = useState(false);
   const W = 100 * MARKER_SCALE;
   const H = 120 * MARKER_SCALE;
   const iconSize = 40 * MARKER_SCALE;
@@ -2502,6 +2598,26 @@ function CutleryMarker() {
       >
         <Icon name="restaurant_rounded" size={iconSize} color={Colors.white} />
       </View>
+      {/* The restaurant's photo in the pin, so the rider knows the shop. */}
+      {photo != null && photo.length > 0 && !photoFailed && (
+        <Image
+          source={{ uri: photo }}
+          style={{
+            position: 'absolute',
+            left: (50 - 35) * MARKER_SCALE,
+            top: (50 - 35) * MARKER_SCALE,
+            width: 70 * MARKER_SCALE,
+            height: 70 * MARKER_SCALE,
+            borderRadius: 35 * MARKER_SCALE,
+          }}
+          contentFit="cover"
+          onLoad={onPhotoLoaded}
+          onError={() => {
+            setPhotoFailed(true);
+            onPhotoLoaded?.();
+          }}
+        />
+      )}
     </View>
   );
 }

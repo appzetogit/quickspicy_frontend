@@ -67,12 +67,13 @@ import { OrderBillScreen } from '../orders/screens/order_bill_screen';
 import { RestaurantInfoScreen } from '../restaurant/screens/restaurant_info_screen';
 
 /** Profile tab guard: a signed-out visitor is sent to log in. */
-function ProfileRoute({ state }: { state: GoRouterState }) {
+function ProfileRoute(_: { state: GoRouterState }) {
   const auth = useWatch(authViewModelProvider);
   const guest = auth.hasValue && auth.value == null;
   useEffect(() => {
-    if (guest) router.go(buildLocation(RouteNames.login, { from: state.matchedLocation }));
-  }, [guest, state.matchedLocation]);
+    // No `from`: logging in from the account tab lands on home (QA #197).
+    if (guest) router.go(RouteNames.login);
+  }, [guest]);
   if (guest) return null;
   return <ProfileScreen />;
 }
@@ -155,7 +156,12 @@ export const appRoutes: RouteDef[] = [
   {
     name: 'orderTracking',
     path: '/orders/track/:id',
-    build: (s) => <OrderTrackingScreen orderId={s.pathParameters['id'] ?? ''} />,
+    build: (s) => (
+      <OrderTrackingScreen
+        orderId={s.pathParameters['id'] ?? ''}
+        isNewOrder={s.uri.queryParameters['isNewOrder'] === 'true'}
+      />
+    ),
   },
   {
     name: 'orderDelivered',

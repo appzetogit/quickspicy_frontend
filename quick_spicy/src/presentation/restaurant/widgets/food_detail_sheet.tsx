@@ -141,10 +141,14 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
   })();
 
   /**
-   * The cart line's quantity, or one when the dish is not in the cart yet —
-   * that being exactly what the Add to Cart button is about to put there.
+   * A size or add-on picked here: the button adds that as its own cart line,
+   * even with the dish already in the cart, so a second size / an add-on can
+   * be added (QA #34, #113). Otherwise, once in the cart, it is just "Done"
+   * and the total shows the cart's quantity.
    */
-  const _effectiveQuantity = _quantityInCart > 0 ? _quantityInCart : 1;
+  const _customising = variant != null || Object.values(addonCounts).some((c) => c > 0);
+  const _addsLine = _quantityInCart === 0 || _customising;
+  const _effectiveQuantity = _addsLine ? 1 : _quantityInCart;
   const _finalTotal = (_itemPrice + _addonsTotal) * _effectiveQuantity;
 
   const _hasAddons = rid.length > 0 && dishAddons.length > 0;
@@ -471,7 +475,7 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
     // Already in the cart: the stepper above sets the quantity, so this
     // button just closes the sheet. It used to add one more on every
     // tap — a second, hidden way to change the quantity.
-    if (_countInCart(ref.read(cartViewModelProvider)) > 0) {
+    if (!_customising && _countInCart(ref.read(cartViewModelProvider)) > 0) {
       close();
       return;
     }
@@ -501,6 +505,9 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
       ref,
     });
     if (!added) return; // refused, and the reason is already on screen
+    // Back to a clean pick, so the next tap reads "Done" rather than adding again.
+    setVariant(null);
+    setAddonCounts({});
     AppSnackbar.success(`${food.name} added to cart`);
     onAdded?.();
   };
@@ -541,7 +548,7 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
           }}
         >
           <Text style={{ fontSize: 14, fontWeight: '900', color: Colors.white }}>
-            {_quantityInCart > 0 ? 'Done' : 'Add to Cart'}
+            {_addsLine ? 'Add to Cart' : 'Done'}
           </Text>
           <View style={{ width: 8 }} />
           <View style={{ width: 1, height: 14, backgroundColor: withAlpha(palette.bg(Colors.white), 0.4) }} />
@@ -595,7 +602,7 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
         {_quantityInCart > 0 && quantitySection}
 
         {/* Section 1b: sizes (Small/Medium/Large). */}
-        {_variants.length > 0 && _quantityInCart === 0 && (
+        {_variants.length > 0 && (
           <>
             <View style={{ height: 4 }} />
             {variantsSection}

@@ -353,6 +353,15 @@ function OrdersBody({
         />
       );
     }
+    // Still fetching: "No orders yet" here read as an empty history until the
+    // first order popped in (QA #234).
+    if (state.isLoading && state.orders.length === 0) {
+      return (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={AppColors.primary} />
+        </View>
+      );
+    }
     if (state.error != null) {
       return (
         <SimpleEmptyState

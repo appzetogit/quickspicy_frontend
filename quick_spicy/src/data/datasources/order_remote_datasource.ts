@@ -367,6 +367,11 @@ export class OrderRemoteDataSource {
     return this._client.getText(ApiPaths.orderInvoiceHtml(orderId));
   }
 
+  /** The same bill as a PDF (`GET /food/orders/:id/invoice.pdf`), base64. */
+  getInvoicePdfBase64(orderId: string): Promise<string> {
+    return this._client.getBase64(ApiPaths.orderInvoicePdf(orderId));
+  }
+
   /**
    * Call when the user dismisses the Razorpay sheet, so abandoned checkouts
    * don't linger as ghost orders. Only valid while `pending_payment`.
@@ -435,14 +440,27 @@ export class OrderRemoteDataSource {
   }
 
   /** `GET /food/orders` — `{ data: [...], meta: {...} }` */
-  async getOrderModels({ page = 1, limit = 50 }: { page?: number; limit?: number } = {}): Promise<{
+  async getOrderModels({
+    page = 1,
+    limit = 50,
+    onCache,
+  }: {
+    page?: number;
+    limit?: number;
+    /** Fires at once with the last copy of this page, if any, before the network answers. */
+    onCache?: (orders: OrderModel[]) => void;
+  } = {}): Promise<{
     orders: OrderModel[];
     totalPages: number;
     totalOrders: number;
     activeCount: number | null;
     pastCount: number | null;
   }> {
-    const result = await this.getOrders({ page, limit });
+    const result = await this.getOrders({
+      page,
+      limit,
+      onCache: onCache == null ? undefined : (cached) => onCache(cached.orders.map((o) => OrderModel.fromApi(o))),
+    });
     return {
       orders: result.orders.map((o) => OrderModel.fromApi(o)),
       totalPages: result.totalPages,
@@ -452,7 +470,15 @@ export class OrderRemoteDataSource {
     };
   }
 
-  async getOrders({ page = 1, limit = 50 }: { page?: number; limit?: number } = {}): Promise<{
+  async getOrders({
+    page = 1,
+    limit = 50,
+    onCache,
+  }: {
+    page?: number;
+    limit?: number;
+    onCache?: (cached: { orders: Record<string, any>[] }) => void;
+  } = {}): Promise<{
     orders: Record<string, any>[];
     totalPages: number;
     totalOrders: number;
@@ -462,7 +488,23 @@ export class OrderRemoteDataSource {
     const data = await this._client.get<any>(ApiPaths.orders, {
       query: { page, limit },
       cacheTtl: ApiClient.keepForOffline,
+      onCache: onCache == null ? undefined : (cached) => onCache({ orders: OrderRemoteDataSource._ordersOf(cached) }),
     });
+    return OrderRemoteDataSource._parseOrders(data);
+  }
+
+  private static _ordersOf(data: any): Record<string, any>[] {
+    const list = Array.isArray(data) ? data : isMap(data) && Array.isArray(data['data']) ? data['data'] : [];
+    return (list as unknown[]).filter(isMap);
+  }
+
+  private static _parseOrders(data: any): {
+    orders: Record<string, any>[];
+    totalPages: number;
+    totalOrders: number;
+    activeCount: number | null;
+    pastCount: number | null;
+  } {
     if (Array.isArray(data)) {
       const list = (data as unknown[]).filter(isMap);
       return {

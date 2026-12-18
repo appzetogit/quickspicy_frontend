@@ -330,7 +330,7 @@ export function IncomingOrderDialog({ orderId }: IncomingOrderDialogProps) {
                 <>
                   <Icon name="check_circle" size={20} color={Colors.white} />
                   <View style={{ width: 8 }} />
-                  <Text style={{ fontWeight: '700', fontSize: 16, color: Colors.white }}>Accept</Text>
+                  <Text style={{ fontWeight: '700', fontSize: 15, color: Colors.white }}>Accept &amp; Prepare</Text>
                 </>
               )}
             </Pressable>
@@ -662,6 +662,17 @@ export function IncomingOrderDialog({ orderId }: IncomingOrderDialogProps) {
                 )}
             </>
           )}
+          {/* What the restaurant keeps (server's finance.netPayout), next to the bill (QA 241). */}
+          <View style={{ height: 8 }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Icon name="account_balance_wallet_outlined" size={18} color={Colors.green} />
+            <View style={{ width: 10 }} />
+            <Text style={{ flex: 1, color: textPrimary, fontSize: 15, fontWeight: '700' }}>Your earning</Text>
+            <Text style={{ color: Colors.green, fontSize: 16, fontWeight: '700' }}>
+              {`₹${rupees(o.finance.netPayout)}`}
+            </Text>
+            <View style={{ width: 24 }} />
+          </View>
           <View style={{ height: 14 }} />
           <View
             style={{
@@ -783,7 +794,7 @@ function AcceptButton({
 
   const clamped = remaining < 0 ? 0 : remaining;
   const fraction = totalSeconds <= 0 ? 0 : Math.min(1, Math.max(0, clamped / (totalSeconds * 1000)));
-  const label = deadline == null ? 'Accept' : `Accept (${mmss(clamped)})`;
+  const label = deadline == null ? 'Accept & Prepare' : `Accept & Prepare (${mmss(clamped)})`;
 
   return (
     <Pressable

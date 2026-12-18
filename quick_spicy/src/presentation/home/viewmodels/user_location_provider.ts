@@ -59,21 +59,22 @@ function fixWithin(accuracy: Location.Accuracy, ms: number): Promise<Position> {
 }
 
 /**
- * A fresh fix. Network (balanced) first, it is fast indoors; when that cannot
- * place the phone (location just switched on, or GPS-only mode) GPS gets a
- * turn, then whatever last fix the OS picked up meanwhile.
+ * A fresh fix. Network (balanced) and GPS are asked at the same time and the
+ * first answer wins: network is fast indoors, GPS covers a phone whose location
+ * was only just switched on. Asking them one after the other made a first-run
+ * lookup take up to 20s (QA #5). Then whatever last fix the OS picked up.
  */
 async function getCurrentPosition(): Promise<Position> {
+  const fixes = [fixWithin(Location.Accuracy.Balanced, 8000), fixWithin(Location.Accuracy.High, 12000)];
   try {
-    return await fixWithin(Location.Accuracy.Balanced, 8000);
-  } catch {
-    try {
-      return await fixWithin(Location.Accuracy.High, 12000);
-    } catch (e) {
-      const last = await Location.getLastKnownPositionAsync().catch(() => null);
-      if (last != null) return toPosition(last);
-      throw e;
-    }
+    return await new Promise<Position>((resolve, reject) => {
+      let pending = fixes.length;
+      for (const f of fixes) f.then(resolve, (e) => --pending === 0 && reject(e));
+    });
+  } catch (e) {
+    const last = await Location.getLastKnownPositionAsync().catch(() => null);
+    if (last != null) return toPosition(last);
+    throw e;
   }
 }
 

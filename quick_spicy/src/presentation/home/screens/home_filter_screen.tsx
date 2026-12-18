@@ -13,7 +13,7 @@ import { SkeletonRestaurantList } from '../../common_widgets/skeleton_loading';
 import { RouteNames } from '../../navigation/route_names';
 import { homeViewModelProvider } from '../viewmodels/home_viewmodel';
 import { nearYouViewModelProvider } from '../viewmodels/near_you_viewmodel';
-import { vegFilterProvider } from '../viewmodels/veg_filter_provider';
+import { nonVegFilterProvider, vegFilterProvider } from '../viewmodels/veg_filter_provider';
 import { RestaurantCard } from '../widgets/restaurant_card';
 import { FutureProvider, useProviderRef, useWatch, type AsyncValue, type WidgetRef } from '../../../core/state/riverpod';
 import { catalogRemoteDataSourceProvider } from '../../../di/catalog_providers';
@@ -179,6 +179,7 @@ function HomeSource({ children }: { children: (a: AsyncValue<RestaurantModel[]>)
 function Body({ args, wref: ref, textColor, secondaryTextColor, isNearYou, bottomInset, refreshControl, restaurantsAsync }: BodyProps) {
   // Home's Veg mode carries into every "View All" list.
   const vegOnly = useWatch(vegFilterProvider);
+  const nonVegOnly = useWatch(nonVegFilterProvider) && !vegOnly;
   return restaurantsAsync.when({
     loading: () => (
       <ScrollView refreshControl={refreshControl as any}>
@@ -199,7 +200,7 @@ function Body({ args, wref: ref, textColor, secondaryTextColor, isNearYou, botto
     ),
     data: (restaurants) => {
       // The category list is already the server's match; name matching would drop it.
-      const matched = (isNearYou || args.categoryId != null ? restaurants : restaurants.filter(args.matches)).filter((r) => !vegOnly || r.isPureVeg);
+      const matched = (isNearYou || args.categoryId != null ? restaurants : restaurants.filter(args.matches)).filter((r) => (vegOnly ? r.isPureVeg : nonVegOnly ? !r.isPureVeg : true));
 
       if (matched.length === 0) {
         return (

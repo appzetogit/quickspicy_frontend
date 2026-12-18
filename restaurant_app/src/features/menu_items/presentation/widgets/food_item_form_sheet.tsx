@@ -14,6 +14,7 @@ import { AppColors } from '../../../../config/theme/app_colors';
 import { ApiException } from '../../../../core/network/api_exception';
 import { categoryControllerProvider } from '../../../menu_categories/presentation/controllers/category_controller';
 import type { CategoryModel } from '../../../menu_categories/domain/category_model';
+import { categoryRepositoryProvider } from '../../../menu_categories/data/category_repository';
 import type { AddonModel } from '../../../addons/domain/addon_model';
 import { addonControllerProvider } from '../../../addons/presentation/controllers/addon_controller';
 import { showAddonFormSheet } from '../../../addons/presentation/widgets/addon_form_sheet';
@@ -218,9 +219,23 @@ export function FoodItemFormSheet({ existing }: FoodItemFormSheetProps) {
   const isVeg = isPureVeg ? true : isVegState;
 
   const categoriesAsync = useWatch(categoryControllerProvider);
+  // The picker's own list, fetched fresh on open (compact=true): the cached
+  // management list was loaded once per session, so categories the admin made
+  // later never showed here (QA 24). The cached list shows until it arrives.
+  const [pickerCategories, setPickerCategories] = useState<CategoryModel[] | null>(null);
+  useEffect(() => {
+    ref
+      .read(categoryRepositoryProvider)
+      .list({ compact: true })
+      .then((list) => {
+        if (mountedRef.current) setPickerCategories(list);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Same rule as the backend (restaurantFood.service resolveCategoryForRestaurant):
   // a pure-veg restaurant can use Veg and Both categories, never Non-Veg ones.
-  const approvedCategories = (categoriesAsync.value ?? []).filter(
+  const approvedCategories = (pickerCategories ?? categoriesAsync.value ?? []).filter(
     (c) =>
       c.isApproved &&
       c.isActive &&

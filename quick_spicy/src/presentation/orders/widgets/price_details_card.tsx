@@ -104,7 +104,7 @@ export function PriceDetailsCard({ order }: { order: OrderModel }) {
 
       {order.platformFee > 0 && (
         <BillRow
-          label="Platform fee with GST"
+          label="Platform fee"
           value={`₹${order.platformFee.toFixed(2)}`}
           valColor={primaryTextColor}
           labelColor={secondaryTextColor}

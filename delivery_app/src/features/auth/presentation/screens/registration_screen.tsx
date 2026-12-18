@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, View, type TextInput as RNTextInput } from 'react-native';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,6 +16,7 @@ import { AppColors } from '../../../../core/theme/app_colors';
 import { indianPhone } from '../../../../core/utils/indian_phone';
 import { ReferralTrackingService } from '../../../../core/services/referral_tracking_service';
 import { dioProvider } from '../../../../core/network/dio_client';
+import { tokenStorageProvider } from '../../../../core/storage/token_storage';
 import { authControllerProvider, RegistrationExpiredError } from '../../application/auth_controller';
 
 /** A picked image (Dart `File`). */
@@ -40,10 +41,13 @@ const digitsOf = (raw: string) => raw.replace(/\D/g, '');
  * upload — photos included — has already gone over the wire.
  */
 const panPattern = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
-const aadhaarPattern = /^[0-9]{12}$/;
-const licensePattern = /^[A-Z]{2}[0-9A-Z]{8,16}$/;
-/** Indian DL: state code + 2-digit RTO code, then year + serial (e.g. MH1420110062821). */
-const indianLicensePattern = /^[A-Z]{2}[0-9]{2}[0-9A-Z]{9,14}$/;
+/** 12 digits (server rule); UIDAI never issues numbers starting 0 or 1. */
+const aadhaarPattern = /^[2-9][0-9]{11}$/;
+/**
+ * Indian DL: state code + 2-digit RTO code + 11-12 more (e.g. MH1420110062821),
+ * i.e. 2 letters + 13-14 alphanumerics — inside the server's 2 letters + 8-16.
+ */
+const licensePattern = /^[A-Z]{2}[0-9]{2}[0-9A-Z]{11,12}$/;
 /** Indian registration: MH12AB1234 / DL3CAB1234, or Bharat series 22BH1234AB. */
 const vehiclePattern = /^(?:[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{4}|[0-9]{2}BH[0-9]{4}[A-Z]{1,2})$/;
 const ifscPattern = /^[A-Z]{4}0[A-Z0-9]{6}$/;
@@ -59,20 +63,31 @@ export const validators = {
   name: (v: string) =>
     v.trim().length === 0
       ? 'Enter your full name'
-      : v.trim().length < 3 || !namePattern.test(v.trim())
+      : v.trim().length < 3 || v.trim().length > 100 || !namePattern.test(v.trim())
         ? 'Name should have at least 3 letters (no digits or symbols)'
         : null,
   phone: (v: string) => (phonePattern.test(digitsOf(v)) ? null : 'Enter a valid 10-digit mobile number'),
   city: (v: string) => (v.trim().length === 0 ? 'Enter your city' : null),
-  aadhar: (v: string) => (aadhaarPattern.test(digitsOf(v)) ? null : 'Aadhaar must be exactly 12 digits'),
+  aadhar: (v: string) =>
+    aadhaarPattern.test(digitsOf(v)) ? null : 'Aadhaar must be 12 digits and cannot start with 0 or 1',
   pan: (v: string) => (panPattern.test(v.trim().toUpperCase()) ? null : 'PAN should look like ABCDE1234F'),
   license: (v: string) =>
-    indianLicensePattern.test(normLicense(v)) && licensePattern.test(normLicense(v))
-      ? null
-      : 'Licence should look like MH1420110062821',
+    licensePattern.test(normLicense(v)) ? null : 'Licence should look like MH1420110062821',
   vehicleNumber: (v: string) => (vehiclePattern.test(normVehicle(v)) ? null : 'Vehicle number should look like MH12AB1234'),
   bankAccount: (v: string) => (accountPattern.test(v.trim()) ? null : 'Account number must be 9 to 18 digits'),
   bankIfsc: (v: string) => (ifscPattern.test(v.trim().toUpperCase()) ? null : 'IFSC should look like SBIN0001234'),
+  bankHolder: (v: string) =>
+    v.trim().length === 0
+      ? 'Enter the account holder name'
+      : v.trim().length > 100 || !namePattern.test(v.trim())
+        ? 'Use letters only, as printed on your passbook'
+        : null,
+  bankConfirm: (confirm: string, account: string) =>
+    confirm.trim().length === 0
+      ? 'Re-enter the account number'
+      : confirm.trim() !== account.trim()
+        ? 'Account numbers do not match'
+        : null,
 };
 
 type KycSection = 'personal' | 'aadhaar' | 'pan' | 'license' | 'vehicle' | 'bank' | 'selfie';
@@ -95,40 +110,14 @@ function kycErrors(
   put(
     'bank',
     first(
+      validators.bankHolder(f.bankHolder),
       validators.bankAccount(f.bankAccount),
-      f.bankAccountConfirm.trim() !== f.bankAccount.trim() && 'Account numbers do not match',
+      validators.bankConfirm(f.bankAccountConfirm, f.bankAccount),
       validators.bankIfsc(f.bankIfsc),
     ),
   );
   put('selfie', photos.selfie ? null : 'Take a selfie to verify your identity');
   return out;
-}
-
-/**
- * First problem found, or null when the form is good to send. Every field
- * is optional to the backend *unless* non-empty, so each check is skipped
- * for a blank value.
- */
-function formatError({
-  pan,
-  aadhaar,
-  license,
-  email,
-}: {
-  pan: string;
-  aadhaar: string;
-  license: string;
-  email: string;
-}): string | null {
-  if (pan.length > 0 && !panPattern.test(pan)) return 'PAN should look like ABCDE1234F.';
-  if (aadhaar.length > 0 && !aadhaarPattern.test(aadhaar)) return 'Aadhaar should be exactly 12 digits.';
-  if (license.length > 0 && !licensePattern.test(license)) {
-    return 'Driving licence should be 2 letters followed by 8-16 letters or digits.';
-  }
-  if (email.length > 0 && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    return 'Enter a valid email address, or leave it blank.';
-  }
-  return null;
 }
 
 type FieldKey =
@@ -143,12 +132,23 @@ type FieldKey =
   | 'license'
   | 'pan'
   | 'aadhar'
+  | 'bankHolder'
   | 'bankAccount'
   | 'bankAccountConfirm'
   | 'bankIfsc'
   | 'referral';
 
 type Fields = Record<FieldKey, string>;
+
+type PhotoSlot = 'selfie' | 'aadhaar' | 'pan' | 'license' | 'rc';
+
+/** What survives the process being killed while the camera is open. */
+interface KycDraft {
+  fields: Fields;
+  photos: Partial<Record<PhotoSlot, PickedFile | null>>;
+  /** The slot the camera / gallery was opened for, to claim its pending result. */
+  pendingPick?: PhotoSlot | null;
+}
 
 const emptyFields: Fields = {
   name: '',
@@ -162,6 +162,7 @@ const emptyFields: Fields = {
   license: '',
   pan: '',
   aadhar: '',
+  bankHolder: '',
   bankAccount: '',
   bankAccountConfirm: '',
   bankIfsc: '',
@@ -198,6 +199,20 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
   const [panPhoto, setPanPhoto] = useState<PickedFile | null>(null);
   const [licensePhoto, setLicensePhoto] = useState<PickedFile | null>(null);
   const [vehicleRcPhoto, setVehicleRcPhoto] = useState<PickedFile | null>(null);
+  const photos: Record<PhotoSlot, PickedFile | null> = {
+    selfie: profilePhoto,
+    aadhaar: aadharPhoto,
+    pan: panPhoto,
+    license: licensePhoto,
+    rc: vehicleRcPhoto,
+  };
+  const photoSetters: Record<PhotoSlot, (f: PickedFile | null) => void> = {
+    selfie: setProfilePhoto,
+    aadhaar: setAadharPhoto,
+    pan: setPanPhoto,
+    license: setLicensePhoto,
+    rc: setVehicleRcPhoto,
+  };
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -211,15 +226,58 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
 
   const mounted = useRef(true);
 
+  /** Nothing is saved until the stored draft has been read back, or it would be overwritten with blanks. */
+  const draftLoaded = useRef(false);
+  const saveDraft = (pendingPick: PhotoSlot | null = null) => {
+    const draft: KycDraft = { fields: fieldsRef.current, photos, pendingPick };
+    return ref.read(tokenStorageProvider).saveKycDraft(JSON.stringify(draft)).catch(() => {});
+  };
+
   useEffect(() => {
     mounted.current = true;
-    void loadReferralCode();
-    void restorePhone();
+    void (async () => {
+      await restoreDraft();
+      draftLoaded.current = true;
+      void loadReferralCode();
+      void restorePhone();
+    })();
     return () => {
       mounted.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (draftLoaded.current) void saveDraft();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fields, profilePhoto, aadharPhoto, panPhoto, licensePhoto, vehicleRcPhoto]);
+
+  /**
+   * Android often kills the app while the camera is open; the relaunch comes
+   * back here (see AuthController.checkAuthStatus) and this puts back what was
+   * typed and picked, plus the photo that was being taken when it happened.
+   */
+  const restoreDraft = async () => {
+    try {
+      const raw = await ref.read(tokenStorageProvider).getKycDraft();
+      if (raw == null || !mounted.current) return;
+      const draft = JSON.parse(raw) as KycDraft;
+      fieldsRef.current = { ...emptyFields, ...draft.fields };
+      setFieldsState(fieldsRef.current);
+      for (const slot of Object.keys(photoSetters) as PhotoSlot[]) {
+        if (draft.photos?.[slot] != null) photoSetters[slot](draft.photos[slot]!);
+      }
+      if (draft.pendingPick != null && draft.pendingPick in photoSetters) {
+        const pending = (await ImagePicker.getPendingResultAsync())[0];
+        if (pending != null && 'canceled' in pending && !pending.canceled && pending.assets[0] != null) {
+          const a = pending.assets[0];
+          photoSetters[draft.pendingPick]({ uri: a.uri, fileName: a.fileName, mimeType: a.mimeType });
+        }
+      }
+    } catch {
+      // A corrupt draft just means starting the form again.
+    }
+  };
 
   /**
    * Recovers the verified number from, in order: the route extra, the live
@@ -252,6 +310,7 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
 
   /** With no [source], asks: take a photo or choose from the gallery. The selfie passes camera + front. */
   const pickImage = async (
+    slot: PhotoSlot,
     onPicked: (f: PickedFile) => void,
     { source, front = false }: { source?: 'gallery' | 'camera'; front?: boolean } = {},
   ) => {
@@ -266,6 +325,7 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
         ),
       }));
     if (chosen == null) return;
+    await saveDraft(slot);
     // RN: expo-image-picker has no maxWidth; quality 0.8 matches imageQuality: 80.
     let res: ImagePicker.ImagePickerResult;
     if (chosen === 'camera') {
@@ -279,6 +339,7 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
     } else {
       res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
     }
+    void saveDraft();
     const picked = res.canceled ? null : res.assets[0];
     if (picked != null) {
       onPicked({ uri: picked.uri, fileName: picked.fileName, mimeType: picked.mimeType });
@@ -296,6 +357,11 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
   const docSections: KycSection[] = ['aadhaar', 'pan', 'license', 'vehicle', 'bank', 'selfie'];
   const completedCount = docSections.filter((k) => errors[k] == null).length;
   const cardError = (k: KycSection) => (showErrors ? (errors[k] ?? null) : null);
+  const scrollRef = useRef<ScrollView>(null);
+  const cardY = useRef<Partial<Record<KycSection, number>>>({});
+  const trackY = (k: KycSection) => (e: { nativeEvent: { layout: { y: number } } }) => {
+    cardY.current[k] = e.nativeEvent.layout.y;
+  };
 
   const submit = async () => {
     const c = fieldsRef.current;
@@ -308,6 +374,8 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
           ? errors.personal
           : `Please complete the ${errorCount} highlighted item${errorCount > 1 ? 's' : ''} above.`,
       );
+      const firstBad = Object.keys(errors)[0] as KycSection;
+      scrollRef.current?.scrollTo({ y: Math.max(0, (cardY.current[firstBad] ?? 0) - h(12)), animated: true });
       if (errors.personal != null) showPersonalDetailsModal();
       return;
     }
@@ -317,12 +385,6 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
     const aadhaar = digitsOf(c.aadhar);
     const license = normLicense(c.license);
     const email = c.email.trim();
-
-    const fmtError = formatError({ pan, aadhaar, license, email });
-    if (fmtError != null) {
-      setErrorText(fmtError);
-      return;
-    }
 
     setIsSubmitting(true);
     setErrorText(null);
@@ -352,6 +414,7 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
         ...(aadhaar.length > 0 ? { aadharNumber: aadhaar } : {}),
         // The Bank Account step. These were collected on screen and never
         // sent, so Bank Details came up empty after KYC.
+        ...(c.bankHolder.trim().length > 0 ? { bankAccountHolderName: c.bankHolder.trim() } : {}),
         ...(c.bankAccount.trim().length > 0 ? { bankAccountNumber: c.bankAccount.trim() } : {}),
         ...(c.bankIfsc.trim().length > 0 ? { bankIfscCode: c.bankIfsc.trim().toUpperCase() } : {}),
         ...(c.referral.trim().length > 0 ? { ref: c.referral.trim() } : {}),
@@ -406,113 +469,112 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
   };
 
   /**
-   * Per-document keyboard, formatters and live validation.
+   * Per-document keyboard, formatters and validation.
    *
-   * The field used to be a bare TextField: letters could be typed into an
-   * Aadhaar number, length was unbounded, and the first the partner heard of
-   * it was a single error line after the whole multipart upload had gone out.
+   * "Save & Continue" used to just close the sheet, so a half-typed or wrong
+   * number (or a missing photo) was only reported on the card after Submit.
+   * It now shows every field's error, focuses the first bad one, and only
+   * closes once the field and the photo are good.
    */
-  const showDocumentUploadModal = ({
-    title,
-    labelText,
-    field,
-    photo,
-    onPhotoPicked,
-    keyboardType,
-    inputFormatters,
-    validator,
-    showPhoto = true,
-  }: {
+  type DocSheetOptions = {
     title: string;
     labelText: string;
     field: FieldKey;
-    photo: PickedFile | null;
-    onPhotoPicked: (f: PickedFile) => void;
+    slot: PhotoSlot;
     keyboardType?: 'number-pad' | 'default';
     inputFormatters?: Formatter[];
-    validator?: (value: string) => string | null;
-    /**
-     * A UPI ID or account number is typed, not photographed — asking for an
-     * image there made the sheet look incomplete with nothing to supply.
-     */
-    showPhoto?: boolean;
-  }) => {
+    validator: (value: string) => string | null;
+    photoError: string;
+  };
+
+  const showDocumentUploadModal = (opts: DocSheetOptions) => {
     void showModalBottomSheet({
       isScrollControlled: true,
       backgroundColor: Colors.white,
       borderRadius: r(20),
-      builder: (close) => (
-        <View style={{ paddingBottom: h(20), paddingLeft: w(20), paddingRight: w(20), paddingTop: h(20) }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ fontSize: sp(18), fontWeight: '800', color: AppColors.lightTextPrimary }}>{title}</Text>
-            <Pressable
-              onPress={() => close()}
-              style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Icon name="close_rounded" size={24} color={AppColors.lightTextPrimary} />
-            </Pressable>
-          </View>
-          <View style={{ height: h(12) }} />
-          <ControllerField
-            initial={fieldsRef.current[field]}
-            onChanged={(v) => setField(field, v)}
-            labelText={labelText}
-            keyboardType={keyboardType}
-            formatters={inputFormatters}
-            autoCapitalize="characters"
-            errorFor={(text) => {
-              const error = validator?.(text.trim()) ?? null;
-              // Only complain once something has been typed (or a submit was
-              // attempted) — an empty field is "not filled in yet", not "wrong".
-              return (text.trim().length > 0 || showErrorsRef.current) && error != null ? error : null;
-            }}
-          />
-          {showPhoto && (
-            <>
-              <View style={{ height: h(16) }} />
-              <Text style={{ fontSize: sp(14), fontWeight: '600', color: AppColors.lightTextPrimary }}>
-                Document Photo
-              </Text>
-              <View style={{ height: h(8) }} />
-              <Pressable
-                onPress={() =>
-                  void pickImage((file) => {
-                    onPhotoPicked(file);
-                    close();
-                  })
-                }
-                style={{
-                  width: '100%',
-                  height: h(120),
-                  backgroundColor: '#F8FAFC',
-                  borderRadius: r(12),
-                  borderWidth: 1,
-                  borderColor: AppColors.lightBorder,
-                  overflow: 'hidden',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                {photo != null ? (
-                  <Image source={{ uri: photo.uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
-                ) : (
-                  <>
-                    <Icon name="cloud_upload_outlined" size={sp(32)} color={AppColors.primary} />
-                    <View style={{ height: h(6) }} />
-                    <Text style={{ fontSize: sp(13), fontWeight: '600', color: AppColors.primary }}>
-                      Tap to upload document photo
-                    </Text>
-                  </>
-                )}
-              </Pressable>
-            </>
-          )}
-          <View style={{ height: h(20) }} />
-          <SheetButton label="Save & Continue" onPress={() => close()} />
-        </View>
-      ),
+      builder: (close) => <DocSheet close={close} {...opts} />,
     });
   };
+
+  function DocSheet({
+    close,
+    title,
+    labelText,
+    field,
+    slot,
+    keyboardType,
+    inputFormatters,
+    validator,
+    photoError,
+  }: DocSheetOptions & { close: () => void }) {
+    const [tried, setTried] = useState(false);
+    const input = useRef<RNTextInput>(null);
+    const photo = photos[slot];
+    const photoErr = tried && photo == null ? photoError : null;
+    return (
+      <View style={{ paddingBottom: h(20), paddingLeft: w(20), paddingRight: w(20), paddingTop: h(20) }}>
+        <SheetHeader title={title} close={close} />
+        <View style={{ height: h(12) }} />
+        <ControllerField
+          inputRef={input}
+          initial={fieldsRef.current[field]}
+          onChanged={(v) => setField(field, v)}
+          labelText={labelText}
+          keyboardType={keyboardType}
+          formatters={inputFormatters}
+          autoCapitalize="characters"
+          // Only complain once something has been typed (or a save/submit was
+          // attempted) — an empty field is "not filled in yet", not "wrong".
+          errorFor={(t) => (t.trim().length > 0 || tried || showErrorsRef.current ? validator(t.trim()) : null)}
+        />
+        <View style={{ height: h(16) }} />
+        <Text style={{ fontSize: sp(14), fontWeight: '600', color: AppColors.lightTextPrimary }}>Document Photo *</Text>
+        <View style={{ height: h(8) }} />
+        <Pressable
+          onPress={() =>
+            void pickImage(slot, (file) => {
+              photoSetters[slot](file);
+              close();
+            })
+          }
+          style={{
+            width: '100%',
+            height: h(120),
+            backgroundColor: '#F8FAFC',
+            borderRadius: r(12),
+            borderWidth: photoErr != null ? 2 : 1,
+            borderColor: photoErr != null ? AppColors.error : AppColors.lightBorder,
+            overflow: 'hidden',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {photo != null ? (
+            <Image source={{ uri: photo.uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+          ) : (
+            <>
+              <Icon name="cloud_upload_outlined" size={sp(32)} color={AppColors.primary} />
+              <View style={{ height: h(6) }} />
+              <Text style={{ fontSize: sp(13), fontWeight: '600', color: AppColors.primary }}>
+                Tap to upload document photo
+              </Text>
+            </>
+          )}
+        </Pressable>
+        {photoErr != null && <FieldError text={photoErr} />}
+        <View style={{ height: h(20) }} />
+        <SheetButton
+          label="Save & Continue"
+          onPress={() => {
+            setTried(true);
+            const bad = validator(fieldsRef.current[field].trim()) != null;
+            if (bad) input.current?.focus();
+            else if (photo != null) close();
+          }}
+        />
+      </View>
+    );
+  }
 
   const showBankModal = () => {
     void showModalBottomSheet({
@@ -526,21 +588,42 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
   /** Own component so the confirm field re-validates as the account number changes. */
   function BankSheet({ close }: { close: () => void }) {
     const [account, setAccount] = useState(fieldsRef.current.bankAccount);
-    const [confirm, setConfirm] = useState(fieldsRef.current.bankAccountConfirm);
-    const live = (t: string, e: string | null) => ((t.length > 0 || showErrorsRef.current) ? e : null);
+    const [tried, setTried] = useState(false);
+    const refs = {
+      holder: useRef<RNTextInput>(null),
+      account: useRef<RNTextInput>(null),
+      confirm: useRef<RNTextInput>(null),
+      ifsc: useRef<RNTextInput>(null),
+    };
+    const live = (t: string, e: string | null) => (t.length > 0 || tried || showErrorsRef.current ? e : null);
+    const save = () => {
+      setTried(true);
+      const c = fieldsRef.current;
+      const checks: [string | null, React.RefObject<RNTextInput | null>][] = [
+        [validators.bankHolder(c.bankHolder), refs.holder],
+        [validators.bankAccount(c.bankAccount), refs.account],
+        [validators.bankConfirm(c.bankAccountConfirm, c.bankAccount), refs.confirm],
+        [validators.bankIfsc(c.bankIfsc), refs.ifsc],
+      ];
+      const bad = checks.find(([e]) => e != null);
+      if (bad == null) close();
+      else bad[1].current?.focus();
+    };
     return (
       <View style={{ paddingBottom: h(20), paddingLeft: w(20), paddingRight: w(20), paddingTop: h(20) }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ fontSize: sp(18), fontWeight: '800', color: AppColors.lightTextPrimary }}>Bank Account</Text>
-          <Pressable
-            onPress={() => close()}
-            style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Icon name="close_rounded" size={24} color={AppColors.lightTextPrimary} />
-          </Pressable>
-        </View>
+        <SheetHeader title="Bank Account" close={close} />
         <View style={{ height: h(12) }} />
         <ControllerField
+          inputRef={refs.holder}
+          initial={fieldsRef.current.bankHolder}
+          onChanged={(v) => setField('bankHolder', v)}
+          labelText="Account Holder Name *"
+          autoCapitalize="words"
+          errorFor={(t) => live(t, validators.bankHolder(t))}
+        />
+        <View style={{ height: h(12) }} />
+        <ControllerField
+          inputRef={refs.account}
           initial={account}
           onChanged={(v) => {
             setField('bankAccount', v);
@@ -553,18 +636,17 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
         />
         <View style={{ height: h(12) }} />
         <ControllerField
-          initial={confirm}
-          onChanged={(v) => {
-            setField('bankAccountConfirm', v);
-            setConfirm(v);
-          }}
+          inputRef={refs.confirm}
+          initial={fieldsRef.current.bankAccountConfirm}
+          onChanged={(v) => setField('bankAccountConfirm', v)}
           labelText="Confirm Account Number *"
           keyboardType="number-pad"
           formatters={[digitsOnly, limit(18)]}
-          errorFor={(t) => live(t, t.trim() === account.trim() ? null : 'Account numbers do not match')}
+          errorFor={(t) => live(t, validators.bankConfirm(t, account))}
         />
         <View style={{ height: h(12) }} />
         <ControllerField
+          inputRef={refs.ifsc}
           initial={fieldsRef.current.bankIfsc}
           onChanged={(v) => setField('bankIfsc', v)}
           labelText="IFSC Code * (e.g. SBIN0001234)"
@@ -573,7 +655,7 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
           errorFor={(t) => live(t, validators.bankIfsc(t))}
         />
         <View style={{ height: h(20) }} />
-        <SheetButton label="Save & Continue" onPress={() => close()} />
+        <SheetButton label="Save & Continue" onPress={save} />
       </View>
     );
   }
@@ -583,47 +665,71 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
       isScrollControlled: true,
       backgroundColor: Colors.white,
       borderRadius: r(20),
-      builder: (close) => (
-        <View style={{ paddingBottom: h(20), paddingLeft: w(20), paddingRight: w(20), paddingTop: h(20) }}>
-          <Text style={{ fontSize: sp(18), fontWeight: '800', color: AppColors.lightTextPrimary }}>
-            Personal Details
-          </Text>
-          <View style={{ height: h(12) }} />
-          <ControllerField
-            initial={fieldsRef.current.name}
-            onChanged={(v) => setField('name', v)}
-            labelText="Full Name *"
-            autoCapitalize="words"
-            errorFor={(t) => (t.length > 0 || showErrorsRef.current ? validators.name(t) : null)}
-          />
-          <View style={{ height: h(12) }} />
-          {/* The verified number, shown so it can be seen and corrected. It
-              was collected at OTP and then only ever held in a controller with
-              no field attached, so when it went missing there was no way to
-              put it back. */}
-          <ControllerField
-            initial={fieldsRef.current.phone}
-            onChanged={(v) => setField('phone', v)}
-            labelText="Phone Number *"
-            prefixText="+91 "
-            keyboardType="phone-pad"
-            formatters={[digitsOnly, limit(10)]}
-            errorFor={(t) => (t.length > 0 || showErrorsRef.current ? validators.phone(t) : null)}
-          />
-          <View style={{ height: h(12) }} />
-          <ControllerField
-            initial={fieldsRef.current.city}
-            onChanged={(v) => setField('city', v)}
-            labelText="City *"
-            autoCapitalize="words"
-            errorFor={(t) => (showErrorsRef.current ? validators.city(t) : null)}
-          />
-          <View style={{ height: h(20) }} />
-          <SheetButton label="Save Details" onPress={() => close()} />
-        </View>
-      ),
+      builder: (close) => <PersonalSheet close={close} />,
     });
   };
+
+  function PersonalSheet({ close }: { close: () => void }) {
+    const [tried, setTried] = useState(false);
+    const refs = {
+      name: useRef<RNTextInput>(null),
+      phone: useRef<RNTextInput>(null),
+      city: useRef<RNTextInput>(null),
+    };
+    const live = (t: string, e: string | null) => (t.length > 0 || tried || showErrorsRef.current ? e : null);
+    const save = () => {
+      setTried(true);
+      const c = fieldsRef.current;
+      const checks: [string | null, React.RefObject<RNTextInput | null>][] = [
+        [validators.name(c.name), refs.name],
+        [validators.phone(c.phone), refs.phone],
+        [validators.city(c.city), refs.city],
+      ];
+      const bad = checks.find(([e]) => e != null);
+      if (bad == null) close();
+      else bad[1].current?.focus();
+    };
+    return (
+      <View style={{ paddingBottom: h(20), paddingLeft: w(20), paddingRight: w(20), paddingTop: h(20) }}>
+        <SheetHeader title="Personal Details" close={close} />
+        <View style={{ height: h(12) }} />
+        <ControllerField
+          inputRef={refs.name}
+          initial={fieldsRef.current.name}
+          onChanged={(v) => setField('name', v)}
+          labelText="Full Name *"
+          autoCapitalize="words"
+          errorFor={(t) => live(t, validators.name(t))}
+        />
+        <View style={{ height: h(12) }} />
+        {/* The verified number, shown so it can be seen and corrected. It
+            was collected at OTP and then only ever held in a controller with
+            no field attached, so when it went missing there was no way to
+            put it back. */}
+        <ControllerField
+          inputRef={refs.phone}
+          initial={fieldsRef.current.phone}
+          onChanged={(v) => setField('phone', v)}
+          labelText="Phone Number *"
+          prefixText="+91 "
+          keyboardType="phone-pad"
+          formatters={[digitsOnly, limit(10)]}
+          errorFor={(t) => live(t, validators.phone(t))}
+        />
+        <View style={{ height: h(12) }} />
+        <ControllerField
+          inputRef={refs.city}
+          initial={fieldsRef.current.city}
+          onChanged={(v) => setField('city', v)}
+          labelText="City *"
+          autoCapitalize="words"
+          errorFor={(t) => (tried || showErrorsRef.current ? validators.city(t) : null)}
+        />
+        <View style={{ height: h(20) }} />
+        <SheetButton label="Save Details" onPress={save} />
+      </View>
+    );
+  }
 
   /**
    * Back out of KYC to the phone-number screen.
@@ -760,7 +866,7 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
       <View style={{ height: h(14) }} />
 
       {/* SCROLLABLE CONTENT AREA */}
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: w(16) }}>
+      <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: w(16) }}>
         {/* 2. HERO PROGRESS CARD */}
         <View
           style={{
@@ -819,6 +925,7 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
           subtitle={f.name.trim().length > 0 ? `${f.name.trim()} · +91 ${digitsOf(f.phone)}` : 'Name, phone and city'}
           isUploaded={errors.personal == null}
           error={cardError('personal')}
+          onLayout={trackY('personal')}
           buttonLabel="Add Now"
           onTap={showPersonalDetailsModal}
         />
@@ -832,16 +939,17 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
           subtitle="Upload front & back side"
           isUploaded={errors.aadhaar == null}
           error={cardError('aadhaar')}
+          onLayout={trackY('aadhaar')}
           onTap={() =>
             showDocumentUploadModal({
               title: 'Aadhaar Card',
               labelText: 'Aadhaar Number (12 digits)',
               field: 'aadhar',
-              photo: aadharPhoto,
+              slot: 'aadhaar',
+              photoError: 'Upload a photo of your Aadhaar card',
               keyboardType: 'number-pad',
               inputFormatters: [digitsOnly, limit(12)],
               validator: validators.aadhar,
-              onPhotoPicked: (file) => setAadharPhoto(file),
             })
           }
         />
@@ -855,15 +963,16 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
           subtitle="Upload PAN card"
           isUploaded={errors.pan == null}
           error={cardError('pan')}
+          onLayout={trackY('pan')}
           onTap={() =>
             showDocumentUploadModal({
               title: 'PAN Card',
               labelText: 'PAN Number (e.g. ABCDE1234F)',
               field: 'pan',
-              photo: panPhoto,
+              slot: 'pan',
+              photoError: 'Upload a photo of your PAN card',
               inputFormatters: [allow(/[a-zA-Z0-9]/), limit(10)],
               validator: validators.pan,
-              onPhotoPicked: (file) => setPanPhoto(file),
             })
           }
         />
@@ -877,15 +986,16 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
           subtitle="Upload driving licence"
           isUploaded={errors.license == null}
           error={cardError('license')}
+          onLayout={trackY('license')}
           onTap={() =>
             showDocumentUploadModal({
               title: 'Driving Licence',
               labelText: 'Driving Licence Number (e.g. MH1420110062821)',
               field: 'license',
-              photo: licensePhoto,
+              slot: 'license',
+              photoError: 'Upload a photo of your driving licence',
               inputFormatters: [allow(/[a-zA-Z0-9 -]/), limit(20)],
               validator: validators.license,
-              onPhotoPicked: (file) => setLicensePhoto(file),
             })
           }
         />
@@ -899,15 +1009,16 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
           subtitle="Upload vehicle registration certificate"
           isUploaded={errors.vehicle == null}
           error={cardError('vehicle')}
+          onLayout={trackY('vehicle')}
           onTap={() =>
             showDocumentUploadModal({
               title: 'Vehicle RC',
               labelText: 'Vehicle Number (e.g. MH12AB1234)',
               field: 'vehicleNumber',
-              photo: vehicleRcPhoto,
+              slot: 'rc',
+              photoError: 'Upload a photo of your vehicle RC',
               inputFormatters: [allow(/[a-zA-Z0-9 -]/), limit(13)],
               validator: validators.vehicleNumber,
-              onPhotoPicked: (file) => setVehicleRcPhoto(file),
             })
           }
         />
@@ -921,6 +1032,7 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
           subtitle="Add bank account details"
           isUploaded={errors.bank == null}
           error={cardError('bank')}
+          onLayout={trackY('bank')}
           buttonLabel="Add Now"
           onTap={showBankModal}
         />
@@ -934,8 +1046,9 @@ export function RegistrationScreen({ phone = '' }: RegistrationScreenProps) {
           subtitle="Take a selfie to verify your identity"
           isUploaded={profilePhoto != null}
           error={cardError('selfie')}
+          onLayout={trackY('selfie')}
           buttonLabel="Verify"
-          onTap={() => void pickImage((file) => setProfilePhoto(file), { source: 'camera', front: true })}
+          onTap={() => void pickImage('selfie', (file) => setProfilePhoto(file), { source: 'camera', front: true })}
         />
 
         <View style={{ height: h(14) }} />
@@ -1029,7 +1142,9 @@ function ControllerField({
   formatters,
   autoCapitalize,
   errorFor,
+  inputRef,
 }: {
+  inputRef?: React.Ref<RNTextInput>;
   initial: string;
   onChanged: (v: string) => void;
   labelText: string;
@@ -1062,6 +1177,7 @@ function ControllerField({
           <Text style={{ fontSize: 16, color: Colors.grey700 }}>{prefixText}</Text>
         )}
         <TextInput
+          ref={inputRef}
           value={text}
           onChangeText={(raw) => {
             const v = (formatters ?? []).reduce((acc, fmt) => fmt(acc), raw);
@@ -1074,7 +1190,8 @@ function ControllerField({
           autoCapitalize={autoCapitalize}
           placeholder={floating ? undefined : labelText}
           placeholderTextColor={Colors.grey600}
-          style={{ flex: 1, fontSize: 16, paddingVertical: 14 }}
+          // The sheets are always white; the theme's text colour is white in dark mode.
+          style={{ flex: 1, fontSize: 16, paddingVertical: 14, color: AppColors.lightTextPrimary }}
         />
         {floating && (
           <View style={{ position: 'absolute', left: 8, top: -9, backgroundColor: Colors.white, paddingHorizontal: 4 }}>
@@ -1082,9 +1199,22 @@ function ControllerField({
           </View>
         )}
       </View>
-      {error != null && (
-        <Text style={{ fontSize: 12, color: AppColors.error, marginTop: 4, marginLeft: 12 }}>{error}</Text>
-      )}
+      {error != null && <FieldError text={error} />}
+    </View>
+  );
+}
+
+function FieldError({ text }: { text: string }) {
+  return <Text style={{ fontSize: 12, color: AppColors.error, marginTop: 4, marginLeft: 12 }}>{text}</Text>;
+}
+
+function SheetHeader({ title, close }: { title: string; close: () => void }) {
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+      <Text style={{ fontSize: sp(18), fontWeight: '800', color: AppColors.lightTextPrimary }}>{title}</Text>
+      <Pressable onPress={() => close()} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="close_rounded" size={24} color={AppColors.lightTextPrimary} />
+      </Pressable>
     </View>
   );
 }
@@ -1178,8 +1308,10 @@ function KycDocumentCard({
   buttonLabel = 'Upload',
   onTap,
   error = null,
+  onLayout,
 }: {
   error?: string | null;
+  onLayout?: (e: { nativeEvent: { layout: { y: number } } }) => void;
   icon: string;
   iconColor: string;
   title: string;
@@ -1197,6 +1329,7 @@ function KycDocumentCard({
   return (
     <Pressable
       onPress={onTap}
+      onLayout={onLayout}
       style={{
         paddingHorizontal: w(14),
         paddingVertical: h(14),

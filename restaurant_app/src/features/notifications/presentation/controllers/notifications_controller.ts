@@ -2,6 +2,8 @@ import { AsyncData, AsyncNotifier, AsyncNotifierProvider, AsyncValue } from '../
 import { notificationRepositoryProvider } from '../../data/notification_repository';
 import { NotificationModel } from '../../domain/notification_model';
 
+const _pageSize = 50;
+
 export class NotificationsState {
   readonly items: NotificationModel[];
   readonly unreadCount: number;
@@ -22,12 +24,41 @@ export class NotificationsController extends AsyncNotifier<NotificationsState> {
   }
 
   private async fetch(): Promise<NotificationsState> {
-    const page = await this.ref.read(notificationRepositoryProvider).getInbox();
+    const page = await this.ref.read(notificationRepositoryProvider).getInbox({ limit: _pageSize });
     return new NotificationsState({ items: page.items, unreadCount: page.unreadCount, total: page.total });
   }
 
   async refresh(): Promise<void> {
     this.state = await AsyncValue.guard(() => this.fetch());
+  }
+
+  private _loadingMore = false;
+
+  /// The next page of the inbox (QA 138: only the newest 50 ever showed).
+  /// The page is worked out from what is loaded, so after a dismiss it may
+  /// re-read a page; rows already shown are skipped by id.
+  async loadMore(): Promise<void> {
+    const current = this.state.value;
+    if (current == null || this._loadingMore || current.items.length >= current.total) return;
+    this._loadingMore = true;
+    try {
+      const page = await this.ref
+        .read(notificationRepositoryProvider)
+        .getInbox({ page: Math.floor(current.items.length / _pageSize) + 1, limit: _pageSize });
+      const latest = this.state.value ?? current;
+      const seen = new Set(latest.items.map((n) => n.id));
+      this.state = new AsyncData(
+        new NotificationsState({
+          items: [...latest.items, ...page.items.filter((n) => !seen.has(n.id))],
+          unreadCount: page.unreadCount,
+          total: page.total,
+        }),
+      );
+    } catch {
+      // Keep what is shown; the button stays for another try.
+    } finally {
+      this._loadingMore = false;
+    }
   }
 
   async markRead(id: string): Promise<void> {

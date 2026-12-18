@@ -22,6 +22,7 @@ import { orderDetailProvider, ordersViewModelProvider } from '../viewmodels/orde
 import { PreviousConversationsCard } from '../widgets/previous_conversations_card';
 import { referralDetailsProvider } from '../../referral/viewmodels/referral_viewmodel';
 import { ReviewService } from '../../../core/services/review_service';
+import { reorderIntoCart } from '../utils/reorder';
 
 export interface OrderDeliveredScreenProps {
   orderId: string;
@@ -109,6 +110,19 @@ export function OrderDeliveredScreen({ orderId }: OrderDeliveredScreenProps) {
     }
   };
   const refreshControl = useAppRefreshControl(refreshOrder);
+
+  const [reordering, setReordering] = useState(false);
+  const handleReorder = async (order: OrderModel) => {
+    if (reordering) return;
+    Haptics.medium();
+    setReordering(true);
+    try {
+      const added = await reorderIntoCart(order, ref);
+      if (mounted.current && added) void router.push(RouteNames.cart);
+    } finally {
+      if (mounted.current) setReordering(false);
+    }
+  };
 
   const orderAsync = useWatch(orderDetailProvider(orderId));
   const scaffoldBg = isDark ? AppColors.backgroundDark : '#F6F8FA';
@@ -210,6 +224,28 @@ export function OrderDeliveredScreen({ orderId }: OrderDeliveredScreenProps) {
 
                   {/* ORDER SUMMARY LOCATIONS CARD */}
                   <OrderSummaryLocationsCard order={order} />
+
+                  <View style={{ height: h(16) }} />
+
+                  {/* Same reorder as Orders and order details (QA #116). */}
+                  <Pressable
+                    disabled={reordering}
+                    onPress={() => void handleReorder(order)}
+                    style={{
+                      height: 48,
+                      borderRadius: 24,
+                      borderWidth: 1.5,
+                      borderColor: AppColors.primary,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {reordering ? (
+                      <ActivityIndicator size="small" color={AppColors.primary} />
+                    ) : (
+                      <Text style={{ color: AppColors.primary, fontSize: sp(15), fontWeight: '800', letterSpacing: 0.8 }}>REORDER</Text>
+                    )}
+                  </Pressable>
 
                   <View style={{ height: h(16) }} />
 

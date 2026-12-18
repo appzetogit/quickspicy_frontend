@@ -4,7 +4,7 @@ import { socketServiceProvider } from '../../../core/services/socket_service';
 import { availabilityControllerProvider } from '../../profile/application/availability_controller';
 import { earningAddonsProvider } from '../../wallet/application/earning_addons_controller';
 import type { DeliveryOrder } from '../data/models/delivery_order';
-import { ordersRepositoryProvider, type OrdersRepository } from '../data/orders_repository';
+import { ordersRepositoryProvider, type LiveAt, type OrdersRepository } from '../data/orders_repository';
 import { OrdersError, OrdersInitial, OrdersLoaded, OrdersLoading, type OrdersState } from './orders_state';
 import { pendingCustomerRatingControllerProvider } from './pending_customer_rating_controller';
 
@@ -306,16 +306,16 @@ export class OrdersController extends Notifier<OrdersState> {
     return result;
   }
 
-  reachedPickup(orderId: string): Promise<OrderResult> {
-    return this.mutateCurrent(() => this.repository.reachedPickup(orderId));
+  reachedPickup(orderId: string, at?: LiveAt | null): Promise<OrderResult> {
+    return this.mutateCurrent(() => this.repository.reachedPickup(orderId, at));
   }
 
   confirmPickup(orderId: string, { billImageUrl }: { billImageUrl?: string | null } = {}): Promise<OrderResult> {
     return this.mutateCurrent(() => this.repository.confirmPickup(orderId, { billImageUrl }));
   }
 
-  reachedDrop(orderId: string): Promise<OrderResult> {
-    return this.mutateCurrent(() => this.repository.reachedDrop(orderId));
+  reachedDrop(orderId: string, at?: LiveAt | null): Promise<OrderResult> {
+    return this.mutateCurrent(() => this.repository.reachedDrop(orderId, at));
   }
 
   verifyDropOtp(orderId: string, otp: string): Promise<OrderResult> {

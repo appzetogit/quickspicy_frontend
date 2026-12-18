@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Pressable, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, ScrollView, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../../../../ui/Text';
@@ -81,13 +81,18 @@ export function RegistrationScreen({ initialPhone }: RegistrationScreenProps) {
     page.value = withTiming(index, { duration: 280, easing: Easing.inOut(Easing.ease) });
   };
 
-  const setValid = (i: number) => (v: boolean) =>
+  // Every edit re-renders, not only a valid/invalid flip: the "please
+  // complete" card reads the form directly and went stale while a step stayed invalid.
+  const [, bumpForm] = useState(0);
+  const setValid = (i: number) => (v: boolean) => {
+    bumpForm((n) => n + 1);
     setStepValid((prev) => {
       if (prev[i] === v) return prev;
       const next = [...prev];
       next[i] = v;
       return next;
     });
+  };
 
   const confirmDiscard = async () => {
     const shouldDiscard = await showDialog<boolean>({ builder: (close) => <DiscardDialog close={close} /> });
@@ -148,11 +153,15 @@ export function RegistrationScreen({ initialPhone }: RegistrationScreenProps) {
             </Text>
           </View>
           <View style={{ height: 6 }} />
-          {missing.map((item) => (
-            <View key={item} style={{ paddingLeft: 24, paddingTop: 2 }}>
-              <Text style={{ fontSize: 12, color: Colors.black54 }}>{`•  ${item}`}</Text>
-            </View>
-          ))}
+          {/* Capped: an 8-line list left the form no room once the keyboard
+              opened, and Android dropped focus from the field just tapped. */}
+          <ScrollView style={{ maxHeight: 84 }} nestedScrollEnabled>
+            {missing.map((item) => (
+              <View key={item} style={{ paddingLeft: 24, paddingTop: 2 }}>
+                <Text style={{ fontSize: 12, color: Colors.black54 }}>{`•  ${item}`}</Text>
+              </View>
+            ))}
+          </ScrollView>
         </View>
       </View>
     );
@@ -196,7 +205,13 @@ export function RegistrationScreen({ initialPhone }: RegistrationScreenProps) {
           <StepProgressHeader currentStep={step} stepTitles={_stepTitles} />
         </View>
       )}
-      <View style={{ flex: 1, overflow: 'hidden' }} onLayout={(e) => setPageWidth(e.nativeEvent.layout.width)}>
+      {/* minHeight: while the keyboard opens, the hint card and footer are still
+          shown for a frame; on step 4 they squeezed the form to 0 and Android
+          dropped focus from the tapped field, closing the keyboard again. */}
+      <View
+        style={{ flex: 1, minHeight: 240, overflow: 'hidden' }}
+        onLayout={(e) => setPageWidth(e.nativeEvent.layout.width)}
+      >
         {pageWidth > 0 && (
           <Animated.View style={[{ flex: 1, flexDirection: 'row', width: pageWidth * 4 }, pagerStyle]}>
             <View style={{ width: pageWidth }}>

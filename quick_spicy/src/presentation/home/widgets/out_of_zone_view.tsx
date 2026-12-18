@@ -144,7 +144,7 @@ export function OutOfZoneView() {
                 color: isDark ? '#CBD5E1' : '#475569',
               }}
             >
-              {`We currently serve only in\n${zoneName} and nearby areas.`}
+              {zoneName == null ? 'No restaurant delivers to this address right now.' : `We currently serve only in\n${zoneName} and nearby areas.`}
             </Text>
           </View>
         </View>
@@ -211,7 +211,7 @@ export function OutOfZoneView() {
               color: isDark ? '#94A3B8' : '#475569',
             }}
           >
-            {`Pick an address in ${zoneName} or nearby to see restaurants.`}
+            {zoneName == null ? 'Pick another address to see restaurants.' : `Pick an address in ${zoneName} or nearby to see restaurants.`}
           </Text>
         </View>
 

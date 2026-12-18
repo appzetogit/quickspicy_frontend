@@ -151,7 +151,7 @@ export class LocalNotificationService {
     // Reject deliberately does NOT launch the app — declining an order should
     // not drag the restaurant out of whatever they were doing.
     await Notifications.setNotificationCategoryAsync(_newOrderCategory, [
-      { identifier: orderAcceptActionId, buttonTitle: 'Accept', options: { opensAppToForeground: true } },
+      { identifier: orderAcceptActionId, buttonTitle: 'Accept & Prepare', options: { opensAppToForeground: true } },
       { identifier: orderRejectActionId, buttonTitle: 'Reject', options: { opensAppToForeground: false } },
     ]);
 

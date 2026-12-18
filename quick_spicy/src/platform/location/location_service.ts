@@ -106,7 +106,8 @@ export class LocationService {
   private readonly _http: AxiosInstance;
 
   constructor(http?: AxiosInstance) {
-    this._http = http ?? axios.create();
+    // A stalled Google lookup must not hold a "locating…" spinner forever.
+    this._http = http ?? axios.create({ timeout: 10000 });
   }
 
   /** Gets current GPS position and reverse geocodes it to a full address. */

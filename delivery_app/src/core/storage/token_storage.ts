@@ -39,6 +39,8 @@ export class TokenStorage {
    */
   private static readonly _pendingPhoneKey = 'pending_registration_phone';
   private static readonly _registrationTokenKey = 'pending_registration_token';
+  /** The KYC form typed so far (JSON), so a process killed by the camera does not lose it. */
+  private static readonly _kycDraftKey = 'pending_registration_kyc_draft';
 
   /**
    * The rider's last profile as the server sent it, so the app can open
@@ -90,6 +92,15 @@ export class TokenStorage {
   async clearPendingRegistrationPhone(): Promise<void> {
     await this._storage.delete(TokenStorage._pendingPhoneKey);
     await this._storage.delete(TokenStorage._registrationTokenKey);
+    await this._storage.delete(TokenStorage._kycDraftKey);
+  }
+
+  saveKycDraft(json: string): Promise<void> {
+    return this._storage.write(TokenStorage._kycDraftKey, json);
+  }
+
+  getKycDraft(): Promise<string | null> {
+    return this._storage.read(TokenStorage._kycDraftKey);
   }
 
   saveRegistrationToken(token: string): Promise<void> {
@@ -105,6 +116,7 @@ export class TokenStorage {
     await this._storage.delete(TokenStorage._refreshTokenKey);
     await this._storage.delete(TokenStorage._pendingPhoneKey);
     await this._storage.delete(TokenStorage._registrationTokenKey);
+    await this._storage.delete(TokenStorage._kycDraftKey);
     await this._storage.delete(TokenStorage._profileKey);
   }
 

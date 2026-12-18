@@ -1,4 +1,4 @@
-import { AsyncData, AsyncError, AsyncLoading, AsyncValue, Notifier, NotifierProvider } from '../../../core/state/riverpod';
+import { AsyncData, AsyncError, AsyncLoading, AsyncValue, Notifier, NotifierProvider, Provider } from '../../../core/state/riverpod';
 import { restaurantRepositoryProvider } from '../../../di/restaurant_providers';
 import { deliveryPointProvider, userLocationProvider } from './user_location_provider';
 import { zoneViewModelProvider } from './zone_viewmodel';
@@ -150,6 +150,18 @@ export class HomeViewModel extends Notifier<HomeState> {
 }
 
 export const homeViewModelProvider = NotifierProvider<HomeViewModel, HomeState>(() => new HomeViewModel());
+
+/**
+ * True only when the delivery point is in no zone and the server listed no
+ * restaurant for it either. Being outside every zone is not enough: the server
+ * lists restaurants by delivery radius, so one can deliver where no zone is
+ * drawn (Cumbum), and hiding the feed there hid restaurants that take orders.
+ */
+export const nothingServedHereProvider = Provider<boolean>((ref) => {
+  const zone = ref.watch(zoneViewModelProvider).value;
+  const restaurants = asDataValue(ref.watch(homeViewModelProvider).nearbyRestaurants);
+  return zone != null && zone.status !== 'UNKNOWN' && !zone.isInService && restaurants?.length === 0;
+});
 
 /** Dart's `future.timeout(d)` — rejects with a TimeoutException after [ms]. */
 export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {

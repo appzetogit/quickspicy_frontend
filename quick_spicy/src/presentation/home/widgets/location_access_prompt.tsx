@@ -6,9 +6,11 @@ import * as Location from 'expo-location';
 import { AppColors, Colors, usePalette, withAlpha } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
 import { homeViewModelProvider } from '../viewmodels/home_viewmodel';
-import { UserLocation, userLocationProvider } from '../viewmodels/user_location_provider';
+import { UserLocation, exploringHereProvider, userLocationProvider } from '../viewmodels/user_location_provider';
+import { addressViewModelProvider } from '../../address/viewmodels/address_viewmodel';
+import { authViewModelProvider } from '../../auth/viewmodels/auth_viewmodel';
 import { zoneViewModelProvider } from '../viewmodels/zone_viewmodel';
-import { invalidate, useProviderRef, useWatch } from '../../../core/state/riverpod';
+import { invalidate, read, useProviderRef, useWatch } from '../../../core/state/riverpod';
 import { Text } from '../../../ui/Text';
 import { Icon } from '../../../ui/Icon';
 import { router } from '../../../ui/router';
@@ -103,10 +105,37 @@ export async function askStartupLocation(): Promise<void> {
     if (isGranted(permission)) {
       invalidate(userLocationProvider);
       invalidate(zoneViewModelProvider);
+      await startAtCurrentLocation();
     }
   } catch {
     // A failed ask leaves the strip / location screen to offer it again.
   }
+}
+
+/**
+ * Opening the app with location on browses around the phone (QA #230), unless
+ * the phone is at the saved default address, which then stays selected. The
+ * customer can still switch to any saved address from the header.
+ */
+async function startAtCurrentLocation(): Promise<void> {
+  const here = await UserLocation.current({ forceRefresh: true });
+  if (here == null) return;
+  const addresses = read(addressViewModelProvider.notifier);
+  if (read(authViewModelProvider).value != null && read(addressViewModelProvider).length === 0) await addresses.load();
+  const saved = addresses.defaultAddress;
+  const atSaved =
+    saved?.latitude != null &&
+    saved.longitude != null &&
+    _metersBetween(here.latitude, here.longitude, saved.latitude, saved.longitude) <= 300;
+  read(exploringHereProvider.notifier).set(!atSaved);
+}
+
+/** Equirectangular distance: plenty for "is the phone at this address" (a few hundred metres). */
+function _metersBetween(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const rad = Math.PI / 180;
+  const x = (lng2 - lng1) * rad * Math.cos(((lat1 + lat2) / 2) * rad);
+  const y = (lat2 - lat1) * rad;
+  return Math.sqrt(x * x + y * y) * 6371000;
 }
 
 /** A permission request made while the app is in the background never answers; never let one hold the screen. */
@@ -145,6 +174,8 @@ export function LocationRequiredView() {
   const loc = useWatch(userLocationProvider);
   const finding = loc.isLoading;
   const busy = isChecking || finding;
+  const findingRef = useRef(finding);
+  findingRef.current = finding;
   // Location is on and allowed but no fix came back: offer a way out.
   const [noFix, setNoFix] = useState(false);
   useEffect(() => {
@@ -170,7 +201,10 @@ export function LocationRequiredView() {
         // Back from Settings with the toggle on: ask straight away instead of making them tap again.
         // Only in the foreground: the 2s poll also lands here while Settings is still open.
         if (permission === 'denied' && AppState.currentState === 'active') permission = await capped(requestPermission());
-        if (isGranted(permission)) {
+        // Every return to the foreground (including the permission dialog
+        // closing) landed here and restarted a lookup already under way, so
+        // the spinner never settled (QA #5).
+        if (isGranted(permission) && !findingRef.current) {
           ref.invalidate(userLocationProvider);
           ref.invalidate(zoneViewModelProvider);
           void ref.read(homeViewModelProvider.notifier).loadHomeData({ isRefresh: true });

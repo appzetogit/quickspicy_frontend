@@ -344,7 +344,12 @@ export function PayoutsScreen({ initialTab = 'invoices' }: PayoutsScreenProps) {
             </View>
             <View style={{ height: 16 }} />
             <View style={{ flexDirection: 'row' }}>
-              {buildSummaryGridItem('Taxes', `₹${finance.invoiceTaxes.toFixed(2)}`, 'receipt_outlined', Colors.purple)}
+              {buildSummaryGridItem(
+                'Commission',
+                finance.invoiceCommission == null ? '—' : `₹${finance.invoiceCommission.toFixed(2)}`,
+                'receipt_outlined',
+                Colors.purple,
+              )}
               <View style={{ width: 16 }} />
               {buildSummaryGridItem(
                 'Gross amount',

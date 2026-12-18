@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The new-order card draws over other apps and the lock screen. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+
+    <application>
+        <!-- Raises the order card from the raw FCM broadcast, which arrives for
+             both legs of a new-order push even with the app closed. Priority
+             above Firebase's own receiver so the card is up first; never aborts
+             the broadcast, so the JS handlers still run. -->
+        <receiver
+            android:name="expo.modules.neworderoverlay.NewOrderFcmReceiver"
+            android:exported="true"
+            android:permission="com.google.android.c2dm.permission.SEND">
+            <intent-filter android:priority="999">
+                <action android:name="com.google.android.c2dm.intent.RECEIVE"/>
+            </intent-filter>
+        </receiver>
+
+        <!-- Reject from the fallback notification, queued for the app. -->
+        <receiver
+            android:name="expo.modules.neworderoverlay.RejectOrderReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

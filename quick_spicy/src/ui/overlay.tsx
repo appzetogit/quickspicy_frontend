@@ -275,6 +275,10 @@ function SheetFrame({ entry }: { entry: Entry }) {
     ),
     paddingBottom: o.backgroundColor === 'transparent' || keyboard > 0 ? 0 : insets.bottom,
     overflow: 'hidden',
+    // Never taller than the (keyboard-resized) window, whatever the keyboard
+    // events report or when they arrive: an over-tall sheet was pushed up past
+    // the top, taking a text field at its top off screen (QA #35).
+    flexShrink: 1,
   };
 
   return (

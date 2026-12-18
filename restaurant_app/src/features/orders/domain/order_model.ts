@@ -419,6 +419,8 @@ export class OrderModel {
 
     const restaurantRating = asMap(asMap(json['ratings'])['restaurant']);
     const duration = asNum(pricing['roadDurationMins']);
+    const liveEta =
+      str(asMap(json['eta'])['source']) === 'live' && (asNum(asMap(json['eta'])['minutes']) ?? 0) > 0;
 
     return new OrderModel({
       id: str(json['_id'] ?? json['orderMongoId']),
@@ -435,7 +437,8 @@ export class OrderModel {
       dispatchStatus: str(dispatch['status'] ?? 'unassigned'),
       riderAccepted,
       statusTimes,
-      distanceKm: asNum(pricing['roadDistanceKm'] ?? pricing['distanceKm']),
+      // Beside "Rider arriving", the rider's own distance; else the trip's.
+      distanceKm: (liveEta ? asNum(asMap(json['eta'])['distanceKm']) : null) ?? asNum(pricing['roadDistanceKm'] ?? pricing['distanceKm']),
       durationMins: duration == null ? null : Math.trunc(duration),
       etaMinutes: (() => {
         const m = asNum(asMap(json['eta'])['minutes']);
@@ -450,7 +453,10 @@ export class OrderModel {
         const stored = asNum(json['etaMinutes']);
         return stored == null || stored <= 0 ? null : Math.ceil(stored);
       })(),
-      etaTarget: str(asMap(json['eta'])['target']),
+      // The target only describes a live leg; the fallbacks above are the
+      // delivery promise, so a rider already at the shop read "Rider arriving in ~16 mins".
+      // An 'estimate' is the restaurant-to-customer trip, never the rider's leg.
+      etaTarget: liveEta ? str(asMap(json['eta'])['target']) : '',
       riderName: str(riderMap?.['name'] ?? riderMap?.['fullName']),
       riderPhone: str(riderMap?.['phone'] ?? riderMap?.['phoneNumber']),
       riderRating: riderMap != null ? asNum(riderMap['rating']) : null,

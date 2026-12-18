@@ -203,6 +203,23 @@ export class ApiClient {
     );
   }
 
+  /**
+   * A binary body -- the bill PDF -- as base64, ready for
+   * `FileSystem.writeAsStringAsync(..., { encoding: Base64 })`. Same auth,
+   * refresh and error mapping as every other call; uncached like [getText].
+   */
+  async getBase64(path: string): Promise<string> {
+    const buffer = await this._send<ArrayBuffer>(() =>
+      this._dio.get(path, { responseType: 'arraybuffer', transformResponse: [(data) => data] }),
+    );
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+
   post<T = any>(
     path: string,
     { body, query, auth = true }: { body?: unknown; query?: Query | null; auth?: boolean } = {},

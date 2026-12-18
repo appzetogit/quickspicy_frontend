@@ -439,6 +439,11 @@ export function HistoryScreen() {
             refreshControl={refreshControl}
             contentContainerStyle={{ paddingLeft: w(16), paddingRight: w(16), paddingTop: h(4), paddingBottom: h(40) }}
             renderItem={({ item }) => <OrderHistoryCard order={item} />}
+            ListFooterComponent={
+              <Text style={{ textAlign: 'center', fontSize: sp(12), color: c.textSecondary, paddingTop: h(12) }}>
+                {`End of list · ${filteredOrders.length} order${filteredOrders.length === 1 ? '' : 's'}`}
+              </Text>
+            }
           />
         )}
       </View>

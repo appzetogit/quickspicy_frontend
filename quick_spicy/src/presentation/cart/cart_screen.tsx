@@ -791,14 +791,9 @@ function CartItemCard({ item }: { item: CartItemModel }) {
   const subtitleParts: string[] = [
     ...((item.selectedVariant ?? '').length > 0 ? [item.selectedVariant!] : []),
   ];
-  const subtitle =
-    subtitleParts.length > 0
-      ? subtitleParts.join(' • ')
-      : food.description.length > 0
-        ? food.description
-        : item.selectedAddonDetails.length > 0
-          ? 'Customised'
-          : '(Add-on)';
+  // The size, else the description. Add-ons are not summed up here as
+  // "Customised" / "(Add-on)": each one gets its own row below (QA #113, #223).
+  const subtitle = subtitleParts.length > 0 ? subtitleParts.join(' • ') : food.description;
 
   const title = food.name;
   const price = `₹${item.totalPrice.toFixed(0)}`;
@@ -883,10 +878,14 @@ function CartItemCard({ item }: { item: CartItemModel }) {
               </>
             )}
           </View>
-          <View style={{ height: 2 }} />
-          <Text numberOfLines={1} style={{ fontSize: 11, color: palette.fg('#64748B'), fontWeight: '500' }}>
-            {subtitle}
-          </Text>
+          {subtitle.length > 0 && (
+            <>
+              <View style={{ height: 2 }} />
+              <Text numberOfLines={1} style={{ fontSize: 11, color: palette.fg('#64748B'), fontWeight: '500' }}>
+                {subtitle}
+              </Text>
+            </>
+          )}
           {/* Each add-on on its own line with its count and price. */}
           <CartAddonLines item={item} color={palette.fg('#64748B')} />
           <View style={{ height: 8 }} />

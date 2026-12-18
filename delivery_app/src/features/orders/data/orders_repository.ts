@@ -10,6 +10,9 @@ type Json = Record<string, any>;
 
 const isMap = (v: unknown): v is Json => v != null && typeof v === 'object' && !Array.isArray(v);
 
+
+/** The rider's position sent with a "Reached" tap. */
+export type LiveAt = { lat: number; lng: number };
 export class OrdersRepository {
   constructor(private readonly dio: AxiosInstance) {}
 
@@ -83,8 +86,9 @@ export class OrdersRepository {
     return this.patchOrder(ApiEndpoints.orderReject(orderId));
   }
 
-  reachedPickup(orderId: string): Promise<Result<DeliveryOrder, AppError>> {
-    return this.patchOrder(ApiEndpoints.orderReachedPickup(orderId));
+  /** [at]: the rider's live GPS, which the server checks is within 50 m. */
+  reachedPickup(orderId: string, at?: LiveAt | null): Promise<Result<DeliveryOrder, AppError>> {
+    return this.patchOrder(ApiEndpoints.orderReachedPickup(orderId), { data: at ?? null });
   }
 
   confirmPickup(orderId: string, { billImageUrl }: { billImageUrl?: string | null } = {}) {
@@ -93,8 +97,8 @@ export class OrdersRepository {
     });
   }
 
-  reachedDrop(orderId: string): Promise<Result<DeliveryOrder, AppError>> {
-    return this.patchOrder(ApiEndpoints.orderReachedDrop(orderId));
+  reachedDrop(orderId: string, at?: LiveAt | null): Promise<Result<DeliveryOrder, AppError>> {
+    return this.patchOrder(ApiEndpoints.orderReachedDrop(orderId), { data: at ?? null });
   }
 
   async verifyDropOtp(orderId: string, otp: string): Promise<Result<DeliveryOrder, AppError>> {

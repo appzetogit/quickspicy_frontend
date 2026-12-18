@@ -20,6 +20,8 @@ function usePaletteColors() {
     background: d ? AppColors.darkBackground : AppColors.lightBackground,
     textPrimary: d ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
     textSecondary: d ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+    // grey50 behind dark mode's white text made what was typed invisible.
+    fieldBackground: d ? AppColors.darkSurface : Colors.grey50,
   };
 }
 
@@ -113,6 +115,7 @@ export function SupportTicketScreen() {
           hintText="e.g. Issue with recent delivery"
           error={errors.subject}
           textColor={c.textPrimary}
+          backgroundColor={c.fieldBackground}
         />
         <View style={{ height: h(24) }} />
         <Text style={{ fontSize: sp(14), fontWeight: '600', color: c.textPrimary }}>Description</Text>
@@ -123,6 +126,7 @@ export function SupportTicketScreen() {
           hintText="Describe the issue you are facing..."
           error={errors.description}
           textColor={c.textPrimary}
+          backgroundColor={c.fieldBackground}
           maxLines={6}
         />
         <View style={{ height: h(40) }} />
@@ -155,6 +159,7 @@ function FormField({
   hintText,
   error,
   textColor,
+  backgroundColor,
   maxLines = 1,
 }: {
   value: string;
@@ -162,6 +167,7 @@ function FormField({
   hintText: string;
   error: string | null;
   textColor: string;
+  backgroundColor: string;
   maxLines?: number;
 }) {
   const [focused, setFocused] = useState(false);
@@ -182,7 +188,7 @@ function FormField({
         style={{
           color: textColor,
           fontSize: 16,
-          backgroundColor: Colors.grey50,
+          backgroundColor,
           borderRadius: r(12),
           borderWidth: focused || error != null ? 2 : 1,
           borderColor,
