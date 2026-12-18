@@ -245,19 +245,24 @@ export class OrderRemoteDataSource {
     razorpayOrderId,
     razorpayPaymentId,
     razorpaySignature,
+    cashfreeOrderId,
   }: {
     orderId: string;
-    razorpayOrderId: string;
-    razorpayPaymentId: string;
-    razorpaySignature: string;
+    razorpayOrderId?: string;
+    razorpayPaymentId?: string;
+    razorpaySignature?: string;
+    /** A Cashfree order needs only this: the server asks Cashfree. */
+    cashfreeOrderId?: string;
   }): Promise<Record<string, any>> {
     return this._client.post<Record<string, any>>(ApiPaths.verifyPayment, {
-      body: {
-        orderId,
-        razorpayOrderId,
-        razorpayPaymentId,
-        razorpaySignature,
-      },
+      body: cashfreeOrderId
+        ? { orderId, cashfreeOrderId }
+        : {
+            orderId,
+            razorpayOrderId,
+            razorpayPaymentId,
+            razorpaySignature,
+          },
     });
   }
 

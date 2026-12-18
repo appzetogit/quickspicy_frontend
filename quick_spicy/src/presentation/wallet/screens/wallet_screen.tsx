@@ -658,7 +658,7 @@ export function WalletScreen() {
         <Text style={{ fontSize: 12, fontWeight: '900', color: ink }}>Your payments are safe and secure</Text>
         <View style={{ height: 1 }} />
         <Text style={{ fontSize: 10.5, color: palette.fg('#64748B'), fontWeight: '500' }}>
-          Top-ups are processed by Razorpay
+          Top-ups are processed securely online
         </Text>
       </View>
       <Pressable onPress={showSecurityModal}>
@@ -759,7 +759,7 @@ function SecuritySheet({ onClose }: { onClose: () => void }) {
       <Text style={{ fontSize: 18, fontWeight: '900', color: palette.fg('#0F172A') }}>Bank-Grade Payment Security</Text>
       <View style={{ height: 10 }} />
       <Text style={{ textAlign: 'center', fontSize: 13, color: palette.fg('#64748B'), lineHeight: 13 * 1.4 }}>
-        Wallet top-ups are processed by Razorpay. Your wallet balance can be used at checkout.
+        Wallet top-ups are processed securely online. Your wallet balance can be used at checkout.
       </Text>
       <View style={{ height: 20 }} />
       <Pressable

@@ -41,6 +41,10 @@ export class AccountRemoteDataSource {
     const data = await this._client.post<Record<string, any>>(`${ApiPaths.wallet}/topup/order`, {
       body: { amount },
     });
+    // Cashfree when the admin picked it: { gateway: 'cashfree', cashfree: { orderId, paymentSessionId, environment } }.
+    if (data['paymentGateway'] === 'cashfree' && isMap(data['cashfree'])) {
+      return { gateway: 'cashfree', cashfree: data['cashfree'] };
+    }
     const rz = data['razorpay'];
     return isMap(rz) ? rz : {};
   }
@@ -54,11 +58,13 @@ export class AccountRemoteDataSource {
     razorpayPaymentId,
     razorpaySignature,
     amount,
+    cashfreeOrderId,
   }: {
-    razorpayOrderId: string;
-    razorpayPaymentId: string;
-    razorpaySignature: string;
+    razorpayOrderId?: string;
+    razorpayPaymentId?: string;
+    razorpaySignature?: string;
     amount: number;
+    cashfreeOrderId?: string;
   }): Promise<WalletModel> {
     const data = await this._client.post<Record<string, any>>(`${ApiPaths.wallet}/topup/verify`, {
       body: {
@@ -66,6 +72,7 @@ export class AccountRemoteDataSource {
         razorpayPaymentId,
         razorpaySignature,
         amount,
+        ...(cashfreeOrderId ? { cashfreeOrderId } : {}),
       },
     });
     const wallet = data['wallet'];

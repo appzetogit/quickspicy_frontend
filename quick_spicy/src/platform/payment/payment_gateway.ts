@@ -3,6 +3,7 @@ import { AppConstants } from '../../core/constants/app_constants';
 import { Failure } from '../../core/error/failures';
 import type { AccountRemoteDataSource } from '../../data/datasources/account_remote_datasource';
 import type { OrderRemoteDataSource } from '../../data/datasources/order_remote_datasource';
+import { openCashfreeCheckout } from './cashfree_checkout';
 
 /** react-native-razorpay ships no typings; this is the slice we use. */
 interface RazorpayCheckoutModule {
@@ -142,6 +143,7 @@ export class PaymentGateway {
   async payForOrder({
     orderId,
     razorpay,
+    cashfree,
     customerName,
     customerPhone,
     customerEmail,
@@ -149,11 +151,14 @@ export class PaymentGateway {
   }: {
     orderId: string;
     razorpay: Record<string, any> | null;
+    /** Set instead of razorpay when the admin picked Cashfree. */
+    cashfree?: Record<string, any> | null;
     customerName: string;
     customerPhone: string;
     customerEmail?: string | null;
     method?: string | null;
   }): Promise<PaymentResult> {
+    if (cashfree?.['paymentSessionId']) return this._payOrderWithCashfree(orderId, cashfree);
     const key = `${razorpay?.['key'] ?? AppConstants.razorpayKey}`;
     if (razorpay == null || razorpay['orderId'] == null || key.length === 0) {
       // TODO(backend): RAZORPAY_KEY_ID is unset on this deployment, so the API
@@ -197,6 +202,8 @@ export class PaymentGateway {
       throw f;
     }
 
+    if (razorpay['gateway'] === 'cashfree') return this._topUpWithCashfree(razorpay['cashfree'] ?? {}, amount);
+
     const key = `${razorpay['key'] ?? AppConstants.razorpayKey}`;
     if (razorpay['orderId'] == null || key.length === 0) {
       return new PaymentResult(PaymentOutcome.pending, 'Wallet top-up is unavailable right now.');
@@ -211,6 +218,46 @@ export class PaymentGateway {
       customerPhone,
       customerEmail,
     });
+  }
+
+  /**
+   * Cashfree: its checkout runs in a WebView; whatever it reports, our server
+   * asks Cashfree whether the money arrived. A payment still in progress (a
+   * UPI app not yet approved) is pending: the webhook finishes it.
+   */
+  private async _payOrderWithCashfree(orderId: string, cashfree: Record<string, any>): Promise<PaymentResult> {
+    const shown = await openCashfreeCheckout({
+      paymentSessionId: `${cashfree['paymentSessionId']}`,
+      environment: cashfree['environment'],
+    });
+    try {
+      const verified = await this._orders.verifyPayment({ orderId, cashfreeOrderId: `${cashfree['orderId'] ?? ''}` });
+      return new PaymentResult(PaymentOutcome.success, 'Payment successful.', { order: verified });
+    } catch (e) {
+      const why = e instanceof Failure ? e.message : '';
+      // The server keeps the order if Cashfree says money is on its way, even after "cancelled".
+      if (shown === 'cancelled') return new PaymentResult(PaymentOutcome.cancelled, 'Payment cancelled.');
+      if (/verification failed/i.test(why)) return new PaymentResult(PaymentOutcome.failed, 'Payment failed.');
+      return new PaymentResult(PaymentOutcome.pending, 'We are confirming your payment. This can take a moment.');
+    }
+  }
+
+  private async _topUpWithCashfree(cashfree: Record<string, any>, amount: number): Promise<PaymentResult> {
+    if (!cashfree['paymentSessionId']) {
+      return new PaymentResult(PaymentOutcome.pending, 'Wallet top-up is unavailable right now.');
+    }
+    const shown = await openCashfreeCheckout({
+      paymentSessionId: `${cashfree['paymentSessionId']}`,
+      environment: cashfree['environment'],
+    });
+    try {
+      await this._account.verifyTopup({ cashfreeOrderId: `${cashfree['orderId'] ?? ''}`, amount });
+      return new PaymentResult(PaymentOutcome.success, 'Wallet topped up successfully.');
+    } catch (e) {
+      if (shown === 'cancelled') return new PaymentResult(PaymentOutcome.cancelled, 'Payment cancelled.');
+      const why = e instanceof Failure && e.message.length > 0 ? `${e.message}. ` : '';
+      return new PaymentResult(PaymentOutcome.pending, `${why}If money was deducted, it will reflect in your wallet shortly.`);
+    }
   }
 
   private _open({

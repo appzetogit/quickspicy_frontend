@@ -18,6 +18,7 @@ import { authControllerProvider } from '../../../auth/application/auth_controlle
 import { AuthAuthenticated } from '../../../auth/application/auth_state';
 import { mainTabIndexProvider } from '../../../main/presentation/screens/main_screen';
 import { walletRepositoryProvider } from '../../../wallet/data/wallet_repository';
+import { depositWithCashfree } from '../../../../core/payment/cashfree_deposit';
 import { walletRefreshTickProvider } from '../../../wallet/application/earning_addons_controller';
 import { rupees } from '../../../../core/utils/money';
 
@@ -282,6 +283,15 @@ export function PocketScreen() {
     if (!mountedRef.current) return;
     result.when({
       success: (data: Json) => {
+        if (data['paymentGateway'] === 'cashfree') {
+          void depositWithCashfree(ref.read(walletRepositoryProvider), data['cashfree'] as Json | undefined).then((r) => {
+            if (!mountedRef.current) return;
+            setDepositing(false);
+            showSnack(r.message);
+            if (r.ok) void loadAll();
+          });
+          return;
+        }
         const razorpay = data['razorpay'] as Json | undefined;
         const key = razorpay?.['key'] as string | undefined;
         const orderId = razorpay?.['orderId'] as string | undefined;

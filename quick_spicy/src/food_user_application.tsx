@@ -19,6 +19,7 @@ import type { PushDeepLink } from './platform/notifications/push_service';
 import { authViewModelProvider } from './presentation/auth/viewmodels/auth_viewmodel';
 import { read, useListen, useWatch } from './core/state/riverpod';
 import { OverlayHost, showDialog } from './ui/overlay';
+import { CashfreeCheckoutHost } from './platform/payment/cashfree_checkout';
 import { Text } from './ui/Text';
 import { navigationRef, router, _onNavigationStateChange } from './ui/router';
 
@@ -168,6 +169,7 @@ export function FoodUserApplication() {
           <AppNavigator />
         </NavigationContainer>
         <OverlayHost />
+        <CashfreeCheckoutHost />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

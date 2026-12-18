@@ -20,6 +20,7 @@ import { useListen, useProviderRef } from '../../../../core/state/riverpod';
 import { Colors, withAlpha } from '../../../../presentation/branding/app_colors';
 import { HapticService } from '../../../../core/services/haptic_service';
 import { walletRepositoryProvider } from '../../data/wallet_repository';
+import { depositWithCashfree } from '../../../../core/payment/cashfree_deposit';
 import { AppColors, useAppPalette } from '../../../../core/theme/app_colors';
 import { AppTheme } from '../../../../core/theme/app_theme';
 import { AppConstants } from '../../../../core/constants/app_constants';
@@ -321,6 +322,15 @@ export function WalletScreen() {
     if (!mountedRef.current) return;
     result.when({
       success: (data: Record<string, any>) => {
+        if (data['paymentGateway'] === 'cashfree') {
+          void depositWithCashfree(ref.read(walletRepositoryProvider), data['cashfree']).then((r) => {
+            if (!mountedRef.current) return;
+            setDepositing(false);
+            _showSnack(r.message);
+            if (r.ok) void _loadWalletData();
+          });
+          return;
+        }
         const razorpay = data['razorpay'] as Record<string, any> | null | undefined;
         const key = razorpay?.['key'] as string | undefined;
         const orderId = razorpay?.['orderId'] as string | undefined;

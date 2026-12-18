@@ -26,6 +26,7 @@ import {
 
 import { useListen, useProviderRef, useWatch } from './core/state/riverpod';
 import { OverlayHost } from './ui/overlay';
+import { CashfreeCheckoutHost } from './core/payment/cashfree_checkout';
 import { navigationRef, _onNavigationStateChange } from './ui/router';
 import { useIsDarkMode } from './presentation/branding/app_theme';
 import { AppNavigator, goRouterProvider } from './core/router/app_router';
@@ -283,6 +284,7 @@ export function QuickCommerceDeliveryApp() {
           <_NetworkLayer />
         </View>
         <OverlayHost />
+        <CashfreeCheckoutHost />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

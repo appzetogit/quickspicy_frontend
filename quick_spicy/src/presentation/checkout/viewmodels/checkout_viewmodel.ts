@@ -408,10 +408,13 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
     }
 
     const razorpay = (placed.result?.['razorpay'] ?? null) as Record<string, any> | null;
+    // Set when the admin picked Cashfree; then razorpay is null.
+    const cashfree = (placed.result?.['cashfree'] ?? null) as Record<string, any> | null;
 
     const payment = await this.ref.read(paymentGatewayProvider).payForOrder({
       orderId,
       razorpay,
+      cashfree,
       customerName,
       customerPhone,
       customerEmail: user?.email ?? null,

@@ -46,6 +46,11 @@ export class WalletRepository {
     });
   }
 
+  /** A Cashfree deposit: the server asks Cashfree what was paid. */
+  verifyCashfreeDeposit(cashfreeOrderId: string): Promise<Result<Json, AppError>> {
+    return this._post(ApiEndpoints.walletDepositVerify, { cashfreeOrderId });
+  }
+
   getEarnings({ period }: { period?: string | null } = {}): Promise<Result<Json, AppError>> {
     return this._get(ApiEndpoints.earnings, { query: period != null ? { period } : null });
   }
