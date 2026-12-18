@@ -36,6 +36,8 @@ export function CollectPaymentSheet({ order }: CollectPaymentSheetProps) {
   /** Set when collect/qr answered with the company UPI account instead of Razorpay. */
   const [companyUpi, setCompanyUpi] = useState<{ uri: string; upiId: string; payeeName: string } | null>(null);
   const [utr, setUtr] = useState('');
+  /** Set when collect/qr answered with a Cashfree payment link: its QR is shown and checked with the server. */
+  const [gatewayQr, setGatewayQr] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(
     () => () => {
@@ -85,9 +87,29 @@ export function CollectPaymentSheet({ order }: CollectPaymentSheetProps) {
     const uri = data?.['upiUri'];
     if (data?.['provider'] === 'company_upi' && typeof uri === 'string' && uri.length > 0) {
       setCompanyUpi({ uri, upiId: String(data['upiId'] ?? ''), payeeName: String(data['payeeName'] ?? '') });
+    } else if (data?.['provider'] === 'cashfree' && typeof data['shortUrl'] === 'string' && data['shortUrl'].length > 0) {
+      setGatewayQr(String(data['shortUrl']));
     } else {
       setShowQr(true);
     }
+  };
+
+  /** Cashfree QR: the server asks Cashfree whether the customer paid. */
+  const checkGatewayPaid = async () => {
+    if (collecting) return;
+    setCollecting(true);
+    setError(null);
+    const result = await ref.read(ordersRepositoryProvider).paymentStatus(order.id);
+    if (!mounted.current) return;
+    const status = result.when({ success: (d) => String(d?.['payment']?.['status'] ?? ''), failure: () => '' });
+    if (status === 'paid') {
+      setCompleted(true);
+      await new Promise((res) => setTimeout(res, 700));
+      if (mounted.current) pop(true);
+      return;
+    }
+    setError(status === 'failed' ? 'This QR has expired. Show a new QR or collect cash.' : 'Payment not received yet. Ask the customer to finish paying, then check again.');
+    setCollecting(false);
   };
 
   const confirmUpiPaid = async () => {
@@ -156,7 +178,31 @@ export function CollectPaymentSheet({ order }: CollectPaymentSheetProps) {
           </View>
         ) : (
           <View style={{ alignItems: 'center' }}>
-            {companyUpi != null ? (
+            {gatewayQr != null ? (
+              <>
+                <View style={{ padding: r(12), backgroundColor: Colors.white, borderRadius: r(16) }}>
+                  <QRCode value={gatewayQr} size={w(200)} />
+                </View>
+                <View style={{ height: h(12) }} />
+                <Text style={{ fontSize: sp(13), fontWeight: '700', color: AppColors.primary, textAlign: 'center' }}>
+                  {`Amount ₹${order.cashToCollect.toFixed(2)}`}
+                </Text>
+                <View style={{ height: h(8) }} />
+                <Text style={{ fontSize: sp(12), color: subTextColor, textAlign: 'center' }}>
+                  Ask the customer to scan this QR and pay, then check the payment
+                </Text>
+                <View style={{ height: h(16) }} />
+                {primaryButton(
+                  collecting ? undefined : () => void checkGatewayPaid(),
+                  collecting ? (
+                    <ActivityIndicator size="small" color={AppColors.onPrimary} style={{ width: w(16), height: w(16) }} />
+                  ) : (
+                    <Icon name="check_circle_outline_rounded" size={18} color={AppColors.onPrimary} />
+                  ),
+                  'Check payment',
+                )}
+              </>
+            ) : companyUpi != null ? (
               <>
                 <View style={{ padding: r(12), backgroundColor: Colors.white, borderRadius: r(16) }}>
                   <QRCode value={companyUpi.uri} size={w(200)} />
