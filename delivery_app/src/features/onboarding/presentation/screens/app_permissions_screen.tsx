@@ -367,7 +367,7 @@ function HeroImage({ color }: { color: string }) {
         </View>
       ) : (
         <Image
-          source={require('../../../../../assets/images/splash.png')}
+          source={require('../../../../../assets/images/splash.webp')}
           contentFit="contain"
           style={{ width: '100%', height: '100%' }}
           onError={() => setFailed(true)}

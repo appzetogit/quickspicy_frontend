@@ -192,9 +192,11 @@ export class OrdersViewModel extends Notifier<OrdersState> {
     this.state = this.state.copyWith({ isLoadingMore: true, clearError: true });
     const next = this.state.page + 1;
     try {
-      const result = await this.ref.read(orderRemoteDataSourceProvider).getOrderModels({ page: next });
+      const result = await this.ref.read(orderRemoteDataSourceProvider).getOrderModels({ page: next, limit: 50 });
+      // A new order shifts the pages, so the next one can repeat a row.
+      const have = new Set(this.state.orders.map((o) => o.id));
       this.state = this.state.copyWith({
-        orders: [...this.state.orders, ...result.orders],
+        orders: [...this.state.orders, ...result.orders.filter((o) => !have.has(o.id))],
         page: next,
         totalPages: result.totalPages,
         isLoadingMore: false,

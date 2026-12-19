@@ -127,7 +127,7 @@ export function PhoneLoginScreen() {
             {/* Right: app logo (same artwork as the launcher icon) */}
             <View style={{ flex: 4, alignItems: 'flex-end', justifyContent: 'center' }}>
               <Image
-                source={require('../../../../../assets/images/logo.png')}
+                source={require('../../../../../assets/images/logo_small.webp')}
                 style={{ width: w(120), height: w(120), borderRadius: r(24) }}
                 resizeMode="cover"
                 accessibilityLabel="Quick Spicy Delivery Partner logo"

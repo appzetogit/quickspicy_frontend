@@ -3,6 +3,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { ActivityIndicator, Keyboard, Pressable, ScrollView, View, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useGrowingList } from '../../common_widgets/use_growing_list';
 import { AppRefreshIndicator } from '../../common_widgets/app_refresh_indicator';
 import { AppSnackbar, AppSnackbarType } from '../../common_widgets/app_snackbar';
 import { Haptics } from '../../../core/utils/haptics';
@@ -62,6 +63,7 @@ export function WalletScreen() {
 
   const [amount, setAmount] = useState('500');
   const [selectedPresetIndex, setSelectedPresetIndex] = useState(1); // ₹500 selected by default
+  const list = useGrowingList(s.filteredTransactions.length);
   const scrollController = useRef<ScrollView>(null);
   const scrollY = useRef(0);
   const viewportH = useRef(0);
@@ -497,7 +499,7 @@ export function WalletScreen() {
   );
 
   // ---- 5. Recent Transactions Section with Filter Tabs ----------------------
-  const transactions = s.filteredTransactions.map((t) => {
+  const transactions = s.filteredTransactions.slice(0, list.shown).map((t) => {
     const positive = t.isCredit;
     return {
       title: t.description.length > 0 ? t.description : positive ? 'Money added' : 'Payment',
@@ -703,7 +705,10 @@ export function WalletScreen() {
             contentContainerStyle={{ paddingHorizontal: 16 }}
             onLayout={(e) => (viewportH.current = e.nativeEvent.layout.height)}
             onContentSizeChange={(_, hgt) => (contentH.current = hgt)}
-            onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}
+            onScroll={(e) => {
+              scrollY.current = e.nativeEvent.contentOffset.y;
+              list.onScroll(e);
+            }}
             scrollEventThrottle={32}
           >
             <View style={{ height: 12 }} />

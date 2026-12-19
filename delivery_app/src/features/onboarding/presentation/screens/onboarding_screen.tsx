@@ -24,26 +24,26 @@ import { h, r, sp, w } from '../../../../ui/screen_util';
 import { Text } from '../../../../ui/Text';
 
 const IMAGES: Record<string, ImageSourcePropType> = {
-  'assets/images/onboarding_1.png': require('../../../../../assets/images/onboarding_1.png'),
-  'assets/images/onboarding_2.png': require('../../../../../assets/images/onboarding_2.png'),
-  'assets/images/onboarding_3.png': require('../../../../../assets/images/onboarding_3.png'),
+  'assets/images/onboarding_1.webp': require('../../../../../assets/images/onboarding_1.webp'),
+  'assets/images/onboarding_2.webp': require('../../../../../assets/images/onboarding_2.webp'),
+  'assets/images/onboarding_3.webp': require('../../../../../assets/images/onboarding_3.webp'),
 };
 
 // Speaks to the delivery partner about the work, not to a shopper about
 // the products — this app is only ever installed by riders.
 const _onboardingData: Record<string, string>[] = [
   {
-    image: 'assets/images/onboarding_1.png',
+    image: 'assets/images/onboarding_1.webp',
     title: 'Deliver on\n*Your* Schedule',
     subtitle: 'Go online when you want. Take the orders that suit you.',
   },
   {
-    image: 'assets/images/onboarding_2.png',
+    image: 'assets/images/onboarding_2.webp',
     title: 'Short Trips,\n*Quick* Payouts',
     subtitle: 'Nearby stores mean shorter rides and more drops per hour.',
   },
   {
-    image: 'assets/images/onboarding_3.png',
+    image: 'assets/images/onboarding_3.webp',
     title: 'Track Every\n*Rupee* You Earn',
     subtitle: 'Live earnings, trip history and settlements in one place.',
   },

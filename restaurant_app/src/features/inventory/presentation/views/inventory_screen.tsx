@@ -33,6 +33,7 @@ import type { MenuSectionModel } from "../../../menu_items/domain/menu_section_m
 import { menuControllerProvider } from "../../../menu_items/presentation/controllers/menu_controller";
 import { showFoodItemFormSheet } from "../../../menu_items/presentation/widgets/food_item_form_sheet";
 import { restaurantProfileControllerProvider } from "../../../restaurant_profile/presentation/controllers/restaurant_profile_controller";
+import { useGrowingList } from '../../../../core/widgets/use_growing_list';
 import { AppRefreshIndicator } from "../../../../core/widgets/app_refresh_indicator";
 import { useFloatingNavClearance, useKeyboardOpen } from '../../../../core/widgets/floating_nav_clearance';
 
@@ -88,6 +89,9 @@ export function InventoryScreen() {
   );
 
   const menuAsync = useWatch(menuControllerProvider);
+  const list = useGrowingList(
+    menuAsync.value?.reduce((sum, section) => sum + section.items.length, 0) ?? 0,
+  );
   const addonsAsync = useWatch(addonControllerProvider);
   const restaurant = useWatch(restaurantProfileControllerProvider).value;
 
@@ -597,6 +601,7 @@ export function InventoryScreen() {
   const buildCategorySection = (
     section: MenuSectionModel,
     items: FoodItemModel[],
+    room: number,
   ) => {
     const availableCount = items.filter((i) => i.isAvailable).length;
     return (
@@ -660,7 +665,7 @@ export function InventoryScreen() {
           </Text>
         </View>
         <View style={{ height: 16 }} />
-        {items.map((item, i) => (
+        {items.slice(0, room).map((item, i) => (
           <React.Fragment key={item.id}>
             {buildItemCard(item)}
             {i < items.length - 1 ? divider() : null}
@@ -689,14 +694,20 @@ export function InventoryScreen() {
         if (filteredSections.length === 0) {
           return buildEmptyCard("No items match your search/filter.");
         }
+        let room = list.shown;
         return (
           <View>
-            {filteredSections.map((entry) => (
-              <React.Fragment key={entry.section.id}>
-                {buildCategorySection(entry.section, entry.items)}
-                <View style={{ height: 16 }} />
-              </React.Fragment>
-            ))}
+            {filteredSections.map((entry) => {
+              if (room <= 0) return null;
+              const here = room;
+              room -= entry.items.length;
+              return (
+                <React.Fragment key={entry.section.id}>
+                  {buildCategorySection(entry.section, entry.items, here)}
+                  <View style={{ height: 16 }} />
+                </React.Fragment>
+              );
+            })}
           </View>
         );
       },
@@ -839,7 +850,12 @@ export function InventoryScreen() {
           await ref.read(addonControllerProvider.notifier).refresh();
         }}
         child={
-          <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={{ flex: 1 }}
+            keyboardShouldPersistTaps="handled"
+            onScroll={list.onScroll}
+            scrollEventThrottle={32}
+          >
             {buildTopTabs()}
             <View style={{ height: 16 }} />
             {buildSearchAndFilters()}

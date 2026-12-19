@@ -28,7 +28,7 @@ export interface ReferralTicketCardProps {
  * The referral ticket visual — used both while it's printing out of the
  * machine and on the final result page.
  *
- * Renders assets/images/referral_ticket.png; falls back to a hand-built ticket
+ * Renders assets/images/referral_ticket.webp; falls back to a hand-built ticket
  * layout if the artwork fails to load.
  */
 export function ReferralTicketCard({ width, height, rewardAmount = null, blurRadius }: ReferralTicketCardProps) {
@@ -38,7 +38,7 @@ export function ReferralTicketCard({ width, height, rewardAmount = null, blurRad
     <View style={{ width, height }}>
       {!failed ? (
         <Image
-          source={require('../../../../../assets/images/referral_ticket.png')}
+          source={require('../../../../../assets/images/referral_ticket.webp')}
           style={{ width, height }}
           contentFit="contain"
           blurRadius={blurRadius}
@@ -61,7 +61,7 @@ export function ReferralTicketCard({ width, height, rewardAmount = null, blurRad
 ReferralTicketCard.ticketColor = '#E64100';
 
 /**
- * assets/images/referral_ticket.png is 417x520px. Callers should size this
+ * assets/images/referral_ticket.webp is 417x520px. Callers should size this
  * widget to that same ratio (e.g. height = width / aspectRatio) so contain
  * never has to letterbox — otherwise the rendered art sits smaller than its
  * box, leaving a gap between the visible ticket edge and anything drawn to

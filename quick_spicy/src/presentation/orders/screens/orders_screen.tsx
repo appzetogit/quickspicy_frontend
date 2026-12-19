@@ -1,3 +1,4 @@
+import { useGrowingList } from '../../common_widgets/use_growing_list';
 import { SkeletonOrderList } from '../../common_widgets/skeleton_loading';
 import { rupees } from '../../../core/utils/money';
 import React, { useRef, useState } from 'react';
@@ -337,6 +338,7 @@ function OrdersBody({
   useScrollToTop(scrollRef);
 
   const filteredOrders = applyFilter(state.orders);
+  const list = useGrowingList(filteredOrders.length, () => void ref.read(ordersViewModelProvider.notifier).loadMore());
 
   // An empty list has three very different causes, and saying "No orders yet"
   // for all of them tells signed-out users and users hitting a failed request
@@ -383,7 +385,7 @@ function OrdersBody({
 
   // Group orders by day label (Today, Yesterday, 26 May 2025, etc.)
   const groups = new Map<string, OrderModel[]>();
-  for (const o of filteredOrders) {
+  for (const o of filteredOrders.slice(0, list.shown)) {
     const key = dayLabel(o.createdAt);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(o);
@@ -392,6 +394,8 @@ function OrdersBody({
   return (
     <ScrollView
       ref={scrollRef}
+      onScroll={list.onScroll}
+      scrollEventThrottle={32}
       contentContainerStyle={{ paddingHorizontal: 16 }}
       refreshControl={
         <RefreshControl
@@ -443,7 +447,7 @@ function OrdersBody({
       <View style={{ height: 8 }} />
 
       {/* 5. End of Orders History Footer Card */}
-      {!state.hasMore && <EndOfHistoryCard palette={palette} />}
+      {!state.hasMore && list.shown >= filteredOrders.length && <EndOfHistoryCard palette={palette} />}
 
       <View style={{ height: 28 }} />
     </ScrollView>

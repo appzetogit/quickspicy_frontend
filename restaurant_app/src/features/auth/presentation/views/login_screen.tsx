@@ -32,9 +32,9 @@ import {
 
 const _otpLength = 4;
 
-const onboardImage = require("../../../../../assets/images/onboarding_3.jpeg");
+const onboardImage = require("../../../../../assets/images/onboarding_3.webp");
 // The launcher icon (app.json "icon"), so the login carries the same brand mark.
-const appLogo = require("../../../../../assets/images/logo.png");
+const appLogo = require("../../../../../assets/images/logo_small.webp");
 
 function messageFor(e: unknown): string {
   if (e instanceof ApiException) return e.message;

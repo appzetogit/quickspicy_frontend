@@ -27,7 +27,7 @@ import {
  */
 const _splashBrand = '#E64100';
 
-const _logo = require('../../../../../assets/images/splash.png');
+const _logo = require('../../../../../assets/images/splash.webp');
 
 // Flutter curves.
 const easeIn = Easing.bezier(0.42, 0, 1, 1);

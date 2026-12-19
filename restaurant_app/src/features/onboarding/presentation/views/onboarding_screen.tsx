@@ -182,7 +182,7 @@ export function OnboardingScreen() {
   const displaySize = theme.textTheme.displaySmall.fontSize ?? 20;
   const page3 = (
     <View style={{ width, flex: 1 }}>
-      {fadedImage(require('../../../../../assets/images/onboarding_3.jpeg'))}
+      {fadedImage(require('../../../../../assets/images/onboarding_3.webp'))}
       <View style={{ flex: 1, paddingHorizontal: 24, alignItems: 'center' }}>
         <Text style={{ ...headline, textAlign: 'center', lineHeight: displaySize * 1.2 }}>
           {'Welcome to \n'}
