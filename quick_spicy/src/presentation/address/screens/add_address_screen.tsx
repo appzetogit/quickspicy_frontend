@@ -385,6 +385,8 @@ export function AddAddressScreen({
     if (s.isDetectingLocation) return;
     if (!quiet) Haptics.medium();
     const call = ++s.pinCall;
+    // This cancels a pin lookup still under way; it is run again if GPS fails.
+    const unfinished = s.isResolvingPin && s.resolved != null ? s.resolved : null;
     setState(() => {
       s.isDetectingLocation = true;
       s.isResolvingPin = false;
@@ -398,6 +400,7 @@ export function AddAddressScreen({
     setState(() => (s.isDetectingLocation = false));
     // The customer moved the map or picked a place meanwhile: theirs stands.
     if (call !== s.pinCall) return;
+    if (unfinished != null && result?.isSuccess !== true) void resolvePin(unfinished.lat, unfinished.lng);
     if (quiet && result?.isSuccess !== true) return;
     if (result == null) {
       AppSnackbar.error('Could not detect current location. Please try again.');
@@ -555,6 +558,8 @@ export function AddAddressScreen({
       // Our own camera passing by, not the customer.
       if (!byFinger) return;
       s.pinCall++;
+      // Its lookup is cancelled here, so the last spot is not a known one.
+      if (s.isResolvingPin) s.resolved = null;
       setState(() => {
         s.latitude = null;
         s.longitude = null;
