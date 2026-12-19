@@ -561,19 +561,9 @@ export function CartScreen() {
       : 'Select address';
   const full: string = exploring ? (exploringAddress.value ?? '') : (defaultAddress?.fullAddress ?? '');
 
-  // Real ETA/distance for this cart's restaurant. Both were hardcoded, so
-  // every cart claimed 25–35 mins and 2.6 km.
+  // Real ETA for this cart's restaurant (it was hardcoded). The distance is
+  // not shown here (client, Dec 2026).
   const etaText = (restaurant?.deliveryTime ?? '').length > 0 ? restaurant!.deliveryTime : '—';
-  const distanceText = (() => {
-    // The distance the delivery fee was charged on, from the bill. The
-    // restaurant's own distance is a straight line, which read "0.5 km" next
-    // to a fee charged on the route -- and looked like an overcharge.
-    const charged = pricing?.roadDistanceKm;
-    if (charged != null) {
-      return `${charged.toFixed(1)} km`;
-    }
-    return restaurant?.distanceKm != null ? `${restaurant.distanceKm.toFixed(1)} km` : '—';
-  })();
 
   const deliverToCard = (
     <View
@@ -643,10 +633,6 @@ export function CartScreen() {
         <Icon name="card_giftcard_rounded" size={13} color={palette.fg('#475569')} />
         <View style={{ width: 3 }} />
         <Text style={{ fontSize: 9.5, fontWeight: '700', color: palette.fg('#475569') }}>{etaText}</Text>
-        <View style={{ flex: 1 }} />
-        <Icon name="location_on_outlined" size={13} color={palette.fg('#475569')} />
-        <View style={{ width: 2 }} />
-        <Text style={{ fontSize: 9.5, fontWeight: '700', color: palette.fg('#475569') }}>{distanceText}</Text>
       </View>
     </View>
   );

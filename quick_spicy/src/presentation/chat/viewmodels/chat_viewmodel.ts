@@ -164,7 +164,7 @@ export class ChatViewModel extends Notifier<ChatState> {
       // optimistically (same id arriving back over the socket).
       if (this.state.messages.some((m) => m.id === message.id && m.id.length > 0)) return;
       this.state = this.state.copyWith({
-        messages: [...this.state.messages, message],
+        messages: withMessage(this.state.messages, message),
         conversationId: this.state.conversationId ?? message.conversationId,
       });
       const convId = this.state.conversationId;
@@ -286,8 +286,10 @@ export class ChatViewModel extends Notifier<ChatState> {
         orderId: this.arg.orderId,
         text: trimmed,
       });
+      // The socket often delivers our own message back before this request
+      // returns; appending it again showed every sent message twice.
       this.state = this.state.copyWith({
-        messages: [...this.state.messages, message],
+        messages: withMessage(this.state.messages, message),
         conversationId: this.state.conversationId ?? message.conversationId,
         isSending: false,
       });
@@ -336,3 +338,8 @@ export const chatViewModelProvider = NotifierProvider.autoDispose.family<ChatVie
 export const currentUserIdProvider = Provider<string | null>((ref) => {
   return ref.watch(authViewModelProvider).value?.id ?? null;
 });
+
+/** [list] with [message] added at the end, unless a message with its id is already there. */
+function withMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
+  return message.id.length > 0 && list.some((m) => m.id === message.id) ? list : [...list, message];
+}

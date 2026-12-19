@@ -218,9 +218,6 @@ export function IncomingOrderCard({ order, secondsLeft, totalSeconds, onAccept, 
                 {restaurantAddr}
               </Text>
             </View>
-            <View style={{ width: 8 }} />
-            {/* Phone Call Action Button */}
-            <_Badge padding={8} bg={_tealBgLight} name="phone_rounded" size={18} color={_tealPrimary} />
           </View>
 
           <_Divider />
@@ -245,9 +242,7 @@ export function IncomingOrderCard({ order, secondsLeft, totalSeconds, onAccept, 
                 {customerAddr}
               </Text>
             </View>
-            <View style={{ width: 8 }} />
-            {/* Phone Call Action Button */}
-            <_Badge padding={8} bg={_tealBgLight} name="phone_rounded" size={18} color={_tealPrimary} />
+            {/* No call buttons on an offer: the rider can call only after accepting (client, Dec 2026). */}
           </View>
 
           <_Divider />
