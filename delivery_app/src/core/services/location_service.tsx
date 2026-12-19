@@ -20,6 +20,10 @@ export interface Position {
   heading: number;
   speed: number;
   timestamp: Date;
+  /** Android only: the fix came from a fake-GPS app. */
+  mocked?: boolean;
+  /** Date.now() when the fix reached the app; unset for a last-known position. */
+  receivedAt?: number;
 }
 
 function toPosition(l: Location.LocationObject): Position {
@@ -31,6 +35,8 @@ function toPosition(l: Location.LocationObject): Position {
     heading: l.coords.heading ?? 0,
     speed: l.coords.speed ?? 0,
     timestamp: new Date(l.timestamp),
+    mocked: l.mocked === true,
+    receivedAt: Date.now(),
   };
 }
 
@@ -180,6 +186,35 @@ export class LocationService {
     // raise a prompt; the foreground service keeps tracking alive with
     // "while in use" alone, so going online does not need them.
     return true;
+  }
+
+  private _freshFix: Promise<Position | null> | null = null;
+
+  /**
+   * Asks the phone where it is right now and shares the answer like any other
+   * fix. The stream only reports after 15 m of movement, so a rider standing
+   * still is known by an old position. Null when the phone can't say within
+   * [timeoutMs] (GPS off, no permission, no signal). Never throws.
+   */
+  freshPosition(timeoutMs = 8000): Promise<Position | null> {
+    if (this._freshFix != null) return this._freshFix;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fix = Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
+      .then((l) => toPosition(l))
+      .catch(() => null);
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+    });
+    this._freshFix = Promise.race([fix, timeout]).then((pos) => {
+      clearTimeout(timer);
+      this._freshFix = null;
+      if (pos != null) {
+        this.lastPosition = pos;
+        this._positionController.add(pos);
+      }
+      return pos;
+    });
+    return this._freshFix;
   }
 
   /**

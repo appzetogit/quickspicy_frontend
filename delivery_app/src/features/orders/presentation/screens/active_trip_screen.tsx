@@ -48,7 +48,7 @@ import { ChatScreen } from '../../../chat/presentation/screens/chat_screen';
 import { ChatUnreadBadge, chatUnreadProvider } from '../../../chat/presentation/widgets/chat_unread_badge';
 import { chatRepositoryProvider } from '../../../chat/data/chat_repository';
 import { approxDriveMins, formatClock, formatEtaMins, type DeliveryOrder } from '../../data/models/delivery_order';
-import { ordersRepositoryProvider } from '../../data/orders_repository';
+import { ordersRepositoryProvider, type LiveAt } from '../../data/orders_repository';
 import { CollectPaymentSheet } from '../widgets/collect_payment_sheet';
 import { showOrderProductsSheet } from '../widgets/order_products_sheet';
 import { ReassignRequestSheet, reassignRequestedOrdersProvider } from '../widgets/reassign_request_sheet';
@@ -190,6 +190,8 @@ interface TripPosition {
   longitude: number;
   heading: number;
   headingAccuracy?: number;
+  mocked?: boolean;
+  receivedAt?: number;
 }
 
 let mutedGreyStyle: any[] | undefined;
@@ -229,6 +231,11 @@ type TripAction = { label: string; icon: string; action: () => Promise<void> };
 
 /** "Reached restaurant" / "Reached customer" unlock only this close (metres), as the server requires. */
 const REACH_RADIUS_M = 50;
+/** A position older than this no longer says where the rider is. */
+const REACH_FIX_MAX_AGE_MS = 45_000;
+/** How often to ask for a new position while the rider stands still. */
+const REACH_REFRESH_MS = 10_000;
+const FAKE_GPS_MESSAGE = 'Turn off the fake GPS app to continue';
 
 /** Mutable per-screen fields (the Dart State's instance fields). */
 interface TripFields {
@@ -309,6 +316,22 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
     };
   }, []);
 
+  // On the way to a stop, keep the position live even when the rider stands
+  // still (the stream waits for 15 m of movement), so "Reached" unlocks at the
+  // door and locks again when location is switched off.
+  useEffect(() => {
+    const refresh = () => {
+      const phase = s.lastOrder?.currentPhase;
+      if (phase !== 'en_route_to_pickup' && phase !== 'en_route_to_delivery') return;
+      if (Date.now() - (s.streamPos?.receivedAt ?? 0) < REACH_REFRESH_MS) return;
+      // Redraws either way: with no new fix the old one may have just expired.
+      void locationService.freshPosition().then(() => setState(() => {}));
+    };
+    refresh();
+    const timer = setInterval(refresh, REACH_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, []);
+
   // ---- position / route ------------------------------------------------------
 
   /**
@@ -341,17 +364,32 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
     if (phase !== 'en_route_to_pickup' && phase !== 'en_route_to_delivery') return null;
     const dest = phase === 'en_route_to_pickup' ? order.store.location : order.deliveryAddress.location;
     if (dest == null) return null;
-    const pos = liveAt();
-    if (pos == null) return 'Waiting for your GPS location…';
-    const m = distanceBetween(pos.lat, pos.lng, dest.lat, dest.lng);
+    const pos = s.streamPos;
+    if (pos == null || Date.now() - (pos.receivedAt ?? 0) > REACH_FIX_MAX_AGE_MS) return 'Waiting for your GPS location…';
+    if (pos.mocked) return FAKE_GPS_MESSAGE;
+    const m = distanceBetween(pos.latitude, pos.longitude, dest.lat, dest.lng);
     return m > REACH_RADIUS_M ? `You are ${Math.round(m)} m away · unlocks within ${REACH_RADIUS_M} m` : null;
   };
 
-  /** The rider's live position, sent with the "Reached" tap. */
-  const liveAt = (): { lat: number; lng: number } | null => {
-    const pos = (s.streamPos ?? locationService.lastPosition) as TripPosition | null | undefined;
-    return pos == null ? null : { lat: pos.latitude, lng: pos.longitude };
-  };
+  /**
+   * The "Reached" tap: takes the position at this moment, not the last one
+   * seen, refuses a fake one and sends it for the server to check.
+   */
+  async function reach(send: (at: LiveAt) => Promise<Result<DeliveryOrder, AppError>>): Promise<void> {
+    if (s.isActionLoading) return;
+    setState(() => (s.isActionLoading = true));
+    const pos = await locationService.freshPosition();
+    setState(() => (s.isActionLoading = false));
+    if (pos == null) {
+      showSnack('Could not get your location. Turn on GPS and try again.');
+      return;
+    }
+    if (pos.mocked) {
+      showSnack(FAKE_GPS_MESSAGE);
+      return;
+    }
+    await runAction(() => send({ lat: pos.latitude, lng: pos.longitude }));
+  }
 
   /**
    * Arrival clock time, or `—` while the route call has not answered. The
@@ -555,7 +593,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
         return {
           label: 'Reached Restaurant',
           icon: 'storefront_outlined',
-          action: () => runAction(() => controller.reachedPickup(order.id, liveAt())),
+          action: () => reach((at) => controller.reachedPickup(order.id, at)),
         };
       case 'at_pickup':
         return { label: 'Confirm Pickup', icon: 'check_circle_outline', action: () => confirmPickup(order) };
@@ -563,7 +601,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
         return {
           label: 'Reached Customer',
           icon: 'flag_outlined',
-          action: () => runAction(() => controller.reachedDrop(order.id, liveAt())),
+          action: () => reach((at) => controller.reachedDrop(order.id, at)),
         };
       case 'at_drop':
         if (order.dropOtpRequired && !order.dropOtpVerified) {
@@ -2273,7 +2311,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
   };
 
   async function reachDropoff(order: DeliveryOrder): Promise<void> {
-    await runAction(() => ref.read(ordersControllerProvider.notifier).reachedDrop(order.id, liveAt()));
+    await reach((at) => ref.read(ordersControllerProvider.notifier).reachedDrop(order.id, at));
   }
 
   const buildPhaseScreen = (): React.ReactNode => {
