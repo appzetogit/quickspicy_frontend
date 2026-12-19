@@ -121,6 +121,7 @@ function samePoint(a: { lat: number; lng: number } | null | undefined, b: { lat:
 export class CheckoutViewModel extends Notifier<CheckoutState> {
   private calcSeq = 0;
   private quotedRestaurantId: string | null = null;
+  private soon: ReturnType<typeof setTimeout> | null = null;
 
   build(): CheckoutState {
     // Any cart mutation invalidates the server bill.
@@ -129,7 +130,7 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
     // other cart's total).
     this.ref.listen(cartViewModelProvider, (previous, next) => {
       if (previous?.items !== next.items) {
-        void this.recalculate();
+        this.recalculateSoon();
       }
     });
 
@@ -137,8 +138,12 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
     // bill is measured from a different point now.
     this.ref.listen(deliveryPointProvider, (previous, next) => {
       if (!samePoint(previous, next) && this.ref.read(cartViewModelProvider).items.length > 0) {
-        void this.recalculate();
+        this.recalculateSoon();
       }
+    });
+
+    this.ref.onDispose(() => {
+      if (this.soon != null) clearTimeout(this.soon);
     });
 
     // Schedule initial recalculation on build if cart is not empty.
@@ -189,8 +194,18 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
     await this.recalculate();
   }
 
+  /// One bill for changes that come together. Picking an address moves the
+  /// delivery point and saves the cart too, and each asked for its own bill, so
+  /// the total and the error flashed in turn.
+  private recalculateSoon(): void {
+    if (this.soon != null) clearTimeout(this.soon);
+    this.soon = setTimeout(() => void this.recalculate(), 150);
+  }
+
   /// Re-fetches the server bill for the current cart and options.
   async recalculate(): Promise<void> {
+    if (this.soon != null) clearTimeout(this.soon);
+    this.soon = null;
     const cart = this.ref.read(cartViewModelProvider);
     if (cart.items.length === 0) {
       this.state = this.state.copyWith({ isCalculating: false, clearError: true, clearCalculation: true });
@@ -222,7 +237,8 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
     // Another restaurant's cart: its old bill must not show while this one loads.
     const otherCart = this.quotedRestaurantId !== restaurantId;
     this.quotedRestaurantId = restaurantId;
-    this.state = this.state.copyWith({ isCalculating: true, clearError: true, clearCalculation: otherCart });
+    // The last reason stays up until the new answer, so it does not blink.
+    this.state = this.state.copyWith({ isCalculating: true, clearError: otherCart, clearCalculation: otherCart });
     const seq = ++this.calcSeq;
 
     try {
@@ -241,6 +257,7 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
       this.state = this.state.copyWith({
         calculation,
         isCalculating: false,
+        clearError: true,
         priceChangesAccepted: false,
       });
     } catch (f) {

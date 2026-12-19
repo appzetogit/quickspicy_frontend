@@ -90,7 +90,7 @@ export function CartScreen() {
   const pricing: OrderPricing | null = checkout.pricing;
 
   /// True while the server bill is still in flight and nothing is cached.
-  const pricingPending = pricing == null && checkout.isCalculating;
+  const pricingPending = pricing == null && checkout.isCalculating && checkout.error == null;
 
   /// Formats a server-owned amount, or an em dash before the bill arrives —
   /// never a guess.
@@ -107,7 +107,7 @@ export function CartScreen() {
   ///
   /// Without this a failed `/orders/calculate` just left every figure as an em
   /// dash, with nothing to say what went wrong or any way to retry.
-  const billError = checkout.pricing == null && !checkout.isCalculating ? checkout.error : null;
+  const billError = checkout.pricing == null ? checkout.error : null;
 
   // Exploring by the phone's location: the bill is priced from there too.
   const exploring = useWatch(exploringHereProvider);

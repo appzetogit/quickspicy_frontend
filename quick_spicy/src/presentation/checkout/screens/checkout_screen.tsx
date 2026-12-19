@@ -1062,7 +1062,7 @@ export function CheckoutScreen() {
   const billUnavailable = (c: CheckoutState) => {
     const m = isDark ? '#94A3B8' : '#64748B';
 
-    if (c.isCalculating) {
+    if (c.isCalculating && c.error == null) {
       return (
         <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' }}>
           <View style={{ width: 14, height: 14, alignItems: 'center', justifyContent: 'center' }}>
@@ -1705,6 +1705,15 @@ export function CheckoutScreen() {
   // ---------------------------------------------------------------------------
   const footerTotal = checkout.pricing?.total;
   const footerDiscount = checkout.pricing?.discount ?? 0;
+  // The server would not price this order (too far, closed): say why here, next
+  // to the button, and do not offer to place it. Signed out or without an
+  // address, the button still leads to the step that is missing.
+  const exploring = useWatch(exploringHereProvider);
+  const signedIn = useWatch(authViewModelProvider).value != null;
+  const noBill = footerTotal == null && cart.items.length > 0 && signedIn && !exploring && deliveryAddress() != null;
+  const billProblem = noBill ? checkout.error : null;
+  const needsOtherAddress = billProblem != null && /different address/i.test(billProblem);
+  const buttonOff = isPlacingOrder || (noBill && !needsOtherAddress);
   const bottomCheckoutBar = (
     <View
       style={{
@@ -1718,11 +1727,16 @@ export function CheckoutScreen() {
         elevation: 6,
       }}
     >
+      {billProblem != null && (
+        <Text style={{ marginBottom: 8, fontSize: 12, fontWeight: '600', color: isDark ? palette.fg('#FCA5A5') : palette.fg('#B91C1C') }}>
+          {billProblem}
+        </Text>
+      )}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <View>
           <Text style={{ fontSize: 11, color: muted, fontWeight: '600' }}>To Pay</Text>
           <Text style={{ fontSize: 18, fontWeight: '900', color: isDark ? Colors.white : palette.fg('#0F172A') }}>
-            {footerTotal == null ? '--' : rupees(footerTotal)}
+            {footerTotal != null ? rupees(footerTotal) : noBill && billProblem == null ? 'Calculating…' : '--'}
           </Text>
           <Pressable onPress={revealBillDetails}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -1734,12 +1748,17 @@ export function CheckoutScreen() {
         </View>
 
         {/* Place Order Button */}
-        <Pressable disabled={isPlacingOrder} onPress={() => void placeOrder()}>
+        <Pressable
+          disabled={buttonOff}
+          onPress={() =>
+            void (needsOtherAddress ? (forSomeoneElse ? chooseTheirAddress() : AddressPickerSheet.show()) : placeOrder())
+          }
+        >
           <View
             style={{
               height: 48,
               paddingHorizontal: 36,
-              backgroundColor: isPlacingOrder ? withAlpha(AppColors.primary, 0.6) : AppColors.primary,
+              backgroundColor: buttonOff ? withAlpha(AppColors.primary, 0.6) : AppColors.primary,
               borderRadius: 12,
               alignItems: 'center',
               justifyContent: 'center',
@@ -1750,7 +1769,9 @@ export function CheckoutScreen() {
                 <ActivityIndicator size="small" color={Colors.white} />
               </View>
             ) : (
-              <Text style={{ fontSize: 15, fontWeight: '900', color: Colors.white }}>Place Order</Text>
+              <Text style={{ fontSize: 15, fontWeight: '900', color: Colors.white }}>
+                {needsOtherAddress ? 'Change Address' : 'Place Order'}
+              </Text>
             )}
           </View>
         </Pressable>
