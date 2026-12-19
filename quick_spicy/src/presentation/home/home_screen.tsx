@@ -114,13 +114,14 @@ export function HomeScreen() {
   const { width: screenWidth } = useWindowDimensions();
   const isDark = theme.isDark;
 
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<FlatList<RestaurantModel>>(null);
   // Where "N Restaurants near you" starts in the page; the "All" category scrolls here.
   const [allRestaurantsY, setAllRestaurantsY] = useState(0);
   // Bottom-nav re-tap scrolls back to the top.
   useScrollToTop(scrollRef);
   const [selectedCategoryIndex, setSelectedCategoryIndex] = useState(0);
-  const [scrolled, setScrolled] = useState(false);
+  // Past the hero or not: only HomeStatusChrome re-renders for it, never the page.
+  const setScrolledRef = useRef<(next: boolean) => void>(() => {});
   const [heroMeasured, setHeroMeasured] = useState(0);
   const [searchY, setSearchY] = useState(0);
   // Drives the sticky search on the native thread: no re-render while scrolling.
@@ -766,7 +767,7 @@ export function HomeScreen() {
                   setSelectedCategoryIndex(index);
                   if (cat == null) {
                     // Land the list's title just under the docked search bar.
-                    scrollRef.current?.scrollTo({ y: Math.max(0, allRestaurantsY - pinnedTop - px(140)), animated: true });
+                    scrollRef.current?.scrollToOffset({ offset: Math.max(0, allRestaurantsY - pinnedTop - px(140)), animated: true });
                     return;
                   }
                   openCategory(cat);
@@ -1050,11 +1051,12 @@ export function HomeScreen() {
     );
   })();
 
-  /** 6. Every restaurant near the customer. */
+  /** 6. Every restaurant near the customer: the heading here, the cards are the page's list rows. */
+  const nearbyRestaurants = (asDataValue(homeState.nearbyRestaurants) ?? []).filter(vegPass);
   const allRestaurantsSection = (() => {
     const async = homeState.nearbyRestaurants;
     const unfiltered = asDataValue(async) ?? [];
-    const restaurants = unfiltered.filter(vegPass);
+    const restaurants = nearbyRestaurants;
     if (restaurants.length === 0 && !async.isLoading) {
       // A diet filter hid everything: say so instead of a blank page.
       if ((vegOnly || nonVegOnly) && unfiltered.length > 0) {
@@ -1122,12 +1124,10 @@ export function HomeScreen() {
             ),
         })}
         <View style={{ height: px(26) }} />
-        {async.isLoading && restaurants.length === 0 ? (
+        {async.isLoading && restaurants.length === 0 && (
           <View style={{ paddingVertical: 24, alignItems: 'center' }}>
             <ActivityIndicator size="large" color={AppColors.primary} />
           </View>
-        ) : (
-          restaurants.map((rest, index) => <RestaurantCard key={`${rest.id}_${index}`} restaurant={rest} index={index} />)
         )}
       </View>
     );
@@ -1135,15 +1135,16 @@ export function HomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: pageBg }}>
-      {isFocused && (
-        <StatusBar
-          style={isDark || (headerBanners.length > 0 && !scrolled) ? 'light' : 'dark'}
-          backgroundColor="transparent"
-          translucent
-        />
-      )}
-      <Animated.ScrollView
+      <Animated.FlatList
         ref={scrollRef as any}
+        data={nearbyRestaurants}
+        keyExtractor={restaurantKey}
+        renderItem={renderRestaurant}
+        // Only the cards near the screen are mounted (each loads its own menu).
+        initialNumToRender={2}
+        maxToRenderPerBatch={2}
+        windowSize={5}
+        removeClippedSubviews={false}
         alwaysBounceVertical
         refreshControl={refreshControl as any}
         contentContainerStyle={{ flexGrow: 1 }}
@@ -1153,42 +1154,46 @@ export function HomeScreen() {
           useNativeDriver: true,
           listener: (e: any) => {
             const y = e.nativeEvent.contentOffset.y;
-            const next = y > insets.top;
-            if (next !== scrolled) setScrolled(next);
+            setScrolledRef.current(y > insets.top);
             trackNav(y);
           },
         })}
-      >
-        {hero}
-        {/* Keeps the search bar's place in the page; the visible bar is the
-            sticky copy below, which starts exactly here. */}
-        <View
-          onLayout={(e) => setSearchY(e.nativeEvent.layout.y)}
-          style={{ opacity: searchY > 0 ? 0 : 1 }}
-          pointerEvents={searchY > 0 ? 'none' : 'auto'}
-        >
-          {renderSearchBar(-searchOverlap)}
-        </View>
-        <View style={{ height: px(28) }} />
-        {homeFailed && loadFailure}
-        {categoriesSection}
-        {/* No categories: Recommended sits right under the search bar. */}
-        {categoriesSection != null && <View style={{ height: sectionGap }} />}
-        {recommendedSection}
-        <View style={{ height: sectionGap }} />
-        {topRestaurantsSection}
-        {offerBannersSection}
-        <View style={{ height: sectionGap }} />
-        <View onLayout={(e) => setAllRestaurantsY(e.nativeEvent.layout.y)}>{allRestaurantsSection}</View>
-        <View style={{ height: cartHasItems ? h(90) : h(24) }} />
-      </Animated.ScrollView>
-      {/* Once the hero scrolls away, back the status bar so content does not run under the icons. */}
-      {scrolled && (
-        <View
-          pointerEvents="none"
-          style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: pageBg }}
-        />
-      )}
+        ListHeaderComponent={
+          <>
+            {hero}
+            {/* Keeps the search bar's place in the page; the visible bar is the
+                sticky copy below, which starts exactly here. */}
+            <View
+              onLayout={(e) => setSearchY(e.nativeEvent.layout.y)}
+              style={{ opacity: searchY > 0 ? 0 : 1 }}
+              pointerEvents={searchY > 0 ? 'none' : 'auto'}
+            >
+              {renderSearchBar(-searchOverlap)}
+            </View>
+            <View style={{ height: px(28) }} />
+            {homeFailed && loadFailure}
+            {categoriesSection}
+            {/* No categories: Recommended sits right under the search bar. */}
+            {categoriesSection != null && <View style={{ height: sectionGap }} />}
+            {recommendedSection}
+            <View style={{ height: sectionGap }} />
+            {topRestaurantsSection}
+            {offerBannersSection}
+            <View style={{ height: sectionGap }} />
+            <View onLayout={(e) => setAllRestaurantsY(e.nativeEvent.layout.y)}>{allRestaurantsSection}</View>
+          </>
+        }
+        // px(132): the bottom bar, which floats over this page.
+        ListFooterComponent={<View style={{ height: (cartHasItems ? h(90) : h(24)) + px(132) }} />}
+      />
+      <HomeStatusChrome
+        setScrolledRef={setScrolledRef}
+        focused={isFocused}
+        lightOnHero={headerBanners.length > 0}
+        isDark={isDark}
+        height={insets.top}
+        color={pageBg}
+      />
       {/* Sticky search: rides up with the page from its own place and stops
           under the status bar — one continuous motion, no pop-in. */}
       {searchY > 0 && (
@@ -1229,6 +1234,44 @@ export function HomeScreen() {
         </Animated.View>
       )}
     </View>
+  );
+}
+
+const restaurantKey = (r: RestaurantModel, index: number) => `${r.id}_${index}`;
+const renderRestaurant = ({ item, index }: { item: RestaurantModel; index: number }) => (
+  <RestaurantCard restaurant={item} index={index} />
+);
+
+/** Status bar icons, and once the hero scrolls away a backing so content does not run under them. */
+function HomeStatusChrome({
+  setScrolledRef,
+  focused,
+  lightOnHero,
+  isDark,
+  height,
+  color,
+}: {
+  setScrolledRef: React.MutableRefObject<(next: boolean) => void>;
+  focused: boolean;
+  lightOnHero: boolean;
+  isDark: boolean;
+  height: number;
+  color: string;
+}) {
+  const [scrolled, setScrolled] = useState(false);
+  setScrolledRef.current = setScrolled;
+  return (
+    <>
+      {focused && (
+        <StatusBar style={isDark || (lightOnHero && !scrolled) ? 'light' : 'dark'} backgroundColor="transparent" translucent />
+      )}
+      {scrolled && (
+        <View
+          pointerEvents="none"
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, height, backgroundColor: color }}
+        />
+      )}
+    </>
   );
 }
 

@@ -34,6 +34,7 @@ import { SmartImage, ImageCategory } from '../../common_widgets/smart_image';
 import { favoritesViewModelProvider } from '../../favorites/viewmodels/favorites_viewmodel';
 import { RouteNames } from '../../navigation/route_names';
 import { restaurantMenuProvider } from '../../restaurant/viewmodels/restaurant_detail_viewmodel';
+import { useIsFocused } from '@react-navigation/native';
 import { useProviderRef, useWatch } from '../../../core/state/riverpod';
 import { router } from '../../../ui/router';
 import { Text } from '../../../ui/Text';
@@ -61,7 +62,7 @@ export interface RestaurantCardProps {
   index?: number;
 }
 
-export function RestaurantCard({ restaurant, index = 0 }: RestaurantCardProps) {
+export const RestaurantCard = React.memo(function RestaurantCard({ restaurant, index = 0 }: RestaurantCardProps) {
   const theme = useAppTheme();
   const palette = usePalette();
   const isDark = theme.isDark;
@@ -186,7 +187,7 @@ export function RestaurantCard({ restaurant, index = 0 }: RestaurantCardProps) {
       </Pressable>
     </EntranceAnimationWrapper>
   );
-}
+});
 
 // ---------------------------------------------------------------------------
 // Entrance animation: fade 0→1, scale 0.97→1, slide up from 25% of own height,
@@ -581,9 +582,12 @@ function MediaCarousel({
   const mountedRef = useRef(true);
   const currentPageRef = useRef(0);
   const slideCountRef = useRef(imageSlides.length);
-  const isOpenRef = useRef(isOpen);
+  // Cards behind another tab or screen do not slide.
+  const focused = useIsFocused();
+  const slides = isOpen && focused;
+  const isOpenRef = useRef(slides);
   slideCountRef.current = imageSlides.length;
-  isOpenRef.current = isOpen;
+  isOpenRef.current = slides;
 
   const slideCount = imageSlides.length;
 
@@ -633,9 +637,9 @@ function MediaCarousel({
       currentPageRef.current = 0;
       setCurrentPage(0);
     }
-    if (slideCount > 1 && isOpen) startAutoSlideTimer();
+    if (slideCount > 1 && slides) startAutoSlideTimer();
     else stopTimers();
-  }, [slideCount, isOpen, startAutoSlideTimer, stopTimers]);
+  }, [slideCount, slides, startAutoSlideTimer, stopTimers]);
 
   const onUserInteractionStart = () => {
     interactingRef.current = true;

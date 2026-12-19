@@ -138,12 +138,15 @@ function ShellBottomBar({ state, navigation }: BottomTabBarProps) {
   // page gets the room, and every other tab always shows it.
   const navWanted = useBottomNavVisible() || !isHome;
   const navAnim = useRef(new Animated.Value(1)).current;
+  // On Home the bar floats over the page (its footer leaves the room) and only
+  // the bar moves, on the native thread: giving the page the bar's room on each
+  // hide/show re-laid out the whole page in the middle of a scroll.
   useEffect(() => {
     Animated.timing(navAnim, {
       toValue: navWanted ? 1 : 0,
       duration: 220,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
   }, [navWanted, navAnim]);
 
@@ -169,7 +172,7 @@ function ShellBottomBar({ state, navigation }: BottomTabBarProps) {
         <Animated.View
           style={{
             transform: [{ translateY: navAnim.interpolate({ inputRange: [0, 1], outputRange: [barHeight, 0] }) }],
-            marginTop: navAnim.interpolate({ inputRange: [0, 1], outputRange: [-barHeight, 0] }),
+            marginTop: isHome ? -barHeight : 0,
           }}
         >
           <View onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}>

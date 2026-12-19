@@ -2,7 +2,7 @@
   "expo": {
     "name": "QuickSpicy Delivery Partner",
     "slug": "quickspicy-delivery",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/logo.png",
     "scheme": "quickspicydelivery",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.quickspicy.delivery",
-      "versionCode": 1,
+      "versionCode": 8,
       "splash": {
         "image": "./assets/images/splash_android.png",
         "resizeMode": "contain",
@@ -26,12 +26,16 @@
         "foregroundImage": "./assets/images/adaptive_icon.png",
         "backgroundColor": "#FB4302"
       },
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
         "POST_NOTIFICATIONS",
         "CAMERA",
-        "READ_MEDIA_IMAGES",
         "INTERNET",
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
@@ -65,6 +69,7 @@
       "googleServicesFile": "./GoogleService-Info.plist"
     },
     "plugins": [
+      "./plugins/android-target36.js",
       "expo-font",
       "expo-secure-store",
       [
@@ -99,6 +104,8 @@
         {
           "android": {
             "minSdkVersion": 24,
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
             "kotlinVersion": "1.9.24"
           },
           "ios": {

@@ -17,6 +17,7 @@ import {
   Easing,
   Keyboard,
   KeyboardAvoidingView,
+  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -264,6 +265,30 @@ function SheetFrame({ entry }: { entry: Entry }) {
   };
 
   const o = entry.opts;
+
+  // Pull the sheet down to close it; let go early and it springs back. A list
+  // inside that can scroll keeps its own touches.
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const draggable = o.enableDrag !== false && o.isDismissible !== false;
+  const sheetH = useRef(H);
+  const settle = () => {
+    if (!closing.current) Animated.spring(y, { toValue: 0, bounciness: 0, useNativeDriver: true }).start();
+  };
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) => !closing.current && g.dy > 8 && g.dy > Math.abs(g.dx) * 1.5,
+      onPanResponderMove: (_e, g) => {
+        if (!closing.current) y.setValue(Math.max(0, g.dy));
+      },
+      onPanResponderRelease: (_e, g) => {
+        if (g.vy > 0.6 || g.dy > sheetH.current * 0.3) closeRef.current();
+        else settle();
+      },
+      onPanResponderTerminate: () => settle(),
+    }),
+  ).current;
+
   const radius = o.borderRadius ?? 20;
   const sheetStyle: ViewStyle = {
     backgroundColor: o.backgroundColor ?? (theme.isDark ? AppSheetDark : '#FFFFFF'),
@@ -298,7 +323,13 @@ function SheetFrame({ entry }: { entry: Entry }) {
           style={styles.sheetWrap}
           pointerEvents="box-none"
         >
-          <Animated.View style={[sheetStyle, { transform: [{ translateY: y }] }]}>
+          <Animated.View
+            {...(draggable ? pan.panHandlers : null)}
+            onLayout={(e) => {
+              sheetH.current = e.nativeEvent.layout.height;
+            }}
+            style={[sheetStyle, { transform: [{ translateY: y }] }]}
+          >
             {o.showDragHandle && (
               <View style={styles.handleWrap}>
                 <View style={[styles.handle, { backgroundColor: theme.isDark ? '#555' : '#CCC' }]} />

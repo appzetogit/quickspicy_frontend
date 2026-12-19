@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quick Spicy",
     "slug": "minto-user",
-    "version": "1.1.1",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/logo.png",
     "scheme": "mintofood",
@@ -15,19 +15,23 @@
     },
     "android": {
       "package": "com.quickspicy.user",
-      "versionCode": 4,
+      "versionCode": 5,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive_icon.png",
         "backgroundColor": "#F23C02"
       },
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
         "RECORD_AUDIO",
         "POST_NOTIFICATIONS",
         "CAMERA",
-        "READ_MEDIA_IMAGES",
         "INTERNET"
       ],
       "config": {
@@ -74,6 +78,7 @@
       "googleServicesFile": "./GoogleService-Info.plist"
     },
     "plugins": [
+      "./plugins/android-target36.js",
       "expo-font",
       "expo-secure-store",
       "expo-location",
@@ -92,6 +97,8 @@
         {
           "android": {
             "minSdkVersion": 24,
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
             "kotlinVersion": "1.9.24"
           },
           "ios": {
