@@ -4,6 +4,7 @@ import { isId } from '../../../../utils/helpers.js';
 import { logger } from '../../../../utils/logger.js';
 import { getIO, rooms } from '../../../../config/socket.js';
 import { logZoneAudit } from '../../shared/zoneAudit.js';
+import { cohortOfZone, zoneIdsOfCohort } from '../../shared/riderServiceArea.js';
 import { ONGOING_ORDER_STATUSES, activeOrderOfRider } from '../../shared/riderActiveOrder.js';
 import { notifyOwnersSafely } from '../../orders/services/order.helpers.js';
 
@@ -17,8 +18,8 @@ import { notifyOwnersSafely } from '../../orders/services/order.helpers.js';
  *   (FoodRiderCohortZone has one row per zone); a zone's small zones come with
  *   it, and a zone and the zones inside it are never split across cohorts.
  * - A rider is in at most one cohort (FoodDeliveryPartner.cohortId). Dispatch
- *   then only offers them orders of zones in their cohort, plus zones in no
- *   cohort; see shared/riderServiceArea.js.
+ *   then only offers them orders of zones in their cohort. Riders given one
+ *   of its zones instead serve all of them too; see shared/riderServiceArea.js.
  * - Switching a cohort off stops new orders being offered automatically in its
  *   zones; orders already given out carry on. Deleting archives it (deletedAt),
  *   frees its zones and is refused while riders are in it or orders it was
@@ -131,6 +132,13 @@ async function assertNameFree(db, cityId, name, exceptId = null) {
 const lockCity = (tx, cityId) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`food_rider_cohort:${cityId}`}))`;
 
 /**
+ * Holds zones for the rest of the transaction, so none can be deleted until it
+ * is saved. Returns them as they are once held: [{ id, deletedAt }].
+ */
+const holdZones = (tx, ids) => tx.$queryRaw`
+    SELECT "id", "deletedAt" FROM "food_zones" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR SHARE`;
+
+/**
  * Checks the zones picked for a cohort of `city` and returns their ids.
  * `keep` are zones the cohort already has: a zone switched off later stays.
  */
@@ -140,6 +148,7 @@ async function checkCohortZones(db, city, value, { cohortId = null, keep = new S
     if (ids.length < MIN_ZONES) throw new ValidationError('A cohort must contain a minimum of two zones.');
     if (ids.length > MAX_ZONES) throw new ValidationError(`A cohort can have at most ${MAX_ZONES} zones.`);
     if (ids.some((id) => !isId(id))) throw new ValidationError('Choose a valid zone.');
+    await holdZones(db, ids);
 
     const zones = await db.foodZone.findMany({
         where: { id: { in: ids } },
@@ -197,14 +206,31 @@ async function checkCohortZones(db, city, value, { cohortId = null, keep = new S
 const isZoneTaken = (error) => error?.code === 'P2002';
 const zoneTakenError = () => new ValidationError('Zone is already mapped to another cohort. Reload the page and choose again.');
 
+/** Riders in no cohort who were given one of these zones. */
+const givenAnyZone = (zoneIds) => ({
+    cohortId: null,
+    deletedAt: null,
+    OR: [{ zoneId: { in: zoneIds } }, { serviceZoneIds: { hasSome: zoneIds } }],
+});
+
+/** How many riders serve each cohort because they were given one of its zones. */
+const zoneRiderCounts = async (cohortIds) => {
+    const zonesOf = await Promise.all(cohortIds.map((id) => zoneIdsOfCohort(id)));
+    const counts = await Promise.all(zonesOf.map((ids) => prisma.foodDeliveryPartner.count({ where: givenAnyZone(ids) })));
+    return new Map(cohortIds.map((id, i) => [id, counts[i]]));
+};
+
 /**
- * Tells a cohort's riders their delivery area changed: a socket event the app
- * can refresh its map on, and a notification.
+ * Tells a cohort's riders (mapped to it, or given one of its zones) their
+ * delivery area changed: a socket event the app can refresh its map on, and a
+ * notification. `zoneIds` instead tells only riders given one of those zones.
  */
-async function tellCohortRiders(cohortId, { title, body }) {
+async function tellCohortRiders(cohortId, { title, body, zoneIds = null }) {
     try {
         const riders = await prisma.foodDeliveryPartner.findMany({
-            where: { cohortId, deletedAt: null },
+            where: zoneIds
+                ? { ...givenAnyZone(zoneIds), status: 'approved' }
+                : { OR: [{ cohortId, deletedAt: null }, { ...givenAnyZone(await zoneIdsOfCohort(cohortId)), status: 'approved' }] },
             select: { id: true },
         });
         if (!riders.length) return 0;
@@ -218,6 +244,46 @@ async function tellCohortRiders(cohortId, { title, body }) {
     } catch (err) {
         logger.warn(`[Cohorts] could not tell riders of ${cohortId}: ${err?.message || err}`);
         return 0;
+    }
+}
+
+/** id -> { name, zones: [names] } of the given cohorts, for showing riders. */
+export async function cohortLabels(cohortIds = []) {
+    const ids = [...new Set(cohortIds.filter(isId).map(String))];
+    if (!ids.length) return new Map();
+    const rows = await prisma.foodRiderCohort.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, name: true, zones: { select: { zone: { select: { name: true } } } } },
+    });
+    return new Map(rows.map((r) => [r.id, { name: r.name, zones: zoneNames(r) }]));
+}
+
+/**
+ * Tells one approved rider that an admin moved them to other zones or another
+ * cohort: the app reloads its map on this event. Nothing when neither changed.
+ */
+export async function tellRiderAreaChanged(before, after) {
+    const key = (r) => [r.cohortId || '', r.zoneId || '', ...[...(r.serviceZoneIds || [])].sort()].join(',');
+    if (after.status !== 'approved' || key(before) === key(after)) return false;
+    try {
+        const zoneIds = [after.zoneId, ...(after.serviceZoneIds || [])].filter(isId);
+        // A zone in a cohort brings the cohort's other zones with it.
+        const cohortIds = after.cohortId ? [after.cohortId] : (await Promise.all(zoneIds.map(cohortOfZone))).map((c) => c?.id);
+        const own = after.cohortId ? [] : await prisma.foodZone.findMany({ where: { id: { in: zoneIds } }, select: { name: true } });
+        const names = [...new Set([
+            ...own.map((z) => z.name),
+            ...[...(await cohortLabels(cohortIds.filter(Boolean))).values()].flatMap((c) => c.zones),
+        ])].sort();
+        const title = 'Your delivery area changed';
+        const body = names.length
+            ? `You now get orders from ${names.join(', ')}.`
+            : 'No zone is assigned to you right now. Please contact support.';
+        getIO()?.to(rooms.delivery(after.id)).emit('service_area_updated', { cohortId: after.cohortId || null, title, message: body });
+        await notifyOwnersSafely([{ ownerType: 'DELIVERY_PARTNER', ownerId: after.id }], { title, body, data: { type: 'service_area_updated' } });
+        return true;
+    } catch (err) {
+        logger.warn(`[Cohorts] could not tell rider ${after.id} their area changed: ${err?.message || err}`);
+        return false;
     }
 }
 
@@ -253,13 +319,14 @@ export async function listCohorts(query = {}) {
         prisma.foodRiderCohort.count({ where: { ...base, isActive: true } }),
         prisma.foodRiderCohort.count({ where: { ...inCity, deletedAt: { not: null } } }),
     ]);
-    const counts = await riderCounts(rows.map((r) => r.id));
+    const [counts, viaZone] = await Promise.all([riderCounts(rows.map((r) => r.id)), zoneRiderCounts(rows.map((r) => r.id))]);
     const former = archived ? await formerZonesOf(rows.map((r) => r.id)) : new Map();
     return {
         city: city ? { id: city.id, name: city.name, isActive: city.isActive } : null,
         totals: { total, active, inactive: total - active, archived: archivedCount },
         cohorts: rows.map((row) => ({
             ...serialize(row, { riderCount: counts.get(row.id) || 0 }),
+            zoneRiderCount: viaZone.get(row.id) || 0,
             ...(archived ? { status: 'archived', archivedAt: row.deletedAt, formerZoneNames: former.get(row.id) || [] } : {}),
         })),
     };
@@ -322,6 +389,7 @@ export async function restoreCohort(id, body = {}, { adminId = null } = {}) {
         before: null,
         after: { code: restored.code, name: restored.name, cityId: city.id, zones: zoneNames(restored), isActive },
     });
+    if (isActive) await tellJoined(restored);
     return { cohort: serialize(restored) };
 }
 
@@ -330,8 +398,8 @@ export async function getCohort(id) {
     const row = await loadLiveCohort(id);
     const [riders, ongoingOrders, logs] = await Promise.all([
         prisma.foodDeliveryPartner.findMany({
-            where: { cohortId: row.id, deletedAt: null },
-            select: { id: true, name: true, phone: true, availabilityStatus: true, status: true, zoneId: true },
+            where: { OR: [{ cohortId: row.id, deletedAt: null }, givenAnyZone(await zoneIdsOfCohort(row.id))] },
+            select: { id: true, name: true, phone: true, availabilityStatus: true, status: true, zoneId: true, cohortId: true, zone: { select: { name: true } } },
             orderBy: { name: 'asc' },
             take: 500,
         }),
@@ -344,7 +412,12 @@ export async function getCohort(id) {
         : [];
     const adminName = new Map(admins.map((a) => [a.id, a.name || a.email]));
     return {
-        cohort: { ...serialize(row, { riderCount: riders.length, ongoingOrders }), riders },
+        cohort: {
+            ...serialize(row, { riderCount: riders.filter((r) => r.cohortId).length, ongoingOrders }),
+            zoneRiderCount: riders.filter((r) => !r.cohortId).length,
+            // viaZone: not mapped to the cohort, but given this zone of it.
+            riders: riders.map(({ zone, cohortId, ...r }) => ({ ...r, viaZone: cohortId ? null : zone?.name || 'One of its zones' })),
+        },
         history: logs.map((l) => ({
             id: l.id,
             action: l.action,
@@ -448,8 +521,17 @@ export async function createCohort(body = {}, { adminId = null } = {}) {
         before: null,
         after: { code: created.code, name: created.name, cityId: city.id, zones: zoneNames(created), isActive },
     });
+    if (isActive) await tellJoined(created);
     return { cohort: serialize(created) };
 }
+
+/** Riders given one of these zones now serve the whole cohort. */
+const tellJoined = (cohort) => tellCohortRiders(cohort.id, {
+    title: 'Your delivery area changed',
+    body: `You now get orders from ${zoneNames(cohort).join(', ')}.`,
+});
+
+const AREA_SPLIT = { title: 'Your delivery area changed', body: 'You now get orders from your own zone only.' };
 
 /**
  * Renames, changes the zones, switches on/off. Fields not sent stay. Sending
@@ -532,6 +614,7 @@ export async function updateCohort(id, body = {}, { adminId = null } = {}) {
             title: 'Your delivery area changed',
             body: `${after.name} now covers ${zoneNames(after).join(', ')}. New orders follow these zones; orders you already have are not affected.`,
         });
+        if (removed.length) await tellCohortRiders(after.id, { ...AREA_SPLIT, zoneIds: removed });
     } else if (before.isActive && !after.isActive) {
         ridersTold = await tellCohortRiders(after.id, {
             title: 'Your cohort is paused',
@@ -600,6 +683,7 @@ export async function deleteCohort(id, { adminId = null } = {}) {
         before: { code: existing.code, name: existing.name, zones: zoneNames(existing), isActive: existing.isActive },
         after: null,
     });
+    await tellCohortRiders(existing.id, { ...AREA_SPLIT, zoneIds: (existing.zones || []).map((l) => l.zone?.id).filter(Boolean) });
     return { deleted: true, id: existing.id, code: existing.code, ...result };
 }
 
@@ -691,6 +775,34 @@ export function riderAssignmentOf(body = {}) {
         throw new ValidationError('A rider is assigned either a cohort or a zone, not both. Choose one.');
     }
     return { cohort, zone };
+}
+
+/**
+ * Saves a rider, holding the cohort and zones being given: one deleted since
+ * they were checked is refused, and one being given cannot be deleted until
+ * this is saved (the delete then sees the rider). Without it a rider could be
+ * left in a deleted cohort, where no zone's orders reach them.
+ *
+ * @param {string} riderId
+ * @param {object} data fields to save
+ * @param {object} [select]
+ */
+export async function saveRider(riderId, data, select) {
+    return prisma.$transaction(async (tx) => {
+        if (data.cohortId) {
+            const [cohort] = await tx.$queryRaw`
+                SELECT "deletedAt" FROM "food_rider_cohorts" WHERE "id" = ${data.cohortId} FOR SHARE`;
+            if (!cohort || cohort.deletedAt) throw new ValidationError('That cohort is no longer available. Choose another cohort.');
+        }
+        const zoneIds = [...new Set([data.zoneId, ...(data.serviceZoneIds || [])].filter(Boolean))];
+        if (zoneIds.length) {
+            const zones = await holdZones(tx, zoneIds);
+            if (zones.length !== zoneIds.length || zones.some((z) => z.deletedAt)) {
+                throw new ValidationError('That zone no longer exists. Choose another zone.');
+            }
+        }
+        return tx.foodDeliveryPartner.update({ where: { id: String(riderId) }, data, ...(select ? { select } : {}) });
+    });
 }
 
 /**

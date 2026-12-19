@@ -614,7 +614,15 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
       const response = await adminAPI.updateDeliveryPartnerProfile(id, form)
       const zone = zones.find((z) => String(z.id || z._id) === String(form.zoneId))
       const { expectedCohortId, ...saved } = form
-      patchRow(id, { ...saved, cohortId: saved.cohortId || null, zoneName: zone?.name || "", zone: zone?.name || detailsForm.city || "" })
+      const cohort = saved.cohortId ? detailsCohorts.find((c) => String(c.id || c._id) === String(saved.cohortId)) : null
+      patchRow(id, {
+        ...saved,
+        cohortId: saved.cohortId || null,
+        cohortName: cohort?.name || "",
+        cohortZones: (cohort?.zones || []).map((z) => z.name),
+        zoneName: zone?.name || "",
+        zone: zone?.name || cohort?.name || detailsForm.city || "",
+      })
       toast.success(response?.data?.message || "Delivery partner updated")
       setDetailsFor(null)
     } catch (err) {
@@ -912,6 +920,9 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                         {visibleColumns.zone && (
                           <td className="px-6 py-4 whitespace-nowrap">
                             <span className="text-sm text-slate-700">{zoneLabel(dm.zone)}</span>
+                            {dm.cohortName ? (
+                              <div className="text-xs text-slate-500">Cohort{dm.cohortZones?.length ? `: ${dm.cohortZones.join(", ")}` : ""}</div>
+                            ) : null}
                           </td>
                         )}
                         {visibleColumns.totalOrders && (
@@ -1541,7 +1552,7 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                   ))}
                 </div>
                 <span className="mt-1 block text-[11px] font-normal text-slate-400">
-                  A rider has a cohort or a zone, not both. A cohort rider gets orders from all the cohort's zones; a zone rider from that zone.
+                  A rider has a cohort or a zone, not both. A cohort rider gets orders from all the cohort's zones. A zone rider gets that zone's orders, and all the cohort's zones too when the zone is in a cohort.
                 </span>
               </div>
               {detailsAssign === "cohort" ? (
@@ -1561,7 +1572,7 @@ availableCashLimit: deliveryman.availableCashLimit || 0,
                 {String(detailsFor?.cohortId || "") !== String(detailsForm.cohortId || "") ? (
                   <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-normal text-amber-800">
                     This rider's cohort will change. From their next order they only get orders from the new cohort's zones
-                    {detailsForm.cohortId ? "" : " (none: only zones in no cohort)"}. Not possible while they have an order in progress.
+                    {detailsForm.cohortId ? "" : " (none: the zone you choose for them, and its cohort if it has one)"}. Not possible while they have an order in progress.
                   </p>
                 ) : null}
               </div>

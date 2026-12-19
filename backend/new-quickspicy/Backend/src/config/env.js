@@ -49,12 +49,18 @@ export const config = {
     otpRateLimit: Number(process.env.OTP_RATE_LIMIT || 3),
     otpRateWindow: Number(process.env.OTP_RATE_WINDOW || 600),
     useDefaultOtp: process.env.USE_DEFAULT_OTP === 'true',
+    // Numbers the app stores sign in with to review the apps: always the same
+    // code, never an SMS. Anyone who knows one can log in, so demo accounts only.
+    reviewLoginPhones: String(process.env.REVIEW_LOGIN_PHONES || '')
+        .split(',').map((p) => p.replace(/\D/g, '').slice(-10)).filter((p) => p.length === 10),
+    reviewLoginOtp: process.env.REVIEW_LOGIN_OTP || '1234',
 
     // SMS India Hub
     smsIndiaHubUsername: process.env.SMS_INDIA_HUB_USERNAME,
     smsApiKey: process.env.SMS_INDIA_HUB_API_KEY,
     smsSenderId: process.env.SMS_INDIA_HUB_SENDER_ID,
     smsDltTemplateId: process.env.SMS_INDIA_HUB_DLT_TEMPLATE_ID,
+    smsDltEntityId: process.env.SMS_INDIA_HUB_DLT_ENTITY_ID,
 
     // Rate limiting
     rateLimitEnabled: process.env.RATE_LIMIT_ENABLED !== 'false',

@@ -3,7 +3,8 @@ import { ValidationError } from '../../../../core/auth/errors.js';
 import { isId } from '../../../../utils/helpers.js';
 import { changedFields, logZoneAudit } from '../../shared/zoneAudit.js';
 import { assertNoActiveOrderForZoneChange } from '../../shared/riderActiveOrder.js';
-import { assertRiderZonesInCohort } from './cohort.service.js';
+import { cohortOfZone } from '../../shared/riderServiceArea.js';
+import { assertRiderZonesInCohort, saveRider, tellRiderAreaChanged } from './cohort.service.js';
 
 /**
  * Where a rider works: their home zone and the small zones they serve, and
@@ -146,13 +147,13 @@ export async function setRiderServiceArea(riderId, body = {}, { adminId = null }
         await assertRiderZonesInCohort(rider.cohortId, zoneId);
     }
 
-    const updated = await prisma.foodDeliveryPartner.update({
-        where: { id: rider.id },
-        data,
-        select: { id: true, name: true, zoneId: true, serviceZoneIds: true },
+    const updated = await saveRider(rider.id, data, {
+        id: true, name: true, zoneId: true, serviceZoneIds: true, cohortId: true, status: true,
     });
     await logRiderZoneChange(rider, updated, adminId);
-    return { rider: updated };
+    await tellRiderAreaChanged(rider, updated);
+    const { cohortId, status, ...shown } = updated;
+    return { rider: shown };
 }
 
 /**
@@ -161,8 +162,9 @@ export async function setRiderServiceArea(riderId, body = {}, { adminId = null }
  * from restaurants in these zones are offered to them when the zone is a small
  * zone.
  *
- * `cohort` is the rider's cohort ({ id, code, name, isActive, zones }) or null.
- * Orders from a zone in a cohort only go to that cohort's riders; its zones are
+ * `cohort` is the rider's cohort, or the one their zone is in ({ id, code,
+ * name, isActive, zones }), or null. A rider given one zone of a cohort serves
+ * all of them; its zones are
  * also in `zones` with fromCohort: true. While the cohort is switched off they
  * get no new orders from its zones.
  */
@@ -174,9 +176,13 @@ export async function getRiderServiceArea(riderId) {
     });
     if (!rider) throw new ValidationError('Rider not found');
 
-    const cohortRow = isId(rider.cohortId)
+    let cohortId = rider.cohortId;
+    for (const z of cohortId ? [] : [rider.zoneId, ...(rider.serviceZoneIds || [])]) {
+        cohortId = cohortId || (await cohortOfZone(z))?.id || null;
+    }
+    const cohortRow = isId(cohortId)
         ? await prisma.foodRiderCohort.findUnique({
-            where: { id: rider.cohortId },
+            where: { id: cohortId },
             select: {
                 id: true, code: true, name: true, isActive: true, deletedAt: true,
                 zones: {

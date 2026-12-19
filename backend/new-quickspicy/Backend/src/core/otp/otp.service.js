@@ -28,7 +28,7 @@ export const resolveSmsProvider = () => {
         return {
             name: 'sms_india_hub', source: 'env',
             apiKey: config.smsApiKey, senderId: config.smsSenderId,
-            username: config.smsIndiaHubUsername, dltTemplateId: config.smsDltTemplateId,
+            username: config.smsIndiaHubUsername, dltTemplateId: config.smsDltTemplateId, dltEntityId: config.smsDltEntityId,
             template: process.env.SMS_OTP_TEMPLATE || DEFAULT_INDIA_HUB_TEMPLATE,
         };
     }
@@ -88,14 +88,15 @@ const sendSmsViaIndiaHub = async (provider, phone, otp) => {
     try {
         // Normalize phone: strip non-digits, ensure 91 country code prefix
         const digits = String(phone || '').replace(/\D/g, '');
-        const msisdn = digits.startsWith('91') ? digits : `91${digits}`;
+        // By length, not by prefix: a 10-digit number can itself start with 91.
+        const msisdn = digits.length === 10 ? `91${digits}` : digits;
 
         // EXACT DLT TEMPLATE provided by user:
         // "Welcome to the ##var## powered by SMSINDIAHUB. Your OTP for registration is ##var##"
         const message = fillTemplate(provider.template, otp);
 
         // SMS India Hub HTTP GET API — query param names are case-sensitive per SOP
-        const url = new URL('http://cloud.smsindiahub.in/vendorsms/pushsms.aspx');
+        const url = new URL('https://cloud.smsindiahub.in/vendorsms/pushsms.aspx');
         url.searchParams.append('APIKey', provider.apiKey);
         url.searchParams.append('sid', provider.senderId);
         url.searchParams.append('msisdn', msisdn);
@@ -107,6 +108,11 @@ const sendSmsViaIndiaHub = async (provider, phone, otp) => {
         }
         if (provider.dltTemplateId) {
             url.searchParams.append('DLT_TE_ID', provider.dltTemplateId);
+            // The old Quick Spicy app sends it under this name.
+            url.searchParams.append('templateid', provider.dltTemplateId);
+        }
+        if (provider.dltEntityId) {
+            url.searchParams.append('entityid', provider.dltEntityId);
         }
 
         logger.info(`[SMS] Sending OTP to ${msisdn} via SMS India Hub...`);
@@ -146,7 +152,15 @@ const sendSmsViaIndiaHub = async (provider, phone, otp) => {
     }
 };
 
+/** A store reviewer's number (REVIEW_LOGIN_PHONES), however it was typed. */
+export const isReviewPhone = (phone) => {
+    const digits = String(phone || '').replace(/\D/g, '');
+    const ten = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits;
+    return config.reviewLoginPhones.includes(ten);
+};
+
 export const createOrUpdateOtp = async (phone) => {
+    const review = isReviewPhone(phone);
     const existing = await prisma.foodOtp.findUnique({ where: { phone } });
     const now = new Date();
 
@@ -157,7 +171,8 @@ export const createOrUpdateOtp = async (phone) => {
     });
     const windowStartedAt = decision.windowStartedAt;
 
-    if (!decision.allowed) {
+    // A reviewer trying again and again costs no SMS and must not be locked out.
+    if (!decision.allowed && !review) {
         logger.warn(
             `OTP rate limit exceeded for phone ${phone} — retry in ${decision.retryAfterSeconds}s`,
         );
@@ -168,7 +183,9 @@ export const createOrUpdateOtp = async (phone) => {
     }
 
     let otp;
-    if (config.useDefaultOtp) {
+    if (review) {
+        otp = config.reviewLoginOtp;
+    } else if (config.useDefaultOtp) {
         otp = '1234';
         logger.info(`Default OTP mode enabled – OTP is ${otp} for phone ${phone}`);
     } else {
@@ -214,8 +231,8 @@ export const createOrUpdateOtp = async (phone) => {
         },
     });
 
-    // Only send SMS if not in default OTP mode
-    if (!config.useDefaultOtp) {
+    // Only send SMS if not in default OTP mode, and never to a review number
+    if (!config.useDefaultOtp && !review) {
         await loadThirdPartyCredentials();
         const provider = resolveSmsProvider();
         if (!provider) logger.error(`No SMS service is set up (env or admin → 3rd Party), so the OTP for ${phone} was not sent`);

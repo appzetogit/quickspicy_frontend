@@ -72,7 +72,7 @@ Zone creates, edits and deletes, and every change to a rider's zones, are writte
 
 ## Cohorts — `system_settings` (reads also `delivery_management`)
 
-A cohort is **two or more zones of one city** run together for delivery (Dec 2026, Cohort user stories). Any zones can be grouped: zones drawn on their own and small zones drawn inside another zone; no main zone is needed. Riders mapped to a cohort get orders from every zone in it and every small zone inside one of them, and **never** from another cohort's zones, however close. An order's cohort is its zone's, else that of the zone it is drawn inside. Screen: Admin → Cohorts (`/admin/food/cohorts`).
+A cohort is **two or more zones of one city** run together for delivery (Dec 2026, Cohort user stories). Any zones can be grouped: zones drawn on their own and small zones drawn inside another zone; no main zone is needed. Riders mapped to a cohort get orders from every zone in it and every small zone inside one of them, and **never** from another cohort's zones, however close. A rider with no cohort who was given any one of those zones also gets orders from **all** of the cohort's zones (19 Dec 2026): `riderCount` counts mapped riders, `zoneRiderCount` these. Each rider is asked about an order at most 3 times; when everyone has been, the order waits for an admin (`dispatch.awaitingAdmin`, the Assign Rider queue) to Resend or Assign. An order's cohort is its zone's, else that of the zone it is drawn inside. Screen: Admin → Cohorts (`/admin/food/cohorts`).
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
@@ -123,7 +123,8 @@ For every automatic offer, in the manual picker, and again when a rider accepts:
 | GET | `/dispatch/settings` | — | `{ …, zones: [{ id, name, city, dispatchMode, effectiveMode, ridersFromZoneOnly }] }` |
 | PATCH | `/dispatch/zones/:zoneId` | `{ ridersFromZoneOnly: true\|false }` and/or `{ dispatchMode: null\|"auto"\|"manual" }` | `{ zoneId, ridersFromZoneOnly?, dispatchMode?, effectiveMode? }` |
 
-- Off (the default), a zone's orders go to the nearest free rider, as before.
+- Always: a rider who was given a zone (home zone or `serviceZoneIds`) is only offered orders from zones they serve, however close they are to another zone's restaurant. When none of the zone's riders is available nearby the order waits and admins are alerted.
+- Off (the default), riders with **no zone set** may also take the zone's orders; the nearest free rider is asked first.
 - On, auto dispatch only offers the zone's orders to riders who **serve** it: their home zone or `serviceZoneIds` include it (for a main zone, any of its small zones counts). Others are skipped as if busy. **Small zones are always on**, whatever this switch says; `ridersFromZoneOnly` is reported `true` for them, with `parentZoneId` / `parentZoneName`.
 - In the manual picker (`GET /orders/:id/eligible-riders`) each rider has `servesZone`. Assigning a rider who doesn't serve a restricted zone needs `force: true` and a `reason`, like a rider outside the zone.
 - A body with only `ridersFromZoneOnly` leaves the dispatch mode alone.

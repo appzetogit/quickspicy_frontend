@@ -7,14 +7,14 @@ import { uniquePhone, uniqueTag } from '../../utils/testIds.js';
 import { testPatch } from '../../utils/testGeo.js';
 import { recordTransaction, getBalance } from './transaction.service.js';
 import { __setThirdPartyForTests } from '../config/adminCredentials.js';
-import { __setCashfreeForTests, verifyCashfreeWebhook } from './cashfree.service.js';
+import { __setCashfreeForTests, createCashfreeOrder, verifyCashfreeWebhook } from './cashfree.service.js';
 import { activeOnlineGateway } from './gateway.js';
 import { handleCashfreeWebhook } from './controllers/cashfreeWebhook.controller.js';
 import { createOrder, verifyPayment, cancelOrder } from '../../modules/food/orders/services/order.service.js';
 import { reconcileOrderPayment } from '../../modules/food/orders/services/payment-reconcile.service.js';
 import { reconcilePendingRefunds } from '../../modules/food/orders/services/order-refund.service.js';
 import { createWalletTopupOrder, verifyWalletTopupPayment } from '../../modules/food/user/services/userWallet.service.js';
-import { createCollectQr, getPaymentStatus } from '../../modules/food/orders/services/order-payment.service.js';
+import { createCollectQr, getPaymentStatus, switchToCash } from '../../modules/food/orders/services/order-payment.service.js';
 
 /**
  * Cashfree next to Razorpay, chosen in admin → 3rd Party. Cashfree is a fake
@@ -48,6 +48,12 @@ async function fakeFetch(url, init = {}) {
         const order = { ...body, order_status: 'ACTIVE', payment_session_id: `session_${body.order_id}` };
         cf.orders.set(body.order_id, order);
         return reply(200, order);
+    }
+    if (method === 'POST' && (m = path.match(/^\/links\/([^/]+)\/cancel$/))) {
+        const l = cf.links.get(decodeURIComponent(m[1]));
+        if (l.link_status === 'PAID') return reply(400, { message: 'link is already paid' });
+        l.link_status = 'CANCELLED';
+        return reply(200, l);
     }
     if (method === 'GET' && (m = path.match(/^\/orders\/([^/]+)$/))) {
         const o = cf.orders.get(decodeURIComponent(m[1]));
@@ -323,6 +329,23 @@ test('a payment for an order we no longer have is refunded in full, once', async
     assert.equal(refunds[0].refund_amount, 300);
 });
 
+test('every payment tells Cashfree where to report it, on an https address only', async () => {
+    const before = process.env.PUBLIC_API_URL;
+    const urlSent = async (value) => {
+        if (value === undefined) delete process.env.PUBLIC_API_URL;
+        else process.env.PUBLIC_API_URL = value;
+        const { orderId } = await createCashfreeOrder({ orderId: `NU_${crypto.randomUUID()}`, amountPaise: 100, purpose: 'wallet_topup', ownerId: 'x' });
+        return cf.orders.get(orderId).order_meta.notify_url;
+    };
+    try {
+        assert.equal(await urlSent('https://api.example.com/'), 'https://api.example.com/api/v1/payments/webhook/cashfree');
+        for (const none of [undefined, '', 'http://localhost:5100', 'api.example.com']) assert.equal(await urlSent(none), undefined, String(none));
+    } finally {
+        if (before === undefined) delete process.env.PUBLIC_API_URL;
+        else process.env.PUBLIC_API_URL = before;
+    }
+});
+
 test('webhook signatures: a stale or altered call is refused', () => {
     const { raw, ts, sig } = signedWebhook({ type: 'X' });
     assert.equal(verifyCashfreeWebhook(raw, ts, sig), true);
@@ -371,6 +394,49 @@ test('the doorstep QR is a Cashfree link, settled only when fully paid', async (
         await prisma.orderStatusHistory.deleteMany({ where: { orderId: order.id } });
         await prisma.foodTransaction.deleteMany({ where: { orderId: order.id } });
         await prisma.foodOrder.delete({ where: { id: order.id } });
+        await prisma.foodDeliveryPartner.delete({ where: { id: rider.id } });
+    }
+});
+
+test('the doorstep QR: opened twice it is one QR, and it is dead once the rider takes cash', async () => {
+    const rider = await prisma.foodDeliveryPartner.create({ data: { name: `${tag} R2`, phone: uniquePhone('8'), status: 'approved' } });
+    const user = await prisma.foodUser.create({ data: { name: `${tag} D2`, phone: uniquePhone('5') } });
+    created.users.push(user.id);
+    const make = () => prisma.foodOrder.create({
+        data: {
+            userId: user.id, restaurantId, order_id: uniqueTag('QR2'), addrStreet: '1 St', addrCity: 'X', addrState: 'AP', subtotal: 300, total: 300, paymentMethod: 'cash',
+            paymentStatus: 'cod_pending', orderStatus: 'reached_drop', dispatchDeliveryPartnerId: rider.id,
+        },
+    });
+    const linkOf = async (id) => (await prisma.foodOrder.findUnique({ where: { id } })).qr?.paymentLinkId;
+    const orders = [await make(), await make(), await make()];
+    try {
+        const [a, b, c] = orders;
+        const first = await createCollectQr(a.id, rider.id, {});
+        const firstLink = await linkOf(a.id);
+        const again = await createCollectQr(a.id, rider.id, {});
+        assert.equal(again.shortUrl, first.shortUrl);
+        assert.equal(again.provider, 'cashfree');
+        assert.equal(await linkOf(a.id), firstLink, 'the same link, not a second payable one');
+        // Paid while the rider went back and opened it again.
+        Object.assign(cf.links.get(firstLink), { link_status: 'PAID', link_amount_paid: 300 });
+        await assert.rejects(() => createCollectQr(a.id, rider.id, {}), /already paid/i);
+        assert.equal((await prisma.foodOrder.findUnique({ where: { id: a.id } })).paymentStatus, 'paid');
+
+        await createCollectQr(b.id, rider.id, {});
+        const bLink = await linkOf(b.id);
+        await switchToCash(b.id, rider.id);
+        assert.equal(cf.links.get(bLink).link_status, 'CANCELLED', 'cannot be paid after the cash is taken');
+        assert.equal((await prisma.foodOrder.findUnique({ where: { id: b.id } })).paymentMethod, 'cash');
+
+        await createCollectQr(c.id, rider.id, {});
+        Object.assign(cf.links.get(await linkOf(c.id)), { link_status: 'PAID', link_amount_paid: 300 });
+        await assert.rejects(() => switchToCash(c.id, rider.id), /already paid/i);
+    } finally {
+        const ids = orders.map((o) => o.id);
+        await prisma.orderStatusHistory.deleteMany({ where: { orderId: { in: ids } } });
+        await prisma.foodTransaction.deleteMany({ where: { orderId: { in: ids } } });
+        await prisma.foodOrder.deleteMany({ where: { id: { in: ids } } });
         await prisma.foodDeliveryPartner.delete({ where: { id: rider.id } });
     }
 });

@@ -10,9 +10,11 @@ import { loadZoneTree } from './zoneHierarchy.js';
  *
  * 1. Cohorts. A cohort is two or more zones of one city, small zones included
  *    (FoodRiderCohort). An order whose zone (or the zone it is drawn inside)
- *    is in a cohort only goes to riders mapped to that cohort -- who serve
- *    every zone of it -- never to another cohort's
- *    riders however close, and never to riders with no cohort. A cohort that
+ *    is in a cohort goes to every rider of the cohort: those mapped to it and
+ *    those given any one of its zones. Once zones are joined in a cohort they
+ *    are one big area, so a rider given one of them serves them all (client,
+ *    19 Dec 2026). Never to another cohort's riders however close, nor to
+ *    riders given no zone or a zone outside the cohort. A cohort that
  *    is switched off takes nobody: its orders wait for an admin.
  *    The other way round too: a rider in a cohort only gets orders from their
  *    cohort's zones -- never from a zone in no cohort (a Bhopal cohort rider
@@ -21,7 +23,11 @@ import { loadZoneTree } from './zoneHierarchy.js';
  *
  * 2. Zones. A rider serves their home zone (FoodDeliveryPartner.zoneId) plus
  *    their serviceZoneIds (small zones of their main zone they were given).
- *    Restricted zones only offer orders to riders who serve them:
+ *    A rider who was given a zone only gets orders from zones they serve, so
+ *    of two zones side by side each keeps its own rider however close the
+ *    other one is (an order in Cumbum Central went to the CBM-East rider, who
+ *    was 10 m nearer). A rider with no zone set may take any zone's orders.
+ *    Restricted zones do not take riders with no zone either:
  *     - every small zone (a zone with a main zone), always -- and orders are
  *       never widened to other small zones;
  *     - any other zone an admin switched to "riders from this zone only"
@@ -31,7 +37,7 @@ import { loadZoneTree } from './zoneHierarchy.js';
  *    small zones: a restaurant inside the main zone but outside every small
  *    zone is nobody's small zone, so everyone in that main zone may take it.
  *
- * Everything else goes purely by distance, as before.
+ * Among the riders left, the nearest is asked first.
  */
 
 /** Why a rider may not take an order from a zone. */
@@ -44,12 +50,6 @@ export const RIDER_BLOCK = Object.freeze({
     // The rider is in a cohort and the order's zone is not one of its zones.
     OUTSIDE_COHORT: 'outside_cohort',
 });
-
-/** Cohort reasons: the ones a rider accepting an offer is re-checked for. */
-export const COHORT_BLOCKS = new Set([
-    RIDER_BLOCK.ZONE_INACTIVE, RIDER_BLOCK.COHORT_INACTIVE, RIDER_BLOCK.OTHER_COHORT, RIDER_BLOCK.NO_COHORT,
-    RIDER_BLOCK.OUTSIDE_COHORT,
-]);
 
 /**
  * A rider in a cohort used outside it: never allowed, not even by an admin
@@ -112,6 +112,15 @@ export async function cohortOfZone(zoneId) {
     return null;
 }
 
+/** Every zone of a cohort, with the small zones drawn inside them. */
+export async function zoneIdsOfCohort(cohortId) {
+    if (!isId(cohortId)) return [];
+    const links = await prisma.foodRiderCohortZone.findMany({ where: { cohortId: String(cohortId) }, select: { zoneId: true } });
+    const ids = new Set(links.map((l) => l.zoneId));
+    for (const z of (await loadZoneTree([...ids][0] || null)).values()) if (ids.has(z.parentZoneId)) ids.add(z.id);
+    return [...ids];
+}
+
 /** The zones whose riders count as serving `zoneId`. */
 async function zonesThatServe(zoneId) {
     const id = String(zoneId);
@@ -124,8 +133,7 @@ async function zonesThatServe(zoneId) {
 
 /**
  * Of the given riders, those who may not take an order from `zoneId`, each
- * with the reason (RIDER_BLOCK). Riders not in the map may take it. Empty when
- * the zone is in no cohort, not restricted, and none of them is in a cohort.
+ * with the reason (RIDER_BLOCK). Riders not in the map may take it.
  *
  * @param {string|null} zoneId the order's zone (the restaurant's)
  * @param {string[]} partnerIds
@@ -149,19 +157,29 @@ export async function riderZoneVerdicts(zoneId, partnerIds = []) {
         where: { id: { in: ids } },
         select: { id: true, zoneId: true, serviceZoneIds: true, cohortId: true },
     });
-    // A zone in no cohort: riders in a cohort are out (their cohort's zones only).
+    // A zone in no cohort: riders in a cohort are out (their cohort's zones
+    // only), and so are riders given other zones. Riders with no zone stay.
     if (!cohort && !restricts) {
-        for (const r of riders) if (r.cohortId) blocked.set(r.id, RIDER_BLOCK.OUTSIDE_COHORT);
+        const serving = await zonesThatServe(zoneId);
+        for (const r of riders) {
+            const zones = zonesOfRider(r);
+            if (r.cohortId) blocked.set(r.id, RIDER_BLOCK.OUTSIDE_COHORT);
+            else if (zones.length && !zones.some((z) => serving.has(z))) blocked.set(r.id, RIDER_BLOCK.NOT_IN_ZONE);
+        }
         return { blocked, cohort };
     }
     const byId = new Map(riders.map((r) => [r.id, r]));
-    const accepted = restricts ? await zonesThatServe(zoneId) : null;
+    const accepted = cohort ? new Set(await zoneIdsOfCohort(cohort.id)) : restricts ? await zonesThatServe(zoneId) : null;
 
     for (const id of ids) {
         const rider = byId.get(id);
         if (cohort) {
             if (!cohort.isActive) { blocked.set(id, RIDER_BLOCK.COHORT_INACTIVE); continue; }
-            if (!rider?.cohortId) { blocked.set(id, RIDER_BLOCK.NO_COHORT); continue; }
+            if (!rider?.cohortId) {
+                // Given any zone of the cohort: the whole cohort is theirs.
+                if (!zonesOfRider(rider).some((z) => accepted.has(z))) blocked.set(id, RIDER_BLOCK.NO_COHORT);
+                continue;
+            }
             if (rider.cohortId !== cohort.id) { blocked.set(id, RIDER_BLOCK.OTHER_COHORT); continue; }
             // In the cohort: every zone of it, and every zone inside one, is theirs.
             continue;
@@ -176,9 +194,7 @@ export async function riderZoneVerdicts(zoneId, partnerIds = []) {
 }
 
 /**
- * The ids, of those given, of riders who may not serve the zone. Empty when
- * the zone is in no cohort, not restricted, and none of them is in a cohort, so callers can filter with it
- * unconditionally.
+ * The ids, of those given, of riders who may not serve the zone.
  *
  * @param {string|null} zoneId
  * @param {string[]} partnerIds
@@ -212,7 +228,7 @@ export function riderBlockText(reason, cohort) {
         case RIDER_BLOCK.ZONE_INACTIVE: return 'The zone is switched off';
         case RIDER_BLOCK.COHORT_INACTIVE: return `Cohort ${name} is switched off`;
         case RIDER_BLOCK.OTHER_COHORT: return `In another cohort, not ${name}`;
-        case RIDER_BLOCK.NO_COHORT: return `Not in cohort ${name}`;
+        case RIDER_BLOCK.NO_COHORT: return `Not in cohort ${name}, nor given one of its zones`;
         case RIDER_BLOCK.NOT_IN_ZONE: return "Doesn't serve this zone";
         case RIDER_BLOCK.OUTSIDE_COHORT: return 'In a cohort that does not include this zone';
         default: return '';
