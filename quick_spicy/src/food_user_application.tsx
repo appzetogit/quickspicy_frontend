@@ -15,7 +15,8 @@ import { AppNavigator } from './presentation/navigation/app_router';
 import { RouteNames } from './presentation/navigation/route_names';
 import { pushServiceProvider } from './di/push_providers';
 import { askStartupLocation } from './presentation/home/widgets/location_access_prompt';
-import type { PushDeepLink } from './platform/notifications/push_service';
+import { PushDeepLink } from './platform/notifications/push_service';
+import { leaveCancelledOrder } from './presentation/orders/utils/cancelled_order_exit';
 import { authViewModelProvider } from './presentation/auth/viewmodels/auth_viewmodel';
 import { read, useListen, useWatch } from './core/state/riverpod';
 import { OverlayHost, showDialog } from './ui/overlay';
@@ -120,10 +121,21 @@ export function FoodUserApplication() {
       await pushService.performAppStartCheck({ isLoggedIn: user != null, user });
     })();
 
+    // A cancellation push while the app is open: the same screen the socket
+    // opens, for when the socket is down. Whichever comes first wins.
+    const pushSub = read(pushServiceProvider).onForeground.listen((message) => {
+      const link = PushDeepLink.fromData({ ...(message.data ?? {}) });
+      const orderId = link.trackableOrderId ?? '';
+      if (!link.isOrderCancelledForCustomer || orderId.length === 0) return;
+      const body = message.notification?.body ?? message.data?.['body'];
+      leaveCancelledOrder({ orderId, message: typeof body === 'string' ? body : null, status: link.orderStatus });
+    });
+
     void Linking.getInitialURL().then(handleIncomingUrl);
     const sub = Linking.addEventListener('url', (e) => handleIncomingUrl(e.url));
     return () => {
       sub.remove();
+      pushSub.cancel();
       back.remove();
     };
   }, []);

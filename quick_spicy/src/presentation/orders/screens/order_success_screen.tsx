@@ -119,6 +119,7 @@ export function OrderSuccessScreen({ orderId }: OrderSuccessScreenProps) {
       if (countdownTimer.current) clearInterval(countdownTimer.current);
       leaveCancelledOrder({
         orderId,
+        status: order.orderStatus,
         message:
           order.cancellationReason.length > 0
             ? order.cancellationReason

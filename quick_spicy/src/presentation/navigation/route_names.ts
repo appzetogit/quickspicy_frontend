@@ -22,6 +22,7 @@ export class RouteNames {
   static readonly orderDetails = '/orders/details/:id';
   static readonly orderTracking = '/orders/track/:id';
   static readonly orderDelivered = '/orders/delivered/:id';
+  static readonly orderCancelled = '/orders/cancelled/:id';
   static readonly referral = '/referral';
   static readonly referralTicket = '/refer-earn/ticket';
   static readonly favorites = '/favorites';

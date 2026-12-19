@@ -8,9 +8,16 @@ import { activeOrderViewModelProvider } from '../viewmodels/active_order_viewmod
 /** Orders this session has already been sent home for. */
 const handledOrderIds = new Set<string>();
 
+/** The cancellation screen for an order; `message` shows until it has loaded. */
+export function openCancelledOrder(orderId: string, message?: string | null): void {
+  handledOrderIds.add(orderId);
+  router.go(`/orders/cancelled/${orderId}`, { message });
+}
+
 /**
- * Sends the customer home once an order is cancelled — by them, the
- * restaurant, or support from the admin panel.
+ * Takes the customer off an order once it is cancelled. One cancelled by the
+ * restaurant or support opens the cancellation screen, which they acknowledge
+ * to go home; their own cancel goes straight home with a toast.
  *
  * One entry point because several things notice the same cancellation: the
  * socket, the tracking screen's REST poll, and the customer's own cancel. Each
@@ -21,15 +28,19 @@ const handledOrderIds = new Set<string>();
  * about to be disposed by the very navigation it triggers.
  *
  * [byCustomer] is for the customer's own cancel: the toast confirms what they
- * asked for rather than reporting something that happened to them.
+ * asked for rather than reporting something that happened to them. [status]
+ * says the same when the news comes from the socket, which can beat the
+ * customer's own cancel request back.
  */
 export function leaveCancelledOrder({
   orderId,
   message,
-  byCustomer = false,
+  status,
+  byCustomer = status === 'cancelled_by_user',
 }: {
   orderId: string;
   message?: string | null;
+  status?: string | null;
   byCustomer?: boolean;
 }): void {
   if (orderId.length > 0) {
@@ -45,6 +56,11 @@ export function leaveCancelledOrder({
 
   // WidgetsBinding.addPostFrameCallback
   requestAnimationFrame(() => {
+    if (!byCustomer && orderId.length > 0) {
+      Haptics.error();
+      openCancelledOrder(orderId, message);
+      return;
+    }
     const text = (message ?? '').trim();
     const shown = text.length > 0 ? text : 'Your order has been cancelled';
     if (byCustomer) {

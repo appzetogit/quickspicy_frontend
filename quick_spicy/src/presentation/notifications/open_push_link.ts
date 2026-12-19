@@ -3,6 +3,7 @@ import type { PushDeepLink } from '../../platform/notifications/push_service';
 import { router } from '../../ui/router';
 import { ChatArgs } from '../chat/screens/chat_screen';
 import { RouteNames } from '../navigation/route_names';
+import { openCancelledOrder } from '../orders/utils/cancelled_order_exit';
 
 /**
  * Opens what a notification is about — shared by tray taps and the
@@ -24,6 +25,10 @@ export function openPushLink(link: PushDeepLink) {
         peerRole: fromRider ? 'DELIVERY_PARTNER' : 'ADMIN',
       }),
     );
+    return;
+  }
+  if (link.isOrderCancelledForCustomer && orderId != null && orderId.length > 0) {
+    openCancelledOrder(orderId);
     return;
   }
   const target = link.route;

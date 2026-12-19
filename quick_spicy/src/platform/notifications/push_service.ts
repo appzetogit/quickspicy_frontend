@@ -31,13 +31,22 @@ export class PushDeepLink {
   readonly link: string | null;
   /** Chat pushes: who wrote, from the reader's side — `support` or `rider`. */
   readonly peerRole: string | null;
+  /** Order pushes: the status the order moved to. */
+  readonly orderStatus: string | null;
 
-  constructor(p: { type: string; orderId?: string | null; orderMongoId?: string | null; link?: string | null; peerRole?: string | null }) {
+  constructor(p: { orderStatus?: string | null; type: string; orderId?: string | null; orderMongoId?: string | null; link?: string | null; peerRole?: string | null }) {
     this.type = p.type;
     this.orderId = p.orderId ?? null;
     this.orderMongoId = p.orderMongoId ?? null;
     this.link = p.link ?? null;
     this.peerRole = p.peerRole ?? null;
+    this.orderStatus = p.orderStatus ?? null;
+  }
+
+  /** An order called off by the restaurant or support, not by the customer. */
+  get isOrderCancelledForCustomer(): boolean {
+    const status = this.orderStatus ?? '';
+    return status.startsWith('cancelled') && status !== 'cancelled_by_user' && !this.isChat;
   }
 
   /**
@@ -100,6 +109,7 @@ export class PushDeepLink {
       orderMongoId: s(data['orderMongoId']),
       link: s(data['link']),
       peerRole: s(data['peerRole']),
+      orderStatus: s(data['orderStatus']),
     });
   }
 }

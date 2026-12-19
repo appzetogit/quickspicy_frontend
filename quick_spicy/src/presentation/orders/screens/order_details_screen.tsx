@@ -96,7 +96,7 @@ export function OrderDetailsScreen({ orderId, isNewOrder = false }: OrderDetails
     const now = next.value;
     if (was == null || now == null) return;
     if (was.isCancelled || !now.isCancelled) return;
-    leaveCancelledOrder({ orderId, message: now.cancellationReason });
+    leaveCancelledOrder({ orderId, message: now.cancellationReason, status: now.orderStatus });
   });
 
   // A just-placed order goes back to the order list, never the checkout it

@@ -154,7 +154,7 @@ export function OrderTrackingScreen({ orderId, isNewOrder = false }: OrderTracki
     (previous, next) => {
       if (next == null || !next.isCancelled) return;
       if (previous == null || previous.isCancelled) return;
-      leaveCancelledOrder({ orderId, message: next.cancellationReason });
+      leaveCancelledOrder({ orderId, message: next.cancellationReason, status: next.orderStatus });
     },
   );
 

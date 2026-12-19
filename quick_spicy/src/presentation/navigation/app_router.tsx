@@ -47,6 +47,7 @@ import { CmsPageScreen } from '../cms/screens/cms_page_screen';
 import { OrderDetailsScreen } from '../orders/screens/order_details_screen';
 import { OrderTrackingScreen } from '../orders/screens/order_tracking_screen';
 import { OrderSuccessScreen } from '../orders/screens/order_success_screen';
+import { OrderCancelledScreen } from '../orders/screens/order_cancelled_screen';
 import { OrderDeliveredScreen } from '../orders/screens/order_delivered_screen';
 import { ReferralScreen } from '../referral/screens/referral_screen';
 import { ReferralTicketResultScreen } from '../referral/screens/referral_ticket_result_screen';
@@ -167,6 +168,11 @@ export const appRoutes: RouteDef[] = [
     name: 'orderDelivered',
     path: '/orders/delivered/:id',
     build: (s) => <OrderDeliveredScreen orderId={s.pathParameters['id'] ?? ''} />,
+  },
+  {
+    name: 'orderCancelled',
+    path: '/orders/cancelled/:id',
+    build: (s) => <OrderCancelledScreen orderId={s.pathParameters['id'] ?? ''} message={s.extra?.message} />,
   },
   {
     name: 'chat',

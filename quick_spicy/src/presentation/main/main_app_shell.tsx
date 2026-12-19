@@ -38,11 +38,19 @@ export function MainAppShell() {
   useWatch(socketConnectionProvider);
   useWatch(themeColorProvider);
 
-  // An order called off elsewhere bounces the customer home with the server's message.
+  // An order called off elsewhere opens the cancellation screen, whatever the
+  // customer is doing.
   useListen(orderSocketEventsProvider, (_prev, next) => {
     const message = next.value;
     if (message == null || !message.isCancelled) return;
-    leaveCancelledOrder({ orderId: message.orderId ?? '', message: message.message });
+    leaveCancelledOrder({ orderId: message.orderId ?? '', message: message.message, status: message.orderStatus });
+  });
+  // The same news from the order poll: the socket was down, or the app was in
+  // the background when it happened.
+  useListen(activeOrderViewModelProvider, (_prev, next) => {
+    const order = next.cancelledOrder;
+    if (order == null) return;
+    leaveCancelledOrder({ orderId: order.id, message: order.cancellationReason, status: order.orderStatus });
   });
 
   const theme = useAppTheme();

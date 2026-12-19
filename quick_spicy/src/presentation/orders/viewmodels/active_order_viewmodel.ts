@@ -9,8 +9,11 @@ import { authViewModelProvider } from '../../auth/viewmodels/auth_viewmodel';
 export class ActiveOrderState {
   readonly activeOrder: OrderModel | null;
   readonly isLoading: boolean;
+  /** The order being followed, when the latest fetch found it cancelled. */
+  readonly cancelledOrder: OrderModel | null;
 
-  constructor(p: { activeOrder?: OrderModel | null; isLoading?: boolean } = {}) {
+  constructor(p: { activeOrder?: OrderModel | null; isLoading?: boolean; cancelledOrder?: OrderModel | null } = {}) {
+    this.cancelledOrder = p.cancelledOrder ?? null;
     this.activeOrder = p.activeOrder ?? null;
     this.isLoading = p.isLoading ?? false;
   }
@@ -19,6 +22,7 @@ export class ActiveOrderState {
     return new ActiveOrderState({
       activeOrder: p.clearActiveOrder ? null : (p.activeOrder ?? this.activeOrder),
       isLoading: p.isLoading ?? this.isLoading,
+      cancelledOrder: this.cancelledOrder,
     });
   }
 }
@@ -78,6 +82,14 @@ export class ActiveOrderViewModel extends Notifier<ActiveOrderState> {
 
       const result = await this.ref.read(orderRemoteDataSourceProvider).getOrderModels({ page: 1 });
       if (__DEV__) console.log(`[HOME] API response: ${result.orders.length} orders found`);
+
+      const followedId = this.state.activeOrder?.id;
+      const cancelled = result.orders.find(
+        (o: OrderModel) => o.id === followedId && o.isCancelled && !this.dismissed.has(o.id),
+      );
+      if (cancelled != null) {
+        this.state = new ActiveOrderState({ cancelledOrder: cancelled });
+      }
 
       const activeList = result.orders.filter((o: OrderModel) => o.isActive && !this.dismissed.has(o.id));
 
