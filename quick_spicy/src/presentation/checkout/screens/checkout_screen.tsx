@@ -58,7 +58,7 @@ const IMG: Record<string, ImageSourcePropType> = {
   ic_icici: require('../../../../assets/images/ic_icici.png'),
   ic_phonepe: require('../../../../assets/images/ic_phonepe.png'),
   ic_upi: require('../../../../assets/images/ic_upi.png'),
-  logo: require('../../../../assets/images/logo.png'),
+  logo: require('../../../../assets/images/logo_small.webp'),
 };
 
 /** "Prices have changed": each dish old -> new, and the total to be paid. */

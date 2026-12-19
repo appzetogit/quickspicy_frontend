@@ -1,6 +1,6 @@
 import { AsyncData, AsyncError, AsyncLoading, AsyncValue, Notifier, NotifierProvider, Provider } from '../../../core/state/riverpod';
 import { restaurantRepositoryProvider } from '../../../di/restaurant_providers';
-import { deliveryPointProvider, userLocationProvider } from './user_location_provider';
+import { UserLocation, deliveryPointProvider, userLocationProvider } from './user_location_provider';
 import { zoneViewModelProvider } from './zone_viewmodel';
 import type { CategoryModel } from '../../../data/models/category_model';
 import type { RestaurantModel } from '../../../data/models/restaurant_model';
@@ -50,6 +50,13 @@ export class HomeState {
 
 export class HomeViewModel extends Notifier<HomeState> {
   private _repository!: RestaurantRepository; // re-assigned on every rebuild
+  /** The point the feed was last asked for, and when. */
+  private _askedFor: { point: string; at: number } | null = null;
+
+  private _point(): string {
+    const p = UserLocation.discoveryPoint;
+    return p == null ? '' : `${p.lat},${p.lng}`;
+  }
 
   build(): HomeState {
     this._repository = this.ref.watch(restaurantRepositoryProvider);
@@ -62,6 +69,10 @@ export class HomeViewModel extends Notifier<HomeState> {
         asDataValue(previous)?.zoneId !== asDataValue(next)?.zoneId ||
         (previous instanceof AsyncLoading && next instanceof AsyncData)
       ) {
+        // The zone lands just after the point that found it, and the feed goes
+        // by distance, not zone: the same point needs no second load.
+        const asked = this._askedFor;
+        if (asked != null && asked.point !== '' && asked.point === this._point() && Date.now() - asked.at < 15000) return;
         void this.loadHomeData({ isRefresh: true });
       }
     });
@@ -109,6 +120,7 @@ export class HomeViewModel extends Notifier<HomeState> {
       // ignore
     }
 
+    this._askedFor = { point: this._point(), at: Date.now() };
     // Each onCache fires synchronously, right here, with whatever's still
     // cached from the last fetch — paints the screen instantly instead of a
     // spinner, and gets overwritten below once the live response lands.

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Keyboard,
   Pressable,
   ScrollView,
@@ -11,6 +10,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 
+import { SkeletonRestaurants } from '../../common_widgets/skeleton_loading';
 import { Text } from '../../../ui/Text';
 import { Icon } from '../../../ui/Icon';
 import { router } from '../../../ui/router';
@@ -1093,8 +1093,8 @@ export function SearchScreen({ initialQuery }: SearchScreenProps) {
                 />
 
                 {searchState.isSearching ? (
-                  <View style={{ paddingVertical: 32, alignItems: 'center' }}>
-                    <ActivityIndicator size="large" color={primary} />
+                  <View style={{ paddingTop: 16 }}>
+                    <SkeletonRestaurants count={3} />
                   </View>
                 ) : hasResults ? (
                   <View>

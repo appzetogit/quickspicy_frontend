@@ -1,6 +1,7 @@
 import React from 'react';
-import { ActivityIndicator, FlatList, Pressable, useWindowDimensions, View } from 'react-native';
+import { FlatList, Pressable, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SkeletonNotificationList } from '../../common_widgets/skeleton_loading';
 import { FutureProvider, useWatch } from '../../../core/state/riverpod';
 import { catalogRemoteDataSourceProvider } from '../../../di/catalog_providers';
 import { Icon } from '../../../ui/Icon';
@@ -56,9 +57,7 @@ export function ReviewsSheet({ restaurantId, name }: ReviewsSheetProps) {
         <View style={{ flex: 1 }}>
           {async.when({
             loading: () => (
-              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                <ActivityIndicator color={AppColors.primary} />
-              </View>
+              <SkeletonNotificationList />
             ),
             error: () => (
               <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>

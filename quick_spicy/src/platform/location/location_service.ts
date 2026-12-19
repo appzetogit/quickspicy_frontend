@@ -145,10 +145,21 @@ export class LocationService {
     // 3. Fetch current GPS position
     let position: Location.LocationObject;
     try {
-      position = await withTimeout(
-        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
-        12000,
-      );
+      // A precise fix from the last minute is the answer at once. Otherwise GPS
+      // and network are asked together: GPS gets 3.5 seconds, and indoors,
+      // where it can take far longer, the network's answer is used. The pin
+      // can still be moved on the map.
+      const recent = await Location.getLastKnownPositionAsync({ maxAge: 60000, requiredAccuracy: 50 }).catch(() => null);
+      if (recent != null) {
+        position = recent;
+      } else {
+        const gps = withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), 12000);
+        const network = withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), 8000);
+        network.catch(() => {});
+        position = await withTimeout(gps, 3500)
+          .catch(() => network)
+          .catch(() => gps);
+      }
     } catch (_) {
       // Fallback to last known position if current fix times out
       const lastKnown = await Location.getLastKnownPositionAsync().catch(() => null);

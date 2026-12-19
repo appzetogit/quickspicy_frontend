@@ -48,7 +48,7 @@ const ASSETS: Record<string, number> = {
   'assets/images/ic_sbi.png': require('../../../assets/images/ic_sbi.png'),
   'assets/images/ic_upi.png': require('../../../assets/images/ic_upi.png'),
   'assets/images/ic_visa.png': require('../../../assets/images/ic_visa.png'),
-  'assets/images/logo.png': require('../../../assets/images/logo.png'),
+  'assets/images/logo.png': require('../../../assets/images/logo_small.webp'),
   'assets/images/out_of_zone_bottom.webp': require('../../../assets/images/out_of_zone_bottom.webp'),
   'assets/images/out_of_zone_map.webp': require('../../../assets/images/out_of_zone_map.webp'),
 };
@@ -70,6 +70,7 @@ export function SmartImage({ url, category, fit = 'cover', width, height, style 
   const screen = useWindowDimensions().width;
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [noSmallCopy, setNoSmallCopy] = useState(false);
 
   // Unsized: fill the parent like an Image under tight constraints.
   const box: ViewStyle = {
@@ -97,6 +98,8 @@ export function SmartImage({ url, category, fit = 'cover', width, height, style 
     const dpr = PixelRatio.get();
     const drawnWidth = width !== undefined && Number.isFinite(width) ? width : screen;
     const cacheWidth = Math.min(1600, Math.max(64, Math.round(drawnWidth * dpr)));
+    const sized = width !== undefined && Number.isFinite(width);
+    const src = noSmallCopy ? url : smallCopy(url, sized ? cacheWidth : 720);
     return (
       <View style={[box, { overflow: 'hidden' }, style]}>
         {!loaded && (
@@ -108,13 +111,13 @@ export function SmartImage({ url, category, fit = 'cover', width, height, style 
           />
         )}
         <Image
-          source={{ uri: url, cacheKey: SmartImage.cacheKeyFor(url), width: cacheWidth }}
+          source={{ uri: src, cacheKey: SmartImage.cacheKeyFor(src), width: cacheWidth }}
           style={{ width: '100%', height: '100%' }}
           contentFit={contentFitFor(fit)}
           cachePolicy="memory-disk"
-          transition={120}
+          transition={200}
           onLoad={() => setLoaded(true)}
-          onError={() => setFailed(true)}
+          onError={() => (src === url ? setFailed(true) : setNoSmallCopy(true))}
         />
       </View>
     );
@@ -138,6 +141,17 @@ export function SmartImage({ url, category, fit = 'cover', width, height, style 
       />
     </View>
   );
+}
+
+/**
+ * The server's smaller copy of one of our photos (360 or 720 px wide), about a
+ * third of the download for a dish thumbnail. Anything drawn larger, or not
+ * ours, keeps the original.
+ */
+function smallCopy(url: string, pixels: number): string {
+  const size = pixels <= 400 ? 360 : pixels <= 800 ? 720 : 0;
+  if (size === 0) return url;
+  return url.replace(/^(https:\/\/[^/]+)\/uploads\/(.+\.(?:webp|png))$/i, `$1/uploads-${size}/$2`);
 }
 
 /**

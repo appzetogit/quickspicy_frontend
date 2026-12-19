@@ -34,6 +34,13 @@ function stableDelivery(p: LatLng | null): LatLng | null {
   return _lastDeliveryPoint;
 }
 
+function metresBetween(a: Position, b: Position): number {
+  const rad = Math.PI / 180;
+  const x = (b.longitude - a.longitude) * rad * Math.cos(((a.latitude + b.latitude) / 2) * rad);
+  const y = (b.latitude - a.latitude) * rad;
+  return Math.sqrt(x * x + y * y) * 6371000;
+}
+
 function toPosition(o: Location.LocationObject): Position {
   return {
     latitude: o.coords.latitude,
@@ -87,7 +94,8 @@ async function getCurrentPosition(): Promise<Position> {
  * Cached for [_ttl]: a fresh GPS fix per list request would be slow and drain
  * battery.
  */
-export const userLocationProvider = FutureProvider<Position | null>(async (_ref) => {
+export const userLocationProvider = FutureProvider<Position | null>(async (ref) => {
+  UserLocation.onMoved = () => ref.invalidateSelf();
   return UserLocation.current({ forceRefresh: true });
 });
 
@@ -184,6 +192,26 @@ export class UserLocation {
 
   private static _cached: Position | null = null;
   private static _cachedAt: number | null = null;
+  /** The newest fix of this run; unlike [_cached] a forced refresh keeps it. */
+  private static _newest: Position | null = null;
+
+  /** Called when a fresh fix shows the phone is somewhere else than first thought. */
+  static onMoved: (() => void) | null = null;
+
+  /**
+   * Keeps [p] as the phone's position. Every fix differs by a few metres, and
+   * each new number reloaded the zone and the whole home feed, so a fix within
+   * 100 m of the last one keeps the last one's coordinates.
+   */
+  private static _remember(p: Position): { position: Position; moved: boolean } {
+    const before = UserLocation._newest;
+    const moved = before != null && metresBetween(before, p) > 100;
+    const position = before != null && !moved ? { ...p, latitude: before.latitude, longitude: before.longitude } : p;
+    UserLocation._newest = position;
+    UserLocation._cached = position;
+    UserLocation._cachedAt = Date.now();
+    return { position, moved };
+  }
 
   /**
    * The picked delivery address's coordinates, mirrored here by
@@ -252,18 +280,16 @@ export class UserLocation {
       // A fresh GPS fix can take several seconds, and the home feed waits on
       // this. The phone's last known position is instant and good enough to
       // pick the zone and sort by distance; a fresh fix replaces it behind it.
-      const last = await Location.getLastKnownPositionAsync();
+      const os = await Location.getLastKnownPositionAsync();
+      const own = UserLocation._newest;
+      const last = own != null && (own.timestamp ?? 0) >= (os?.timestamp ?? 0) ? own : os == null ? null : toPosition(os);
       if (last != null) {
-        UserLocation._cached = toPosition(last);
-        UserLocation._cachedAt = Date.now();
+        const { position } = UserLocation._remember(last);
         void UserLocation._refresh();
-        return UserLocation._cached;
+        return position;
       }
 
-      const position = await getCurrentPosition();
-      UserLocation._cached = position;
-      UserLocation._cachedAt = Date.now();
-      return position;
+      return UserLocation._remember(await getCurrentPosition()).position;
     } catch {
       return null;
     }
@@ -271,9 +297,8 @@ export class UserLocation {
 
   private static async _refresh(): Promise<void> {
     try {
-      const position = await getCurrentPosition();
-      UserLocation._cached = position;
-      UserLocation._cachedAt = Date.now();
+      // The first guess can be hours old, from another town.
+      if (UserLocation._remember(await getCurrentPosition()).moved) UserLocation.onMoved?.();
     } catch {
       // ignore
     }

@@ -1,7 +1,8 @@
 import React, { useRef } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SkeletonOrderList } from '../../common_widgets/skeleton_loading';
 import { ApiPaths } from '../../../core/config/api_config';
 import { FutureProvider, useProviderRef, useWatch } from '../../../core/state/riverpod';
 import { Haptics } from '../../../core/utils/haptics';
@@ -173,8 +174,8 @@ export function ReorderScreen() {
       <View style={{ flex: 1 }}>
         {storesAsync.when({
           loading: () => (
-            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-              <ActivityIndicator color={AppColors.primary} size="large" />
+            <View style={{ flex: 1, padding: 16 }}>
+              <SkeletonOrderList count={4} />
             </View>
           ),
           error: () => message('wifi_off_rounded', "Couldn't load your past orders", 'Pull down to try again.'),

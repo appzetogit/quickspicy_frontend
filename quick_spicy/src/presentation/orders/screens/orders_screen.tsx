@@ -1,3 +1,4 @@
+import { SkeletonOrderList } from '../../common_widgets/skeleton_loading';
 import { rupees } from '../../../core/utils/money';
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from 'react-native';
@@ -357,8 +358,8 @@ function OrdersBody({
     // first order popped in (QA #234).
     if (state.isLoading && state.orders.length === 0) {
       return (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator size="large" color={AppColors.primary} />
+        <View style={{ flex: 1, padding: 16 }}>
+          <SkeletonOrderList count={4} />
         </View>
       );
     }

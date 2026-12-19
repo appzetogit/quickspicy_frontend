@@ -1,10 +1,11 @@
 import * as Clipboard from 'expo-clipboard';
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
+import { FlatList, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useScrollToTop } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Line, Path } from 'react-native-svg';
+import { SkeletonBanner } from '../../common_widgets/skeleton_loading';
 import { Text } from '../../../ui/Text';
 import { Icon } from '../../../ui/Icon';
 import { router } from '../../../ui/router';
@@ -524,7 +525,11 @@ export function AllOffersScreen() {
   const emptyState = (
     <View style={{ alignItems: 'center', paddingHorizontal: 24, paddingTop: 48, paddingBottom: 24 }}>
       {offersAsync.isLoading ? (
-        <ActivityIndicator size="large" color={AppColors.primary} />
+        <View style={{ alignSelf: 'stretch' }}>
+          <SkeletonBanner />
+          <View style={{ height: 16 }} />
+          <SkeletonBanner />
+        </View>
       ) : (
         <>
           <View

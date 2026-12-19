@@ -215,7 +215,7 @@ function MintoLogoHeader() {
   return (
     <View style={{ alignItems: 'center' }}>
       <Image
-        source={require('../../../../assets/images/logo.png')}
+        source={require('../../../../assets/images/logo_small.webp')}
         style={{ height: 72, width: 72, borderRadius: 16 }}
         contentFit="contain"
       />

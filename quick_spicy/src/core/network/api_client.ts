@@ -526,7 +526,8 @@ class _CacheInterceptor {
           looseKey: this._looseKeyFor(path, query),
         }),
       );
-      void this._persist();
+      this._prune();
+      this._persistSoon();
     }
     return response;
   }
@@ -552,14 +553,38 @@ class _CacheInterceptor {
     return Promise.reject(err);
   }
 
+  /** Oldest answers go first; every place and menu ever opened used to stay. */
+  private _prune(): void {
+    if (this._cache.size <= 60) return;
+    const oldest = [...this._cache.entries()].sort((a, b) => a[1].storedAt.getTime() - b[1].storedAt.getTime());
+    for (const [key] of oldest.slice(0, this._cache.size - 60)) this._cache.delete(key);
+  }
+
+  private _persistTimer: ReturnType<typeof setTimeout> | undefined;
+
   /**
-   * Fire-and-forget: writes the whole cache back as one blob. Cheap enough
-   * at this cache's size (a handful of discovery endpoints) to redo in full
-   * on every write rather than track per-key dirtiness.
+   * Saves once, a moment after the last answer of a burst. Writing the cache
+   * out is a single long JSON.stringify: done after every answer it froze
+   * taps and the back button for seconds while Home loaded.
+   */
+  private _persistSoon(): void {
+    clearTimeout(this._persistTimer);
+    this._persistTimer = setTimeout(() => void this._persist(), 3000);
+  }
+
+  /**
+   * Writes the cache back as one blob: the newest copy of each request, which
+   * is all the offline fallback reads, and no single restaurant's pages.
    */
   private async _persist(): Promise<void> {
-    const json: Record<string, any> = {};
+    const newest = new Map<string, [string, _CacheEntry]>();
     this._cache.forEach((v, k) => {
+      if (/\/restaurants\/[^/?]+/.test(k)) return;
+      const best = newest.get(v.looseKey ?? k);
+      if (best == null || v.storedAt > best[1].storedAt) newest.set(v.looseKey ?? k, [k, v]);
+    });
+    const json: Record<string, any> = {};
+    newest.forEach(([k, v]) => {
       json[k] = {
         data: v.data,
         expiresAt: v.expiresAt.toISOString(),
@@ -603,6 +628,7 @@ class _CacheInterceptor {
   /** Forgets everything — on logout, account deletion, or a refused session. */
   async clear(): Promise<void> {
     this._cache.clear();
+    clearTimeout(this._persistTimer);
     await AsyncStorage.removeItem(_CacheInterceptor._prefsKey);
   }
 

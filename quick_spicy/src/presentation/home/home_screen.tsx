@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   AppState,
   BackHandler,
@@ -19,6 +18,7 @@ import { Image as ExpoImage } from 'expo-image';
 import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import { useIsFocused, useScrollToTop } from '@react-navigation/native';
+import { SkeletonRestaurants, SkeletonTileRow } from '../common_widgets/skeleton_loading';
 import { ApiConfig } from '../../core/config/api_config';
 import { AppConstants } from '../../core/constants/app_constants';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -743,9 +743,7 @@ export function HomeScreen() {
     const categories: CategoryModel[] = asDataValue(async) ?? [];
     if (categories.length === 0) {
       return async.isLoading ? (
-        <View style={{ height: 120, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator size="large" color={AppColors.primary} />
-        </View>
+        <SkeletonTileRow width={px(140)} height={px(140)} radius={20} inset={px(30)} />
       ) : null;
     }
     return (
@@ -1024,8 +1022,8 @@ export function HomeScreen() {
             ),
         })}
         {async.isLoading && restaurants.length === 0 ? (
-          <View style={{ height: cardHeight, alignItems: 'center', justifyContent: 'center' }}>
-            <ActivityIndicator size="large" color={AppColors.primary} />
+          <View style={{ height: cardHeight, overflow: 'hidden' }}>
+            <SkeletonTileRow width={cardWidth} height={cardHeight * 0.82} count={3} inset={px(30)} />
           </View>
         ) : (
           <FlatList
@@ -1125,9 +1123,7 @@ export function HomeScreen() {
         })}
         <View style={{ height: px(26) }} />
         {async.isLoading && restaurants.length === 0 && (
-          <View style={{ paddingVertical: 24, alignItems: 'center' }}>
-            <ActivityIndicator size="large" color={AppColors.primary} />
-          </View>
+          <SkeletonRestaurants />
         )}
       </View>
     );
@@ -1140,7 +1136,7 @@ export function HomeScreen() {
         data={nearbyRestaurants}
         keyExtractor={restaurantKey}
         renderItem={renderRestaurant}
-        // Only the cards near the screen are mounted (each loads its own menu).
+        // Only the cards near the screen are mounted.
         initialNumToRender={2}
         maxToRenderPerBatch={2}
         windowSize={5}

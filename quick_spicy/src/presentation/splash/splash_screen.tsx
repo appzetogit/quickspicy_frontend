@@ -159,7 +159,7 @@ export function SplashScreen() {
               <Text style={{ fontSize: 36, fontWeight: '700', color: Colors.white }}>Quick Spicy</Text>
             ) : (
               <Image
-                source={require('../../../assets/images/splash.png')}
+                source={require('../../../assets/images/splash.webp')}
                 style={{ width: 250, height: 250 }}
                 contentFit="contain"
                 onError={() => setLogoFailed(true)}

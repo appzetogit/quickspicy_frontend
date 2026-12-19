@@ -1,9 +1,11 @@
 /**
  * Port of lib/src/presentation/home/widgets/restaurant_card.dart.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { NavigationContext } from '@react-navigation/native';
 import {
   Animated,
+  Dimensions,
   Easing as RNEasing,
   FlatList,
   Pressable,
@@ -27,14 +29,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { Haptics } from '../../../core/utils/haptics';
 import type { RestaurantModel } from '../../../data/models/restaurant_model';
-import type { FoodModel } from '../../../data/models/food_model';
 import { AppColors, Colors, usePalette, withAlpha } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
 import { SmartImage, ImageCategory } from '../../common_widgets/smart_image';
 import { favoritesViewModelProvider } from '../../favorites/viewmodels/favorites_viewmodel';
 import { RouteNames } from '../../navigation/route_names';
-import { restaurantMenuProvider } from '../../restaurant/viewmodels/restaurant_detail_viewmodel';
-import { useIsFocused } from '@react-navigation/native';
 import { useProviderRef, useWatch } from '../../../core/state/riverpod';
 import { router } from '../../../ui/router';
 import { Text } from '../../../ui/Text';
@@ -54,26 +53,37 @@ function boxShadow(color: string, blur: number, dx: number, dy: number): ViewSty
   };
 }
 
-/** A dish's label on the home card: its name only (the card shows no prices). */
-const priceLabel = (f: FoodModel) => f.name;
+/**
+ * Runs [advance] only when [view] is on the screen in front of the customer.
+ * Every card used to animate all the time, even under another page, which kept
+ * the app too busy to answer a tap or the back button.
+ */
+function useWhenVisible(view: React.RefObject<View>) {
+  const navigation = useContext(NavigationContext);
+  return useCallback(
+    (advance: () => void) => {
+      if (navigation != null && !navigation.isFocused()) return;
+      view.current?.measureInWindow((_x, y, _width, height) => {
+        if (height > 0 && y + height > 0 && y < Dimensions.get('window').height) advance();
+      });
+    },
+    [navigation, view],
+  );
+}
 
 export interface RestaurantCardProps {
   restaurant: RestaurantModel;
   index?: number;
 }
 
-export const RestaurantCard = React.memo(function RestaurantCard({ restaurant, index = 0 }: RestaurantCardProps) {
+export const RestaurantCard = memo(function RestaurantCard({ restaurant, index = 0 }: RestaurantCardProps) {
   const theme = useAppTheme();
   const palette = usePalette();
   const isDark = theme.isDark;
-  // ValueNotifier<int> in Flutter: the active slide drives the price line.
-
-  const menuAsync = useWatch(restaurantMenuProvider(restaurant.id));
-  const menu: FoodModel[] = menuAsync.valueOrNull ?? [];
-
-  const featuredDish = menu.length === 0 ? null : (menu.find((f) => f.isPopular) ?? menu[0]);
-
-  const foodMenuUrls = menu.map((f) => f.imageUrl).filter((url) => url.length > 0);
+  // A few dishes that come with the list. Each card used to download its
+  // restaurant's whole menu for these.
+  const dishes = restaurant.previewDishes;
+  const foodMenuUrls = dishes.map((d) => d.imageUrl);
   const modelMenuUrls = restaurant.menuImages.filter((url: string) => url.length > 0);
   const modelCoverUrls = restaurant.coverImages.filter((url: string) => url.length > 0);
 
@@ -85,16 +95,8 @@ export const RestaurantCard = React.memo(function RestaurantCard({ restaurant, i
   else imageSlides = [];
 
 
-  let slideDishLabels: string[];
-  if (foodMenuUrls.length > 0) {
-    slideDishLabels = menu.filter((f) => f.imageUrl.length > 0).map(priceLabel);
-  } else if (menu.length > 0) {
-    slideDishLabels = menu.map(priceLabel);
-  } else {
-    slideDishLabels = [];
-  }
-
-  const top3MenuItems = menu.slice(0, 3).map(priceLabel);
+  const slideDishLabels = dishes.map((d) => d.name);
+  const top3MenuItems = slideDishLabels.slice(0, 3);
 
   let displayTopItems: string[];
   if (top3MenuItems.length > 0) {
@@ -146,7 +148,7 @@ export const RestaurantCard = React.memo(function RestaurantCard({ restaurant, i
           restaurantId={restaurant.id}
           imageSlides={imageSlides}
           isOpen={isOpen}
-          featuredDishName={restaurant.featuredDishName ?? featuredDish?.name ?? null}
+          featuredDishName={restaurant.featuredDishName ?? dishes[0]?.name ?? null}
           topMenuItemNames={slideDishLabels.length > 0 ? slideDishLabels : displayTopItems}
         />
         <View style={{ paddingHorizontal: w(12), paddingVertical: h(6) }}>
@@ -575,6 +577,8 @@ function MediaCarousel({
   const [currentPage, setCurrentPage] = useState(0);
   const [pageWidth, setPageWidth] = useState(0);
 
+  const viewRef = useRef<View>(null);
+  const whenVisible = useWhenVisible(viewRef);
   const listRef = useRef<FlatList<string>>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const inactivityRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -582,12 +586,9 @@ function MediaCarousel({
   const mountedRef = useRef(true);
   const currentPageRef = useRef(0);
   const slideCountRef = useRef(imageSlides.length);
-  // Cards behind another tab or screen do not slide.
-  const focused = useIsFocused();
-  const slides = isOpen && focused;
-  const isOpenRef = useRef(slides);
+  const isOpenRef = useRef(isOpen);
   slideCountRef.current = imageSlides.length;
-  isOpenRef.current = slides;
+  isOpenRef.current = isOpen;
 
   const slideCount = imageSlides.length;
 
@@ -617,11 +618,14 @@ function MediaCarousel({
       }
       // RN: Flutter skipped the slide while the parent list was scrolling;
       // there is no ancestor-scroll query in RN, so the slide always runs.
-      const nextPage = (currentPageRef.current + 1) % slideCountRef.current;
-      // RN: scrollToIndex uses the platform's scroll animation (≈ Flutter's 450ms easeInOutCubic).
-      listRef.current?.scrollToIndex({ index: nextPage, animated: true });
+      whenVisible(() => {
+        if (interactingRef.current || slideCountRef.current <= 1) return;
+        const nextPage = (currentPageRef.current + 1) % slideCountRef.current;
+        // RN: scrollToIndex uses the platform's scroll animation (≈ Flutter's 450ms easeInOutCubic).
+        listRef.current?.scrollToIndex({ index: nextPage, animated: true });
+      });
     }, 2800);
-  }, []);
+  }, [whenVisible]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -637,9 +641,9 @@ function MediaCarousel({
       currentPageRef.current = 0;
       setCurrentPage(0);
     }
-    if (slideCount > 1 && slides) startAutoSlideTimer();
+    if (slideCount > 1 && isOpen) startAutoSlideTimer();
     else stopTimers();
-  }, [slideCount, slides, startAutoSlideTimer, stopTimers]);
+  }, [slideCount, isOpen, startAutoSlideTimer, stopTimers]);
 
   const onUserInteractionStart = () => {
     interactingRef.current = true;
@@ -687,7 +691,7 @@ function MediaCarousel({
   const opensLabel = restaurant?.opensLabel ?? '';
 
   return (
-    <View style={{ height: h(205) }} onLayout={(e) => setPageWidth(e.nativeEvent.layout.width)}>
+    <View ref={viewRef} collapsable={false} style={{ height: h(205) }} onLayout={(e) => setPageWidth(e.nativeEvent.layout.width)}>
       {/* 1. Cover / food image slides carousel */}
       <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
         {slideCount === 0 ? (
@@ -698,6 +702,9 @@ function MediaCarousel({
             data={imageSlides}
             horizontal
             pagingEnabled
+            initialNumToRender={1}
+            maxToRenderPerBatch={1}
+            windowSize={3}
             showsHorizontalScrollIndicator={false}
             keyExtractor={(_, i) => String(i)}
             getItemLayout={(_, i) => ({ length: pageWidth, offset: pageWidth * i, index: i })}
@@ -1031,6 +1038,8 @@ export function PageUpTextTicker({
   const [currentIndex, setCurrentIndex] = useState(0);
   const lenRef = useRef(items.length);
   lenRef.current = items.length;
+  const viewRef = useRef<View>(null);
+  const whenVisible = useWhenVisible(viewRef);
 
   useEffect(() => {
     setCurrentIndex(0);
@@ -1040,36 +1049,38 @@ export function PageUpTextTicker({
         clearInterval(t);
         return;
       }
-      setCurrentIndex((i) => (i + 1) % lenRef.current);
+      whenVisible(() => setCurrentIndex((i) => (i + 1) % lenRef.current));
     }, interval);
     return () => clearInterval(t);
-  }, [items.length, interval]);
+  }, [items.length, interval, whenVisible]);
 
   if (items.length === 0) return null;
   const currentText = items[currentIndex % items.length];
 
   return (
-    <AnimatedSwitcher
-      childKey={String(currentIndex)}
-      duration={animationDuration}
-      // Incoming from below (+1), outgoing toward the top (−1).
-      mode={{ axis: 'y', inFrom: 1.0, outTo: -1.0 }}
-      inEasing={RNEasing.out(RNEasing.cubic)}
-      // Reverse of switchOutCurve easeInCubic, played 1→0.
-      outEasing={RNEasing.out(RNEasing.cubic)}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        {prefix != null && (
-          <>
-            {prefix}
-            <View style={{ width: w(4) }} />
-          </>
-        )}
-        <Text numberOfLines={1} style={[style, { flexShrink: 1 }]}>
-          {currentText}
-        </Text>
-      </View>
-    </AnimatedSwitcher>
+    <View ref={viewRef} collapsable={false}>
+      <AnimatedSwitcher
+        childKey={String(currentIndex)}
+        duration={animationDuration}
+        // Incoming from below (+1), outgoing toward the top (−1).
+        mode={{ axis: 'y', inFrom: 1.0, outTo: -1.0 }}
+        inEasing={RNEasing.out(RNEasing.cubic)}
+        // Reverse of switchOutCurve easeInCubic, played 1→0.
+        outEasing={RNEasing.out(RNEasing.cubic)}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          {prefix != null && (
+            <>
+              {prefix}
+              <View style={{ width: w(4) }} />
+            </>
+          )}
+          <Text numberOfLines={1} style={[style, { flexShrink: 1 }]}>
+            {currentText}
+          </Text>
+        </View>
+      </AnimatedSwitcher>
+    </View>
   );
 }
 
@@ -1104,6 +1115,8 @@ export function AutoScrollingOffers({
   const mountedRef = useRef(true);
   const lenRef = useRef(offers.length);
   lenRef.current = offers.length;
+  const viewRef = useRef<View>(null);
+  const whenVisible = useWhenVisible(viewRef);
 
   const startTimer = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current);
@@ -1114,9 +1127,9 @@ export function AutoScrollingOffers({
         if (timerRef.current) clearInterval(timerRef.current);
         return;
       }
-      setCurrentIndex((i) => (i + 1) % lenRef.current);
+      whenVisible(() => setCurrentIndex((i) => (i + 1) % lenRef.current));
     }, interval);
-  }, [interval]);
+  }, [interval, whenVisible]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -1153,6 +1166,8 @@ export function AutoScrollingOffers({
     // Listener rather than a gesture recogniser: observes touches without
     // competing with the card's own tap (touch-capture returns false).
     <View
+      ref={viewRef}
+      collapsable={false}
       onStartShouldSetResponderCapture={() => {
         pause();
         return false;

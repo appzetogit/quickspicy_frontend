@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated as RNAnimated,
   FlatList,
   Pressable,
@@ -16,6 +15,7 @@ import { StatusBar } from 'expo-status-bar';
 import Svg, { Path } from 'react-native-svg';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SkeletonFoodItemCard, SkeletonMenu } from '../../common_widgets/skeleton_loading';
 import { FutureProvider, useProviderRef, useWatch, type ProviderContainer } from '../../../core/state/riverpod';
 import { ApiPaths } from '../../../core/config/api_config';
 import { apiClientProvider } from '../../../di/network_providers';
@@ -258,6 +258,12 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
    * crossing that point, so scrolling does not rebuild the page.
    */
   const [overCover, setOverCover] = useState(true);
+  /**
+   * How many dishes are built so far. A long menu drawn all at once made the
+   * page slow to open and, taking it down again, slow to leave.
+   */
+  const [shownDishes, setShownDishes] = useState(12);
+  const dishTotal = useRef(0);
   /** SliverPersistentHeader's overlapsContent: the pinned header has content under it. */
   const [headerOverlaps, setHeaderOverlaps] = useState(false);
 
@@ -268,6 +274,9 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
     if (over !== overCover) setOverCover(over);
     const overlaps = headerBlockHeight.current > 0 && offset > headerBlockHeight.current;
     if (overlaps !== headerOverlaps) setHeaderOverlaps(overlaps);
+    if (contentHeight.current - offset < viewportHeight.current * 3) {
+      setShownDishes((n) => (n < dishTotal.current ? n + 12 : n));
+    }
   };
 
   const animateScrollTo = (target: number, duration: number) =>
@@ -300,6 +309,9 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
       await nextFrame();
       await nextFrame();
     }
+    // The section may not be built yet: build the whole menu and wait for it.
+    setShownDishes(Infinity);
+    for (let i = 0; i < 60 && mounted.current && !sectionOffsets.current.has(category); i++) await nextFrame();
     if (!mounted.current) return;
 
     const sectionY = sectionOffsets.current.get(category);
@@ -1244,9 +1256,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
 
     return menuAsync.when({
       loading: () => (
-        <View style={{ paddingVertical: 48, alignItems: 'center' }}>
-          <ActivityIndicator color={AppColors.primary} size="large" />
-        </View>
+        <SkeletonMenu />
       ),
       error: (e) => (
         <View style={{ paddingHorizontal: 16, paddingVertical: 24 }}>
@@ -1293,6 +1303,9 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
 
         const items = _filteredMenu(menu).filter((f) => selected === 'All' || f.categoryName.trim() === selected);
         const bestsellers = menu.filter((f) => f.isPopular);
+        dishTotal.current = items.length;
+        const complete = shownDishes >= items.length;
+        let room = shownDishes;
 
         return (
           <View style={{ paddingHorizontal: 16 }}>
@@ -1307,7 +1320,11 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
             ) : (
               // Rendered as one block per category, each recording the offset
               // the menu index scrolls to, instead of a single flat list.
-              _groupByCategory(items).map(([key, value]) => (
+              _groupByCategory(items).map(([key, value]) => {
+                if (room <= 0) return null;
+                const dishes = value.slice(0, room);
+                room -= dishes.length;
+                return (
                 <View
                   key={`section_${key}`}
                   onLayout={(e) => {
@@ -1330,13 +1347,15 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                       {`${value.length}`}
                     </Text>
                   </View>
-                  {menuDishesForItems(value)}
+                  {menuDishesForItems(dishes)}
                   <View style={{ height: 14 }} />
                 </View>
-              ))
+                );
+              })
             )}
+            {!complete && <SkeletonFoodItemCard />}
 
-            {bestsellers.length > 0 && (
+            {complete && bestsellers.length > 0 && (
               <>
                 <View style={{ height: 20 }} />
 
@@ -1360,7 +1379,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                 {horizontalBestsellersList()}
               </>
             )}
-            {_restaurantId != null && (
+            {complete && _restaurantId != null && (
               <MenuFooterNote restaurantId={_restaurantId} hasNutrition={loadedMenu.some((f) => f.calories > 0)} />
             )}
           </View>

@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated as RNAnimated,
   FlatList,
   Pressable,
@@ -35,7 +34,7 @@ import { cartViewModelProvider, type CartState } from '../../cart/viewmodels/car
 import { FloatingViewCartBar, type FloatingViewCartBarState } from '../../cart/widgets/floating_view_cart_bar';
 import { useAppRefreshControl } from '../../common_widgets/app_refresh_indicator';
 import { CollapsingHeader, CollapsingHeaderDelegate } from '../../common_widgets/collapsing_header_delegate';
-import { SkeletonFoodItemCard } from '../../common_widgets/skeleton_loading';
+import { SkeletonFoodItemCard, SkeletonMenu } from '../../common_widgets/skeleton_loading';
 import { ImageCategory, SmartImage, type BoxFit } from '../../common_widgets/smart_image';
 import { vegFilterProvider } from '../../home/viewmodels/veg_filter_provider';
 import { RouteNames } from '../../navigation/route_names';
@@ -853,8 +852,8 @@ export function Store99Screen({ maxPrice }: Store99ScreenProps) {
       <StatusBar style={headerCollapsed && !isDark ? 'dark' : 'light'} />
       <View style={{ flex: 1 }}>
         {storeState.isLoading && storeState.exploreDishes.length === 0 ? (
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-            <ActivityIndicator color={AppColors.primary} size="large" />
+          <View style={{ flex: 1, paddingTop: 72 }}>
+            <SkeletonMenu count={6} />
           </View>
         ) : (
           <>

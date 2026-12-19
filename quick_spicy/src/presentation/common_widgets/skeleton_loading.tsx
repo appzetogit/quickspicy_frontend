@@ -248,3 +248,42 @@ export function SkeletonChatList() {
     </ShimmerContainer>
   );
 }
+
+/** A sideways row of tiles with a line of text under each (Home's rails). */
+export function SkeletonTileRow({ width, height, count = 5, radius = 16, inset = 16 }: { width: number; height: number; count?: number; radius?: number; inset?: number }) {
+  return (
+    <ShimmerContainer>
+      <View style={{ flexDirection: 'row', overflow: 'hidden', paddingLeft: inset, paddingVertical: h(8) }}>
+        {Array.from({ length: count }, (_, i) => (
+          <View key={i} style={{ marginRight: w(12), alignItems: 'center' }}>
+            <SkeletonBox width={width} height={height} borderRadius={radius} />
+            <View style={{ height: h(8) }} />
+            <SkeletonBox width={width * 0.7} height={h(10)} borderRadius={4} />
+          </View>
+        ))}
+      </View>
+    </ShimmerContainer>
+  );
+}
+
+/** Dish rows, for a menu that is still loading. */
+export function SkeletonMenu({ count = 4 }: { count?: number }) {
+  return (
+    <View style={{ paddingHorizontal: w(16) }}>
+      {Array.from({ length: count }, (_, i) => (
+        <SkeletonFoodItemCard key={i} />
+      ))}
+    </View>
+  );
+}
+
+/** Restaurant cards without their own scrolling, for use inside a page. */
+export function SkeletonRestaurants({ count = 2 }: { count?: number }) {
+  return (
+    <View style={{ paddingHorizontal: w(12) }}>
+      {Array.from({ length: count }, (_, i) => (
+        <SkeletonRestaurantCard key={i} />
+      ))}
+    </View>
+  );
+}
