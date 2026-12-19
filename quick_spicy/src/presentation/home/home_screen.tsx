@@ -142,15 +142,16 @@ export function HomeScreen() {
 
   const addresses = useWatch(addressViewModelProvider) as AddressModel[];
   const exploring = useWatch(exploringHereProvider);
-  const exploringAddress = useWatch(exploringAddressProvider);
-  const zoneAsync = useWatch(zoneViewModelProvider);
+  // Only the values: a reload that ends on the same answer draws nothing.
+  const exploringAddress = useWatch(exploringAddressProvider.select((a) => a.value ?? null));
+  const zoneName = useWatch(zoneViewModelProvider.select((z) => asDataValue(z)?.name ?? null));
   const homeState = useWatch(homeViewModelProvider);
   const nothingServedHere = useWatch(nothingServedHereProvider);
   const promoBanners = useWatch(orderablePromoBannersProvider);
-  const offerBannersAsync = useWatch(offerBannersProvider);
+  const offerBannerList = useWatch(offerBannersProvider.select(asDataValue));
   const cartHasItems = useWatch(cartViewModelProvider.select((s) => s.items.length > 0));
-  const heroBanners = asDataValue(useWatch(heroBannerModelsProvider)) ?? [];
-  const recommendedIds = asDataValue(useWatch(recommendedRestaurantIdsProvider)) ?? [];
+  const heroBanners = useWatch(heroBannerModelsProvider.select(asDataValue)) ?? [];
+  const recommendedIds = useWatch(recommendedRestaurantIdsProvider.select(asDataValue)) ?? [];
   const business = useWatch(businessSettingsProvider).value as Record<string, any> | undefined;
   const unreadCount = useWatch(notificationInboxProvider.select((s) => s.unreadCount));
   // Veg mode: the listing API has no veg parameter, so pure-veg is filtered here.
@@ -302,7 +303,7 @@ export function HomeScreen() {
 
   /** The delivery pill's line: the chosen address, else the detected zone. */
   const locationLine = (): string => {
-    if (exploring) return exploringAddress.value ?? 'Finding your location…';
+    if (exploring) return exploringAddress ?? (UserLocation.lastKnown != null ? 'Current location' : 'Finding your location…');
     const a = deliveryAddress;
     if (a != null) {
       const parts = [a.city, a.state].filter((p) => p != null && p.length > 0);
@@ -310,8 +311,7 @@ export function HomeScreen() {
       if (a.title.length > 0) return a.title;
       if (a.fullAddress.length > 0) return a.fullAddress;
     }
-    const zone = asDataValue(zoneAsync);
-    return zone?.name ?? 'Select location';
+    return zoneName ?? 'Select location';
   };
 
   /**
@@ -384,7 +384,7 @@ export function HomeScreen() {
   /** City for "Most loved restaurants in …": the delivery address, else the detected zone. */
   const cityName: string | null = (() => {
     if (deliveryAddress != null && deliveryAddress.city.length > 0) return deliveryAddress.city;
-    return asDataValue(zoneAsync)?.name ?? null;
+    return zoneName;
   })();
 
   // Sizes are in the reference design's pixels (853 wide), scaled to this screen.
@@ -982,7 +982,7 @@ export function HomeScreen() {
   /** Offer Banners ("Promotions Management → Offer Banners"). Hidden when there are none. */
   const offerBannersSection = (() => {
     const offerBanners = withoutClosedRestaurants(
-      asDataValue(offerBannersAsync) ?? [],
+      offerBannerList ?? [],
       asDataValue(homeState.nearbyRestaurants) ?? null,
     );
     if (offerBanners.length === 0) return null;

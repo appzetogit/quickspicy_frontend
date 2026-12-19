@@ -125,9 +125,17 @@ export const userLatLngProvider = Provider<LatLng | null>((ref) => {
 export const deliveryPointProvider = Provider<LatLng | null>((ref) => {
   // "Use my current location": browse around the phone, whatever address is
   // saved. Checkout still asks for a real address before ordering.
+  // The newest fix first: the provider still holds the last place for a moment
+  // after a new lookup, which moved the app there and back. With no fix at all
+  // the saved address is used; null here takes the whole app off the screen.
   if (ref.watch(exploringHereProvider)) {
-    UserLocation.selectedAddressPoint = null;
-    return stableDelivery(ref.watch(userLatLngProvider));
+    const watched = ref.watch(userLatLngProvider);
+    const last = UserLocation.lastKnown;
+    const here = last != null ? { lat: last.latitude, lng: last.longitude } : watched;
+    if (here != null) {
+      UserLocation.selectedAddressPoint = null;
+      return stableDelivery(here);
+    }
   }
   // Watched for the rebuild, read for the selection rule — `defaultAddress`
   // already encodes which of the saved addresses is the live one.
@@ -152,18 +160,22 @@ export const deliveryPointProvider = Provider<LatLng | null>((ref) => {
 export class ExploringHere extends Notifier<boolean> {
   private static readonly _key = 'exploring_here';
 
+  /** How often this was set, so a slow lookup can tell the customer chose meanwhile. */
+  changes = 0;
+
   build(): boolean {
     // Prefs load asynchronously; the first frame uses the saved address and
     // switches over as soon as the stored choice is read.
     AsyncStorage.getItem(ExploringHere._key)
       .then((v) => {
-        if (this.ref.mounted && v === 'true') this.state = true;
+        if (this.ref.mounted && this.changes === 0 && v === 'true') this.state = true;
       })
       .catch(() => {});
     return false;
   }
 
   set(value: boolean) {
+    this.changes++;
     this.state = value;
     void AsyncStorage.setItem(ExploringHere._key, value ? 'true' : 'false').catch(() => {});
   }
@@ -261,10 +273,9 @@ export class UserLocation {
     if (!forceRefresh) {
       const fresh = UserLocation._fresh;
       if (fresh != null) return fresh;
-    } else {
-      UserLocation._cached = null;
-      UserLocation._cachedAt = null;
     }
+    // A forced lookup keeps the last position until the new one is in: cleared
+    // first, every list asked for meanwhile went out with no place at all.
 
     try {
       if (!(await Location.hasServicesEnabledAsync())) return null;

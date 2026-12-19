@@ -52,6 +52,10 @@ export class HomeViewModel extends Notifier<HomeState> {
   private _repository!: RestaurantRepository; // re-assigned on every rebuild
   /** The point the feed was last asked for, and when. */
   private _askedFor: { point: string; at: number } | null = null;
+  /** The newest load; an older one's late answer is dropped. */
+  private _run = 0;
+  /** The point the feed on screen belongs to. */
+  private _shownAt: { lat: number; lng: number } | null = null;
 
   private _point(): string {
     const p = UserLocation.discoveryPoint;
@@ -97,6 +101,7 @@ export class HomeViewModel extends Notifier<HomeState> {
   }
 
   async loadHomeData({ isRefresh = false }: { isRefresh?: boolean } = {}): Promise<void> {
+    const run = ++this._run;
     if (!isRefresh) {
       this.state = this.state.copyWith({
         categories: new AsyncLoading(),
@@ -114,30 +119,55 @@ export class HomeViewModel extends Notifier<HomeState> {
     // Capped so a slow or blocked fix cannot hold the home screen on spinners:
     // past the timeout the listing goes out unfiltered, and the zone listener
     // in build() reloads it when the fix lands.
-    try {
-      await withTimeout(this.ref.read(userLocationProvider.future), 4000);
-    } catch {
-      // ignore
+    // A picked address is already a point and waits for nothing.
+    if (UserLocation.selectedAddressPoint == null) {
+      try {
+        await withTimeout(this.ref.read(userLocationProvider.future), 4000);
+      } catch {
+        // ignore
+      }
     }
+    if (run !== this._run) return;
 
     this._askedFor = { point: this._point(), at: Date.now() };
     // Each onCache fires synchronously, right here, with whatever's still
     // cached from the last fetch — paints the screen instantly instead of a
     // spinner, and gets overwritten below once the live response lands.
-    const responses = await Promise.all([
+    // Collected and shown together: four separate updates drew Home four times.
+    const cached: Parameters<HomeState['copyWith']>[0] = {};
+    const requests = Promise.all([
       this._repository.getCategories({
-        onCache: (c: CategoryModel[]) => (this.state = this.state.copyWith({ categories: new AsyncData(c) })),
+        onCache: (c: CategoryModel[]) => void (cached.categories = new AsyncData(c)),
       }),
       this._repository.getPopularFoods({
-        onCache: (f: FoodModel[]) => (this.state = this.state.copyWith({ popularFoods: new AsyncData(f) })),
+        onCache: (f: FoodModel[]) => void (cached.popularFoods = new AsyncData(f)),
       }),
       this._repository.getBestOffers({
-        onCache: (f: FoodModel[]) => (this.state = this.state.copyWith({ bestOffers: new AsyncData(f) })),
+        onCache: (f: FoodModel[]) => void (cached.bestOffers = new AsyncData(f)),
       }),
       this._repository.getPopularRestaurants({
-        onCache: (r: RestaurantModel[]) => (this.state = this.state.copyWith({ nearbyRestaurants: new AsyncData(r) })),
+        onCache: (r: RestaurantModel[]) => void (cached.nearbyRestaurants = new AsyncData(r)),
       }), // mapping popular to nearby
     ]);
+    // Another town: its restaurants, or placeholders until they arrive, never
+    // the last town's under the new address.
+    const here = UserLocation.discoveryPoint;
+    const elsewhere = here != null && this._shownAt != null && kmBetween(here, this._shownAt) > 2;
+    this._shownAt = here;
+    this.state = this.state.copyWith({
+      ...(elsewhere
+        ? {
+            categories: new AsyncLoading(),
+            popularFoods: new AsyncLoading(),
+            bestOffers: new AsyncLoading(),
+            nearbyRestaurants: new AsyncLoading(),
+          }
+        : null),
+      ...cached,
+    });
+
+    const responses = await requests;
+    if (run !== this._run) return;
 
     const categoriesRes = responses[0] as any;
     const popularFoodsRes = responses[1] as any;
@@ -174,6 +204,13 @@ export const nothingServedHereProvider = Provider<boolean>((ref) => {
   const restaurants = asDataValue(ref.watch(homeViewModelProvider).nearbyRestaurants);
   return zone != null && zone.status !== 'UNKNOWN' && !zone.isInService && restaurants?.length === 0;
 });
+
+function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = Math.PI / 180;
+  const x = (b.lng - a.lng) * rad * Math.cos(((a.lat + b.lat) / 2) * rad);
+  const y = (b.lat - a.lat) * rad;
+  return Math.sqrt(x * x + y * y) * 6371;
+}
 
 /** Dart's `future.timeout(d)` — rejects with a TimeoutException after [ms]. */
 export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {

@@ -1,4 +1,5 @@
 import axios, { type AxiosInstance } from 'axios';
+import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { AppConstants } from '../../core/constants/app_constants';
 
@@ -113,7 +114,12 @@ export class LocationService {
   /** Gets current GPS position and reverse geocodes it to a full address. */
   async getCurrentLocationAndAddress(): Promise<UserLocationResult> {
     // 1. Check if location services (GPS) are enabled
-    const serviceEnabled = await Location.hasServicesEnabledAsync();
+    let serviceEnabled = await Location.hasServicesEnabledAsync();
+    if (!serviceEnabled && Platform.OS === 'android') {
+      // Google's own "Turn on location" box, without leaving the app.
+      await Location.enableNetworkProviderAsync().catch(() => {});
+      serviceEnabled = await Location.hasServicesEnabledAsync();
+    }
     if (!serviceEnabled) {
       return new UserLocationResult({
         isServiceDisabled: true,
@@ -185,7 +191,7 @@ export class LocationService {
    * switched on. Geocoding accepts free text and returns several ranked matches,
    * which is enough to find and jump to a place.
    */
-  async searchPlaces(query: string): Promise<PlaceSuggestion[]> {
+  async searchPlaces(query: string, near?: { lat: number; lng: number } | null): Promise<PlaceSuggestion[]> {
     const text = query.trim();
     const key = AppConstants.mapKey;
     if (text.length < 3 || key.length === 0) return [];
@@ -197,6 +203,11 @@ export class LocationService {
           key,
           // Bias toward India so a bare locality name resolves somewhere sensible.
           region: 'in',
+          components: 'country:IN',
+          // Places around the customer first: many towns share a street name.
+          ...(near == null
+            ? null
+            : { bounds: `${near.lat - 0.5},${near.lng - 0.5}|${near.lat + 0.5},${near.lng + 0.5}` }),
         },
       });
       const data = response.data;
@@ -215,7 +226,7 @@ export class LocationService {
             longitude: toNum(loc?.['lng']) ?? 0,
           });
         })
-        .filter((p) => p.description.length > 0);
+        .filter((p) => p.description.length > 0 && (p.latitude !== 0 || p.longitude !== 0));
     } catch (_) {
       return [];
     }

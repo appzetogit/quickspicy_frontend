@@ -232,6 +232,9 @@ function SheetFrame({ entry }: { entry: Entry }) {
   const y = useRef(new Animated.Value(H)).current;
   const fade = useRef(new Animated.Value(0)).current;
   const closing = useRef(false);
+  // A sheet on its way out lets touches through: kept on top while the page
+  // behind was busy, it made the whole app look frozen.
+  const [leaving, setLeaving] = useState(false);
 
   // Android shrinks the window for the keyboard (adjustResize), so a sheet
   // must fit in what is left: a tall sheet was pushed up past the status bar
@@ -257,6 +260,7 @@ function SheetFrame({ entry }: { entry: Entry }) {
   const close: Close = (r) => {
     if (closing.current) return;
     closing.current = true;
+    setLeaving(true);
     Keyboard.dismiss();
     Animated.parallel([
       Animated.timing(y, { toValue: H, duration: 200, useNativeDriver: true }),
@@ -308,7 +312,7 @@ function SheetFrame({ entry }: { entry: Entry }) {
 
   return (
     <CloseContext.Provider value={close}>
-      <View style={StyleSheet.absoluteFill}>
+      <View style={StyleSheet.absoluteFill} pointerEvents={leaving ? 'none' : 'auto'}>
         <Animated.View style={[StyleSheet.absoluteFill, { opacity: fade }]}>
           <Pressable
             style={[StyleSheet.absoluteFill, { backgroundColor: o.barrierColor ?? 'rgba(0,0,0,0.54)' }]}

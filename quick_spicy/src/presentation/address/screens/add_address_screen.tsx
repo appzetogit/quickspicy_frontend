@@ -32,6 +32,18 @@ import { OutOfZoneNotice } from '../../common_widgets/out_of_zone_notice';
 import { authViewModelProvider } from '../../auth/viewmodels/auth_viewmodel';
 import { RouteNames } from '../../navigation/route_names';
 import { addressViewModelProvider } from '../viewmodels/address_viewmodel';
+import { UserLocation } from '../../home/viewmodels/user_location_provider';
+import {
+  addressProblem,
+  filledFromMap,
+  metersBetween,
+  pinMove,
+  streetLineOf,
+  typedAnotherPlace,
+  type AddressFields,
+  type LatLng,
+  type MapFields,
+} from '../address_rules';
 import { Text, TextInput } from '../../../ui/Text';
 import { Icon } from '../../../ui/Icon';
 import { buildLocation, router } from '../../../ui/router';
@@ -82,6 +94,18 @@ const MAP_TYPES: Array<[MapType, string]> = [
   ['hybrid', 'Satellite'],
 ];
 
+/// What a signed-out customer filled in. Signing in opens this page anew, which
+/// used to hand back an empty form.
+let signInDraft: {
+  at: number;
+  texts: Record<string, string>;
+  selectedType: string;
+  useAccountDetails: boolean;
+  latitude: number | null;
+  longitude: number | null;
+  filled: MapFields;
+} | null = null;
+
 /// The mutable fields of the Dart State object.
 interface ScreenState {
   useAccountDetails: boolean;
@@ -101,10 +125,23 @@ interface ScreenState {
   lastCameraPosition: { latitude: number; longitude: number } | null;
   suggestions: PlaceSuggestion[];
   isSearching: boolean;
+  /// The search came back empty.
+  noPlaces: boolean;
+  searchCall: number;
+  /// What still has to be fixed, shown under its field.
+  problem: { field: keyof AddressFields; message: string } | null;
   /// True while a camera move is being reverse-geocoded.
   isResolvingPin: boolean;
-  /// Guards against reverse-geocoding our own programmatic camera moves.
-  suppressNextIdle: boolean;
+  /// The newest pin; a slow lookup for an older one is dropped.
+  pinCall: number;
+  /// The spot the fields were last looked up for.
+  resolved: LatLng | null;
+  /// What that lookup filled in.
+  filled: MapFields;
+  /// A finger moved the map since it last came to rest.
+  dragged: boolean;
+  /// The map was moved while zoomed out too far to pin a door.
+  tooFar: boolean;
   /// Whether the map has been pointed at somewhere real rather than still
   /// sitting on the zoomed-out starting view.
   hasRealMapPosition: boolean;
@@ -137,8 +174,15 @@ export function AddAddressScreen({
     lastCameraPosition: null,
     suggestions: [],
     isSearching: false,
+    noPlaces: false,
+    searchCall: 0,
+    problem: null,
     isResolvingPin: false,
-    suppressNextIdle: false,
+    pinCall: 0,
+    resolved: null,
+    filled: { area: '', city: '', state: '', pincode: '' },
+    dragged: false,
+    tooFar: false,
     hasRealMapPosition: false,
   }).current;
 
@@ -179,7 +223,31 @@ export function AddAddressScreen({
     s.useAccountDetails = receiver == null && (editing.contactPhone ?? '').length > 0;
     c.receiverName.text = receiver?.name ?? '';
     c.receiverPhone.text = receiver?.phone ?? '';
+    s.filled = { area: '', city: editing.city, state: editing.state, pincode: editing.zipCode };
+    if (editing.latitude != null && editing.longitude != null) {
+      s.resolved = { lat: editing.latitude, lng: editing.longitude };
+    }
   }
+  const restored = useRef(false);
+  if (editing == null && signInDraft != null && !prefilled.current) {
+    const draft = signInDraft;
+    if (ref.read(authViewModelProvider).value != null) {
+      signInDraft = null;
+      if (Date.now() - draft.at < 30 * 60 * 1000) {
+        prefilled.current = true;
+        restored.current = true;
+        for (const [k, v] of Object.entries(draft.texts)) c[k as keyof typeof c].text = v;
+        s.selectedType = draft.selectedType;
+        s.useAccountDetails = draft.useAccountDetails;
+        s.latitude = draft.latitude;
+        s.longitude = draft.longitude;
+        s.filled = draft.filled;
+        if (draft.latitude != null && draft.longitude != null) s.resolved = { lat: draft.latitude, lng: draft.longitude };
+      }
+    }
+  }
+  // Opens on the customer's own town instead of a map of India.
+  const phone = UserLocation.lastKnown;
 
   const setState = (fn?: () => void) => {
     fn?.();
@@ -189,13 +257,32 @@ export function AddAddressScreen({
   const accountName = () => ref.read(authViewModelProvider).value?.displayName ?? '';
   const accountPhone = () => ref.read(authViewModelProvider).value?.phone ?? '';
 
-  // Nothing fills the building in any more, so the area alone is not an address.
-  const isFormValid = () => c.building.text.trim().length > 0 && !s.isSaving;
+  // Pressable with something missing too: it then says what.
+  const canSave = () => !s.isSaving && !s.isResolvingPin;
+  const fields = (): AddressFields => ({
+    building: c.building.text,
+    street: c.street.text,
+    area: c.area.text,
+    city: c.city.text,
+    state: c.state.text,
+    pincode: c.pincode.text,
+    saveAs: c.saveAs.text,
+  });
+  const mapFields = (): MapFields => ({
+    area: c.area.text,
+    city: c.city.text,
+    state: c.state.text,
+    pincode: c.pincode.text,
+  });
 
   const scrollRef = useRef<ScrollView>(null);
   const saveAsRef = useRef<RNTextInput>(null);
   const receiverNameRef = useRef<RNTextInput>(null);
   const receiverPhoneRef = useRef<RNTextInput>(null);
+  const buildingRef = useRef<RNTextInput>(null);
+  const cityRef = useRef<RNTextInput>(null);
+  const stateRef = useRef<RNTextInput>(null);
+  const pincodeRef = useRef<RNTextInput>(null);
   const goToSaveAs = () => {
     scrollRef.current?.scrollToEnd({ animated: true });
     saveAsRef.current?.focus();
@@ -204,8 +291,13 @@ export function AddAddressScreen({
   useEffect(() => {
     mountedRef.current = true;
     let raf: number | undefined;
-    if (startAtCurrentLocation) {
+    if (restored.current) {
+      if (s.latitude != null && s.longitude != null) void checkZone(s.latitude, s.longitude);
+    } else if (startAtCurrentLocation) {
       raf = requestAnimationFrame(() => void detectCurrentLocation());
+    } else if (editing == null && !forSomeoneElse && UserLocation.lastKnown != null) {
+      // Location is already on: start at the customer's door, as they expect.
+      raf = requestAnimationFrame(() => void detectCurrentLocation({ quiet: true }));
     }
     if (editing?.latitude != null && editing.longitude != null) void checkZone(editing.latitude, editing.longitude);
     return () => {
@@ -238,9 +330,9 @@ export function AddAddressScreen({
   /// The single funnel for pointing the map at a real place — GPS fix, search
   /// result, or an address being edited.
   const moveCameraTo = async (lat: number, lng: number) => {
+    s.hasRealMapPosition = true;
     const controller = mapController.current;
     if (controller == null) return;
-    s.hasRealMapPosition = true;
     controller.animateCamera({ center: { latitude: lat, longitude: lng }, zoom: 17 }, { duration: 500 });
     await new Promise((r) => setTimeout(r, 500));
   };
@@ -288,15 +380,29 @@ export function AddAddressScreen({
     });
   };
 
-  const detectCurrentLocation = async () => {
-    Haptics.medium();
-    setState(() => (s.isDetectingLocation = true));
+  /// [quiet]: on opening the page, so no messages if it does not work out.
+  const detectCurrentLocation = async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    if (s.isDetectingLocation) return;
+    if (!quiet) Haptics.medium();
+    const call = ++s.pinCall;
+    setState(() => {
+      s.isDetectingLocation = true;
+      s.isResolvingPin = false;
+    });
 
     const locationService = ref.read(locationServiceProvider);
-    const result = await locationService.getCurrentLocationAndAddress();
+    // A refused or failed system call must not leave the button spinning.
+    const result = await locationService.getCurrentLocationAndAddress().catch(() => null);
 
     if (!mountedRef.current) return;
     setState(() => (s.isDetectingLocation = false));
+    // The customer moved the map or picked a place meanwhile: theirs stands.
+    if (call !== s.pinCall) return;
+    if (quiet && result?.isSuccess !== true) return;
+    if (result == null) {
+      AppSnackbar.error('Could not detect current location. Please try again.');
+      return;
+    }
 
     if (result.isServiceDisabled) {
       showPermissionDialog({
@@ -321,32 +427,59 @@ export function AddAddressScreen({
       return;
     }
 
-    setState(() => {
-      s.latitude = result.latitude ?? null;
-      s.longitude = result.longitude ?? null;
-      const lat0 = result.latitude;
-      const lng0 = result.longitude;
-      if (lat0 != null && lng0 != null) void checkZone(lat0, lng0);
-      // Building and street are the customer's to type; a lookup only guesses them.
-      // A resolved place without a locality clears the last place's.
-      if (result.area.length > 0 || result.city.length > 0) c.area.text = result.area;
-      if (result.city.length > 0) c.city.text = result.city;
-      if (result.state.length > 0) c.state.text = result.state;
-      if (result.pincode.length > 0) c.pincode.text = result.pincode;
-    });
-
-    // The fields are already filled from this fix, so skip the idle handler that
-    // would otherwise re-resolve the very same point.
     const lat = result.latitude;
     const lng = result.longitude;
-    if (lat != null && lng != null) {
-      s.suppressNextIdle = true;
-      await moveCameraTo(lat, lng);
-    }
+    if (lat == null || lng == null) return;
+    setState(() => {
+      setPin(lat, lng);
+      fillFromMap(result);
+    });
+    void checkZone(lat, lng);
+    await moveCameraTo(lat, lng);
 
+    if (quiet || !mountedRef.current) return;
     Haptics.success();
-    if (!mountedRef.current) return;
-    AppSnackbar.success('Current location detected and filled successfully!', { duration: 2000 });
+    if (result.city.length > 0) {
+      AppSnackbar.success('Location found. Add your house or flat number.', { duration: 2000 });
+    } else {
+      AppSnackbar.info('Location pinned. Please type your city and state.', { duration: 3000 });
+    }
+  };
+
+  /// Records the pin and that its fields are known, so the map coming to rest
+  /// there is not looked up a second time.
+  const setPin = (lat: number, lng: number) => {
+    s.latitude = lat;
+    s.longitude = lng;
+    s.resolved = { lat, lng };
+    s.tooFar = false;
+  };
+
+  /// Building and street are the customer's to type; a lookup only guesses them.
+  const fillFromMap = (found: MapFields) => {
+    const next = filledFromMap(mapFields(), s.filled, found);
+    s.filled = { area: found.area, city: found.city, state: found.state, pincode: found.pincode };
+    c.area.text = next.area;
+    c.city.text = next.city;
+    c.state.text = next.state;
+    c.pincode.text = next.pincode;
+    if (s.problem != null && s.problem.field !== 'building' && s.problem.field !== 'saveAs') s.problem = null;
+  };
+
+  /// Looks up the address of a pinned spot and fills it in.
+  const resolvePin = async (lat: number, lng: number) => {
+    const call = ++s.pinCall;
+    setState(() => {
+      setPin(lat, lng);
+      s.isResolvingPin = true;
+    });
+    void checkZone(lat, lng);
+    const result = await ref.read(locationServiceProvider).reverseGeocode(lat, lng);
+    if (!mountedRef.current || call !== s.pinCall) return;
+    setState(() => {
+      s.isResolvingPin = false;
+      fillFromMap(result);
+    });
   };
 
   const onSearchChanged = (value: string) => {
@@ -355,19 +488,25 @@ export function AddAddressScreen({
     // Keeps the clear button in step with the field.
     setState();
     const query = value.trim();
+    const call = ++s.searchCall;
     if (query.length < 3) {
       setState(() => {
         s.suggestions = [];
+        s.noPlaces = false;
         s.isSearching = false;
       });
       return;
     }
     searchDebounce.current = setTimeout(async () => {
       setState(() => (s.isSearching = true));
-      const results = await ref.read(locationServiceProvider).searchPlaces(query);
-      if (!mountedRef.current) return;
+      const near =
+        s.resolved ?? (phone == null ? null : { lat: phone.latitude, lng: phone.longitude });
+      const results = await ref.read(locationServiceProvider).searchPlaces(query, near);
+      // Typed on, cleared, or picked one since.
+      if (!mountedRef.current || call !== s.searchCall) return;
       setState(() => {
         s.suggestions = results;
+        s.noPlaces = results.length === 0;
         s.isSearching = false;
       });
     }, 400);
@@ -376,12 +515,17 @@ export function AddAddressScreen({
   const selectSuggestion = async (suggestion: PlaceSuggestion) => {
     Haptics.light();
     Keyboard.dismiss();
+    if (searchDebounce.current) clearTimeout(searchDebounce.current);
+    s.searchCall++;
     setState(() => {
       s.suggestions = [];
+      s.noPlaces = false;
+      s.isSearching = false;
       c.search.text = suggestion.description;
     });
-    // Let the camera settle and the idle handler reverse-geocode it, so the
-    // fields are filled from the same point the pin ends on.
+    // Looked up here rather than when the map stops: picking the spot it is
+    // already on moves nothing, and the fields stayed as they were.
+    void resolvePin(suggestion.latitude, suggestion.longitude);
     await moveCameraTo(suggestion.latitude, suggestion.longitude);
   };
 
@@ -389,46 +533,69 @@ export function AddAddressScreen({
   ///
   /// The pin is fixed to the centre of the map and the map moves underneath it —
   /// the same interaction Zomato and Swiggy use.
-  const onPinSettled = async (position: { latitude: number; longitude: number }) => {
-    if (s.suppressNextIdle) {
-      s.suppressNextIdle = false;
-      return;
-    }
-
+  const onPinSettled = (region: Region, byFinger: boolean) => {
     // The map fires an idle event the moment it finishes loading, before any GPS
     // fix or search has moved it — which used to save the centre of India as the
     // delivery point. The starting view is a view, not a choice. Nothing is
     // recorded until the map has been moved somewhere real.
     if (!s.hasRealMapPosition) return;
 
-    const lat = position.latitude;
-    const lng = position.longitude;
-    setState(() => {
-      s.latitude = lat;
-      s.longitude = lng;
-      s.isResolvingPin = true;
-    });
-    void checkZone(lat, lng);
+    const lat = region.latitude;
+    const lng = region.longitude;
+    const move = pinMove({ center: { lat, lng }, latitudeDelta: region.latitudeDelta, resolved: s.resolved, byFinger });
+    if (move === 'same') {
+      // Back on the known spot (a zoom, or our own move ending there).
+      if (s.resolved != null && (s.latitude == null || s.tooFar)) {
+        const { lat: knownLat, lng: knownLng } = s.resolved;
+        setState(() => setPin(knownLat, knownLng));
+      }
+      return;
+    }
+    if (move === 'tooFar') {
+      // Our own camera passing by, not the customer.
+      if (!byFinger) return;
+      s.pinCall++;
+      setState(() => {
+        s.latitude = null;
+        s.longitude = null;
+        s.outOfZone = null;
+        s.zoneCheck++;
+        s.isResolvingPin = false;
+        s.tooFar = true;
+      });
+      return;
+    }
+    void resolvePin(lat, lng);
+  };
 
-    const result = await ref.read(locationServiceProvider).reverseGeocode(lat, lng);
-    if (!mountedRef.current) return;
+  const showMap = () => {
+    Keyboard.dismiss();
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
 
-    setState(() => {
-      s.isResolvingPin = false;
-      // Only overwrite what the lookup actually resolved.
-      // Building and street are the customer's to type; a lookup only guesses them.
-      // A resolved place without a locality clears the last place's.
-      if (result.area.length > 0 || result.city.length > 0) c.area.text = result.area;
-      if (result.city.length > 0) c.city.text = result.city;
-      if (result.state.length > 0) c.state.text = result.state;
-      if (result.pincode.length > 0) c.pincode.text = result.pincode;
-    });
+  const focusField = (field: keyof AddressFields) => {
+    if (field === 'saveAs') return goToSaveAs();
+    const target = { building: buildingRef, street: buildingRef, area: buildingRef, city: cityRef, state: stateRef, pincode: pincodeRef }[field];
+    target.current?.focus();
   };
 
   const saveAddress = async () => {
     Haptics.light();
     const isLoggedIn = ref.read(authViewModelProvider).value != null;
     if (!isLoggedIn) {
+      // Kept for after signing in, so nothing has to be typed twice.
+      if (editing == null && !forSomeoneElse) {
+        signInDraft = {
+          at: Date.now(),
+          texts: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.text])),
+          selectedType: s.selectedType,
+          useAccountDetails: s.useAccountDetails,
+          latitude: s.latitude,
+          longitude: s.longitude,
+          filled: s.filled,
+        };
+      }
+      AppSnackbar.info('Sign in to save this address.');
       void router.push(buildLocation(RouteNames.login, { from: RouteNames.addAddress }));
       return;
     }
@@ -446,43 +613,82 @@ export function AddAddressScreen({
       }
     }
 
-    const typedName = c.saveAs.text.trim();
-    if (s.selectedType === 'Other' && (typedName.length === 0 || typedName.toLowerCase() === 'other')) {
-      AppSnackbar.error('Please enter a name in "Save address as"');
-      goToSaveAs();
+    const typed = fields();
+    const problem = addressProblem(typed, s.selectedType);
+    setState(() => (s.problem = problem));
+    if (problem != null) {
+      AppSnackbar.error(problem.message);
+      focusField(problem.field);
       return;
     }
+    const typedName = typed.saveAs.trim();
     const savedName = typedName.length > 0 ? typedName : s.selectedType;
+    const streetLine = streetLineOf(typed);
+    const cityText = typed.city.trim();
+    const stateText = typed.state.trim();
+    const zipText = typed.pincode.replace(/\s/g, '');
+    const fullAddress = [streetLine, cityText, stateText, zipText].filter((x) => x.length > 0).join(', ');
 
-    const buildingText = c.building.text.trim();
-    const streetText = c.street.text.trim();
-    const areaText = c.area.text.trim();
-    const cityText = c.city.text.trim();
-    const stateText = c.state.text.trim();
-    const zipText = c.pincode.text.trim();
+    // From here on a second tap does nothing.
+    setState(() => (s.isSaving = true));
 
-    // The server keeps one street line. An edited address already has its area
-    // in that line, so it is not added twice.
-    const typedLine = [buildingText, streetText].filter((x) => x.length > 0).join(', ');
-    const streetLine =
-      areaText.length > 0 && !typedLine.toLowerCase().includes(areaText.toLowerCase())
-        ? `${typedLine}, ${areaText}`
-        : typedLine;
+    // The rider goes to the pin, so an address is only saved with one the
+    // customer has seen. A typed address is a guess at it: shown, not saved.
+    if (s.latitude == null || s.longitude == null) {
+      const found = await ref.read(locationServiceProvider).geocodeAddress(fullAddress);
+      if (!mountedRef.current) return;
+      setState(() => {
+        s.isSaving = false;
+        if (found != null && s.latitude == null) {
+          setPin(found.latitude, found.longitude);
+          s.filled = mapFields();
+        }
+      });
+      showMap();
+      if (found != null) {
+        void checkZone(found.latitude, found.longitude);
+        void moveCameraTo(found.latitude, found.longitude);
+      }
+      AppSnackbar.info(
+        found != null ? 'Check the pin is on your door, then save again.' : 'Move the map to put the pin on your door.',
+        { duration: 4000 },
+      );
+      return;
+    }
 
-    const parts = [streetLine, cityText, stateText, zipText].filter((x) => x.length > 0);
-    const fullAddress = parts.join(', ');
-
-    // The map pin wins — it is the most explicit statement of intent. Geocoding
-    // the typed address is only the fallback when there is no pin at all.
-    let latitude = s.latitude;
-    let longitude = s.longitude;
-    if ((latitude == null || longitude == null) && fullAddress.length > 0) {
-      const geocoded = await ref.read(locationServiceProvider).geocodeAddress(fullAddress);
-      if (geocoded != null) {
-        latitude = geocoded.latitude;
-        longitude = geocoded.longitude;
+    // Another town typed than the one the pin is in: the order would be priced
+    // and delivered to the pin, so ask which is right.
+    if (typedAnotherPlace(mapFields(), s.filled)) {
+      const pin = { lat: s.latitude, lng: s.longitude };
+      const found = await ref
+        .read(locationServiceProvider)
+        .geocodeAddress([cityText, stateText, zipText].filter((x) => x.length > 0).join(', '));
+      if (!mountedRef.current) return;
+      const km = found == null ? 0 : metersBetween(pin, { lat: found.latitude, lng: found.longitude }) / 1000;
+      if (found != null && km > 30) {
+        const move = await showDialog<boolean>({
+          builder: (close) => <PinFarDialog city={cityText} km={Math.round(km)} close={close} />,
+        });
+        if (!mountedRef.current) return;
+        if (move !== false) {
+          setState(() => {
+            s.isSaving = false;
+            if (move === true) {
+              setPin(found.latitude, found.longitude);
+              s.filled = mapFields();
+            }
+          });
+          if (move === true) {
+            showMap();
+            void checkZone(found.latitude, found.longitude);
+            void moveCameraTo(found.latitude, found.longitude);
+          }
+          return;
+        }
       }
     }
+    const latitude = s.latitude;
+    const longitude = s.longitude;
 
     const addressModel = new AddressModel({
       id: editing?.id ?? '',
@@ -500,7 +706,6 @@ export function AddAddressScreen({
       contactPhone: s.useAccountDetails ? accountPhone() : receiverPhone,
     });
 
-    setState(() => (s.isSaving = true));
     const addressBook = ref.read(addressViewModelProvider.notifier);
     const saved =
       editing != null
@@ -516,6 +721,7 @@ export function AddAddressScreen({
       router.pop(saved);
     } else if (saved != null) {
       Haptics.success();
+      AppSnackbar.success(editing != null ? 'Address updated' : 'Address saved');
       router.pop({ type: s.selectedType, title: savedName, subtitle: fullAddress });
     } else {
       const err = ref.read(addressViewModelProvider.notifier).error;
@@ -602,7 +808,13 @@ export function AddAddressScreen({
           <Pressable
             onPress={() => {
               c.search.clear();
-              setState(() => (s.suggestions = []));
+              if (searchDebounce.current) clearTimeout(searchDebounce.current);
+              s.searchCall++;
+              setState(() => {
+                s.suggestions = [];
+                s.noPlaces = false;
+                s.isSearching = false;
+              });
             }}
             style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
           >
@@ -610,6 +822,11 @@ export function AddAddressScreen({
           </Pressable>
         )}
       </View>
+      {s.noPlaces && !s.isSearching && (
+        <Text style={{ marginTop: 8, marginLeft: 16, fontSize: 12.5, color: secondaryColor }}>
+          No places found. Try a nearby landmark, or move the map to your spot.
+        </Text>
+      )}
       {/* Only rendered when there is something to choose — no empty dropdown. */}
       {s.suggestions.length > 0 && (
         <View
@@ -689,27 +906,35 @@ export function AddAddressScreen({
         initialCamera={
           editing?.latitude != null && editing.longitude != null
             ? { ..._initialCamera, center: { latitude: editing.latitude, longitude: editing.longitude }, zoom: 17 }
-            : _initialCamera
+            : s.latitude == null && phone != null
+              ? { ..._initialCamera, center: { latitude: phone.latitude, longitude: phone.longitude }, zoom: 13 }
+              : _initialCamera
         }
         onMapReady={() => {
           // A position found before the map was ready.
           const lat = s.latitude;
           const lng = s.longitude;
           if (lat != null && lng != null && (lat !== editing?.latitude || lng !== editing.longitude)) {
-            s.suppressNextIdle = true;
             void moveCameraTo(lat, lng);
           }
         }}
         // A finger drag means the map is no longer showing its placeholder view.
-        onPanDrag={() => (s.hasRealMapPosition = true)}
+        onPanDrag={() => {
+          s.hasRealMapPosition = true;
+          s.dragged = true;
+        }}
         onRegionChange={(region: Region, details?: { isGesture?: boolean }) => {
-          if (details?.isGesture) s.hasRealMapPosition = true;
+          if (details?.isGesture) {
+            s.hasRealMapPosition = true;
+            s.dragged = true;
+          }
           s.lastCameraPosition = { latitude: region.latitude, longitude: region.longitude };
         }}
-        onRegionChangeComplete={(region: Region) => {
+        onRegionChangeComplete={(region: Region, details?: { isGesture?: boolean }) => {
           s.lastCameraPosition = { latitude: region.latitude, longitude: region.longitude };
-          const position = s.lastCameraPosition;
-          if (position != null) void onPinSettled(position);
+          const byFinger = s.dragged || details?.isGesture === true;
+          s.dragged = false;
+          onPinSettled(region, byFinger);
         }}
         showsUserLocation={false}
         showsMyLocationButton={false}
@@ -758,7 +983,11 @@ export function AddAddressScreen({
           </>
         )}
         <Text style={{ fontSize: 11, fontWeight: '600', color: textColor }}>
-          {s.isResolvingPin ? 'Finding address...' : 'Move map to set location'}
+          {s.isResolvingPin
+            ? 'Finding address...'
+            : s.tooFar
+              ? 'Zoom in to set the exact spot'
+              : 'Move map to set location'}
         </Text>
       </View>
 
@@ -893,10 +1122,8 @@ export function AddAddressScreen({
             <View style={{ height: 3 }} />
             <Text numberOfLines={2} style={{ fontSize: 12.5, color: secondaryColor }}>
               {s.isDetectingLocation
-                ? 'Detecting your GPS position & reverse geocoding...'
-                : s.latitude != null && s.longitude != null
-                  ? `GPS coordinates detected: ${s.latitude.toFixed(4)}, ${s.longitude.toFixed(4)}`
-                  : 'Tap to automatically detect & fill address via GPS'}
+                ? 'Finding where you are...'
+                : 'Puts the pin where you are and fills in your area'}
             </Text>
           </View>
           <Icon name="arrow_forward_ios_rounded" size={16} color={AppColors.primary} />
@@ -926,8 +1153,11 @@ export function AddAddressScreen({
     hintText: string,
     inputRef?: React.Ref<RNTextInput>,
     inputProps?: Pick<TextInputProps, 'keyboardType' | 'maxLength' | 'autoCapitalize'>,
-  ) => (
+  ) => {
+    const problem = s.problem != null && c[s.problem.field] === ctl ? s.problem.message : null;
+    const input = (
     <AnimatedFocusPillField
+      hasError={problem != null}
       inputRef={inputRef}
       inputProps={inputProps}
       value={ctl.text}
@@ -935,12 +1165,22 @@ export function AddAddressScreen({
         setState(() => {
           ctl.text = ctl === c.receiverPhone ? cleanPhone(v) : v;
           if (ctl === c.receiverName || ctl === c.receiverPhone) s.receiverError = null;
+          if (problem != null) s.problem = null;
         })
       }
       hintText={hintText}
       isDark={isDark}
     />
-  );
+    );
+    return (
+      <View>
+        {input}
+        {problem != null && (
+          <Text style={{ marginTop: 4, marginLeft: 16, fontSize: 11.5, color: '#DC2626' }}>{problem}</Text>
+        )}
+      </View>
+    );
+  };
 
   const nameAndPhone = [accountName(), accountPhone()];
 
@@ -1082,17 +1322,17 @@ export function AddAddressScreen({
 
               <View style={{ height: 16 }} />
 
-              {field(c.building, 'Building / Floor / Flat *')}
+              {field(c.building, 'House / Flat / Building *', buildingRef, { maxLength: 100 })}
 
               <View style={{ height: 12 }} />
 
-              {field(c.street, 'Street / Landmark')}
+              {field(c.street, 'Street / Landmark', undefined, { maxLength: 100 })}
 
               <View style={{ height: 12 }} />
 
               {/* Area/Locality Input Box + Map Thumbnail Card */}
               <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                <View style={{ flex: 1 }}>{field(c.area, 'Area / Locality *')}</View>
+                <View style={{ flex: 1 }}>{field(c.area, 'Area / Locality', undefined, { maxLength: 80 })}</View>
                 <View style={{ width: 10 }} />
 
                 {/* Map Box */}
@@ -1120,28 +1360,60 @@ export function AddAddressScreen({
               <View style={{ height: 12 }} />
 
               <View style={{ flexDirection: 'row' }}>
-                <View style={{ flex: 1 }}>{field(c.city, 'City')}</View>
+                <View style={{ flex: 1 }}>{field(c.city, 'City *', cityRef, { maxLength: 60, autoCapitalize: 'words' })}</View>
                 <View style={{ width: 10 }} />
-                <View style={{ flex: 1 }}>{field(c.state, 'State')}</View>
+                <View style={{ flex: 1 }}>{field(c.state, 'State *', stateRef, { maxLength: 60, autoCapitalize: 'words' })}</View>
               </View>
 
               <View style={{ height: 12 }} />
 
-              {field(c.pincode, 'Pincode')}
+              {field(c.pincode, 'Pincode', pincodeRef, { keyboardType: 'number-pad', maxLength: 7 })}
 
               <View style={{ height: 12 }} />
 
-              {field(c.saveAs, s.selectedType === 'Other' ? 'Save address as *' : 'Save address as (optional)', saveAsRef)}
+              {field(c.saveAs, s.selectedType === 'Other' ? 'Save address as *' : 'Save address as (optional)', saveAsRef, { maxLength: 40 })}
             </View>,
           )}
 
           <View style={{ height: 24 }} />
 
           {/* Save Address Button */}
-          <AnimatedSaveButton isEnabled={isFormValid()} isDark={isDark} onPressed={() => void saveAddress()} />
+          <AnimatedSaveButton
+            isEnabled={canSave()}
+            label={s.isSaving ? 'Saving...' : s.isResolvingPin ? 'Finding address...' : 'Save Address'}
+            isDark={isDark}
+            onPressed={() => void saveAddress()}
+          />
           <View style={{ height: 16 }} />
         </ScrollView>
       </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+/// The typed town and the pin are far apart: true moves the pin, false saves as is.
+function PinFarDialog({ city, km, close }: { city: string; km: number; close: (move?: boolean) => void }) {
+  const theme = useAppTheme();
+  const action = (label: string, move: boolean, color: string) => (
+    <Pressable
+      onPress={() => close(move)}
+      accessibilityRole="button"
+      style={{ height: 44, paddingHorizontal: 12, justifyContent: 'center' }}
+    >
+      <Text style={{ fontSize: 14, fontWeight: '700', color }}>{label}</Text>
+    </Pressable>
+  );
+  const muted = theme.isDark ? '#CAC4D0' : '#49454F';
+  return (
+    <View>
+      <Text style={{ fontSize: 17, fontWeight: '700', color: theme.colorScheme.onSurface }}>Check the map pin</Text>
+      <Text style={{ marginTop: 8, fontSize: 13.5, color: muted }}>
+        {`The pin is about ${km} km from ${city}. Your order is delivered to the pin.`}
+      </Text>
+      <View style={{ marginTop: 12, flexDirection: 'row', justifyContent: 'flex-end' }}>
+        {action('Keep pin', false, muted)}
+        {action(`Move to ${city}`, true, AppColors.primary)}
+      </View>
     </View>
   );
 }
@@ -1205,10 +1477,12 @@ const AnimatedText = Animated.createAnimatedComponent(Text);
 /// press-scale.
 function AnimatedSaveButton({
   isEnabled,
+  label,
   isDark,
   onPressed,
 }: {
   isEnabled: boolean;
+  label: string;
   isDark: boolean;
   onPressed: () => void;
 }) {
@@ -1260,7 +1534,7 @@ function AnimatedSaveButton({
               color: enabled.interpolate({ inputRange: [0, 1], outputRange: [disabledText, Colors.white] }) as any,
             }}
           >
-            Save Address
+            {label}
           </AnimatedText>
         </Animated.View>
       </Pressable>
@@ -1388,6 +1662,7 @@ function AnimatedFocusPillField({
   isDark,
   inputRef,
   inputProps,
+  hasError = false,
 }: {
   value: string;
   onChangeText: (v: string) => void;
@@ -1395,10 +1670,11 @@ function AnimatedFocusPillField({
   isDark: boolean;
   inputRef?: React.Ref<RNTextInput>;
   inputProps?: TextInputProps;
+  hasError?: boolean;
 }) {
   const palette = usePalette();
   const [focused, setFocused] = useState(false);
-  const defaultBorderColor = isDark ? AppColors.borderDark : '#DCDFE4';
+  const defaultBorderColor = hasError ? '#DC2626' : isDark ? AppColors.borderDark : '#DCDFE4';
 
   return (
     <TextInput

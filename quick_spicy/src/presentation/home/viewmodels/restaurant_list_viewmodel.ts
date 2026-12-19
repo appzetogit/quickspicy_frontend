@@ -72,12 +72,11 @@ export class RestaurantListState {
 export class RestaurantListViewModel extends Notifier<RestaurantListState> {
   private static readonly _pageSize = 20;
 
+  /** The newest first page; answers asked for before it belong to another place. */
+  private _run = 0;
+
   build(): RestaurantListState {
-    // Re-scope the feed when the detected zone changes.
-    this.ref.listen(currentZoneIdProvider, (previous, next) => {
-      if (previous !== next) void this.refresh();
-    });
-    // And when the customer's location first arrives or changes. The first
+    // Reload when the customer's location first arrives or changes. The first
     // load can go out before it is known, and without lat/lng the server
     // cannot apply delivery radius or distance.
     this.ref.listen(deliveryPointProvider, (previous, next) => {
@@ -112,7 +111,8 @@ export class RestaurantListViewModel extends Notifier<RestaurantListState> {
 
   /** Pull-to-refresh and first load. */
   async refresh(): Promise<void> {
-    this.state = this.state.copyWith({ isLoading: true, clearError: true });
+    const run = ++this._run;
+    this.state = this.state.copyWith({ isLoading: true, isLoadingMore: false, clearError: true });
     try {
       const point = await this._point();
       const items = await this.ref.read(catalogRemoteDataSourceProvider).getRestaurants({
@@ -122,12 +122,14 @@ export class RestaurantListViewModel extends Notifier<RestaurantListState> {
         page: 1,
         limit: RestaurantListViewModel._pageSize,
       });
+      if (run !== this._run) return;
       this.state = new RestaurantListState({
         restaurants: items,
         page: 1,
         hasMore: items.length >= RestaurantListViewModel._pageSize,
       });
     } catch (f) {
+      if (run !== this._run) return;
       if (f instanceof Failure) {
         this.state = this.state.copyWith({ isLoading: false, error: f.message });
       } else {
@@ -141,6 +143,7 @@ export class RestaurantListViewModel extends Notifier<RestaurantListState> {
     if (this.state.isLoadingMore || !this.state.hasMore || this.state.isLoading) return;
     this.state = this.state.copyWith({ isLoadingMore: true, clearError: true });
     const next = this.state.page + 1;
+    const run = this._run;
     try {
       const point = await this._point();
       const items = await this.ref.read(catalogRemoteDataSourceProvider).getRestaurants({
@@ -150,6 +153,7 @@ export class RestaurantListViewModel extends Notifier<RestaurantListState> {
         page: next,
         limit: RestaurantListViewModel._pageSize,
       });
+      if (run !== this._run) return;
       this.state = this.state.copyWith({
         restaurants: [...this.state.restaurants, ...items],
         page: next,
@@ -157,6 +161,7 @@ export class RestaurantListViewModel extends Notifier<RestaurantListState> {
         isLoadingMore: false,
       });
     } catch (f) {
+      if (run !== this._run) return;
       if (f instanceof Failure) {
         this.state = this.state.copyWith({ isLoadingMore: false, error: f.message });
       } else {

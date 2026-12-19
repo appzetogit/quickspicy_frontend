@@ -63,7 +63,7 @@ const isGranted = (p: LocationPermission) => p === 'whileInUse' || p === 'always
  *     nothing. App info opens only when Android answers instantly without showing a
  *     dialog — the real "don't ask again" case, where Settings is the only way.
  */
-async function requestLocationAccess(): Promise<void> {
+export async function requestLocationAccess(): Promise<void> {
   if (!(await isLocationServiceEnabled())) {
     if (Platform.OS === 'android') {
       try {
@@ -118,6 +118,8 @@ export async function askStartupLocation(): Promise<void> {
  * customer can still switch to any saved address from the header.
  */
 async function startAtCurrentLocation(): Promise<void> {
+  const choice = read(exploringHereProvider.notifier);
+  const changes = choice.changes;
   const here = await UserLocation.current({ forceRefresh: true });
   if (here == null) return;
   const addresses = read(addressViewModelProvider.notifier);
@@ -127,7 +129,9 @@ async function startAtCurrentLocation(): Promise<void> {
     saved?.latitude != null &&
     saved.longitude != null &&
     _metersBetween(here.latitude, here.longitude, saved.latitude, saved.longitude) <= 300;
-  read(exploringHereProvider.notifier).set(!atSaved);
+  // Picked a place while this was looking: theirs stands.
+  if (choice.changes !== changes) return;
+  choice.set(!atSaved);
 }
 
 /** Equirectangular distance: plenty for "is the phone at this address" (a few hundred metres). */

@@ -22,7 +22,8 @@ export class ZoneViewModel extends AsyncNotifier<ZoneModel> {
     // Bhiwandi ordering to Indore is served by Indore's zone, and the zone id
     // is a strict filter on every listing.
     this.ref.watch(deliveryPointProvider);
-    await UserLocation.current();
+    // A picked address is already a point; it does not wait for GPS.
+    if (UserLocation.selectedAddressPoint == null) await UserLocation.current();
     const point = UserLocation.discoveryPoint;
     if (point == null) return ZoneModel.unknown;
 
