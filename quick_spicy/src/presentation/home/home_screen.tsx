@@ -394,11 +394,11 @@ export function HomeScreen() {
   const sectionGap = px(64);
 
   /**
-   * The header carousel shows only the admin's "Promotional Banners". With
-   * none live (none added, outside their dates, or linked to a closed
-   * restaurant) the header is the plain orange-wave one — no stand-in banners.
+   * The header carousel: the admin's "Promotional Banners", then the home
+   * (hero) banners the website shows too. With neither, the header is the
+   * plain orange-wave one.
    */
-  const headerBanners = promoBanners;
+  const headerBanners = [...promoBanners, ...heroBanners];
 
   /** Delivery address + bell + account, drawn over the header. */
   const onBanner = headerBanners.length > 0;
@@ -503,6 +503,8 @@ export function HomeScreen() {
           onBannerTap={openOfferBanner}
           bleedHeight={headerBannerHeight}
           dotsBottom={searchOverlap + px(16)}
+          showWhole={(b) => heroBanners.includes(b)}
+          wholeBottom={searchOverlap}
         />
         {/* Darkens the top so the status bar and the address row read over any banner. */}
         <LinearGradient
@@ -986,7 +988,7 @@ export function HomeScreen() {
     if (offerBanners.length === 0) return null;
     return (
       <View style={{ paddingHorizontal: 16, marginTop: 20 }}>
-        <PromoBannerCarousel banners={offerBanners} onBannerTap={openOfferBanner} compact autoScroll={false} />
+        <PromoBannerCarousel banners={offerBanners} onBannerTap={openOfferBanner} fullWidth aspect={16 / 9} />
       </View>
     );
   })();

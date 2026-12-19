@@ -10,6 +10,7 @@ import {
   type NativeSyntheticEvent,
   type ViewStyle,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Haptics } from '../../../core/utils/haptics';
 import type { PromoBannerModel } from '../../../data/models/promo_banner_model';
 import { AppColors, lerpColor, usePalette } from '../../branding/app_colors';
@@ -56,6 +57,13 @@ export interface PromoBannerCarouselProps {
    */
   bleedHeight?: number;
   dotsBottom?: number;
+  /**
+   * With [bleedHeight]: banners shown whole instead of cropped to the header.
+   * The 16:9 picture sits [wholeBottom] above the bottom edge and a blurred
+   * copy of it fills the rest.
+   */
+  showWhole?: (banner: PromoBannerModel) => boolean;
+  wholeBottom?: number;
 }
 
 const _rotateEvery = 4000;
@@ -84,6 +92,8 @@ export function PromoBannerCarousel({
   aspect = 3.39,
   bleedHeight,
   dotsBottom = 12,
+  showWhole,
+  wholeBottom = 0,
 }: PromoBannerCarouselProps) {
   const palette = usePalette();
   const bleed = bleedHeight != null;
@@ -201,7 +211,32 @@ export function PromoBannerCarousel({
                           backgroundColor: palette.bg('#F1F5F9'),
                         }}
                       >
-                        <SmartImage url={banners[realIndex].imageUrl} category={ImageCategory.restaurant} />
+                        {bleed && showWhole?.(banners[realIndex]) ? (
+                          <>
+                            <Image
+                              source={{
+                                uri: banners[realIndex].imageUrl,
+                                cacheKey: SmartImage.cacheKeyFor(banners[realIndex].imageUrl),
+                              }}
+                              style={{ flex: 1 }}
+                              contentFit="cover"
+                              contentPosition="top"
+                              blurRadius={25}
+                              cachePolicy="memory-disk"
+                            />
+                            <View style={{ position: 'absolute', left: 0, right: 0, bottom: wholeBottom }}>
+                              <SmartImage
+                                url={banners[realIndex].imageUrl}
+                                category={ImageCategory.restaurant}
+                                fit="contain"
+                                width={cardWidth}
+                                height={(cardWidth * 9) / 16}
+                              />
+                            </View>
+                          </>
+                        ) : (
+                          <SmartImage url={banners[realIndex].imageUrl} category={ImageCategory.restaurant} />
+                        )}
                       </View>
                     </View>
                   </Pressable>
