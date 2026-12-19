@@ -14,7 +14,7 @@ import { RouteNames } from '../../navigation/route_names';
 import { homeViewModelProvider } from '../viewmodels/home_viewmodel';
 import { nearYouViewModelProvider } from '../viewmodels/near_you_viewmodel';
 import { nonVegFilterProvider, vegFilterProvider } from '../viewmodels/veg_filter_provider';
-import { RestaurantCard } from '../widgets/restaurant_card';
+import { notePageScroll, RestaurantCard } from '../widgets/restaurant_card';
 import { FutureProvider, useProviderRef, useWatch, type AsyncValue, type WidgetRef } from '../../../core/state/riverpod';
 import { catalogRemoteDataSourceProvider } from '../../../di/catalog_providers';
 import { UserLocation } from '../viewmodels/user_location_provider';
@@ -220,8 +220,13 @@ function Body({ args, wref: ref, textColor, secondaryTextColor, isNearYou, botto
           refreshControl={refreshControl as any}
           contentContainerStyle={{ paddingTop: h(12), paddingBottom: h(28) + bottomInset }}
           data={matched}
+          onScroll={notePageScroll}
+          scrollEventThrottle={64}
+          initialNumToRender={3}
+          maxToRenderPerBatch={2}
+          windowSize={7}
           keyExtractor={(item, i) => `${item.id}_${i}`}
-          renderItem={({ item, index }) => <RestaurantCard restaurant={item} index={index} />}
+          renderItem={({ item }) => <RestaurantCard restaurant={item} />}
         />
       );
     },

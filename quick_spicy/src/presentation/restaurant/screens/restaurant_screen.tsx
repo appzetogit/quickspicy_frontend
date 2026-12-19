@@ -264,6 +264,12 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
    */
   const [shownDishes, setShownDishes] = useState(12);
   const dishTotal = useRef(0);
+  /**
+   * Dish rows already built, reused while the dish, its quantity and the look
+   * are the same. Crossing the header or adding dishes redraws this page, and
+   * redrawing every row with it made the scroll stick.
+   */
+  const dishRows = useRef(new Map<string, { food: FoodModel; qty: number; look: string; row: React.ReactElement }>());
   /** SliverPersistentHeader's overlapsContent: the pinned header has content under it. */
   const [headerOverlaps, setHeaderOverlaps] = useState(false);
 
@@ -275,7 +281,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
     const overlaps = headerBlockHeight.current > 0 && offset > headerBlockHeight.current;
     if (overlaps !== headerOverlaps) setHeaderOverlaps(overlaps);
     if (contentHeight.current - offset < viewportHeight.current * 3) {
-      setShownDishes((n) => (n < dishTotal.current ? n + 12 : n));
+      setShownDishes((n) => (n < dishTotal.current ? n + 6 : n));
     }
   };
 
@@ -1037,7 +1043,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
           <View style={{ width: photo, alignItems: 'center' }}>
             <View style={{ paddingBottom: 18 }}>
               <View style={{ width: photo, height: photo, borderRadius: 14, overflow: 'hidden' }}>
-                <SmartImage url={imageUrl} category={ImageCategory.food} fit="cover" />
+                <SmartImage url={imageUrl} category={ImageCategory.food} fit="cover" width={photo} height={photo} />
               </View>
             </View>
             <View style={{ position: 'absolute', bottom: 0 }}>
@@ -1052,12 +1058,18 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
   /** Returns real food items list for a pre-filtered list of items. */
   const menuDishesForItems = (items: FoodModel[]) => {
     const out: React.ReactNode[] = [];
+    const look = `${isDark}_${screenWidth}`;
     for (const f of items) {
       let qty = 0;
       for (const line of cart.items) {
         if (line.food.id === f.id) qty += line.quantity;
       }
-      out.push(
+      const built = dishRows.current.get(f.id);
+      if (built != null && built.food === f && built.qty === qty && built.look === look) {
+        out.push(built.row);
+        continue;
+      }
+      const row = (
         <View key={`dish_${f.id}`}>
           {dishCard({
             food: f,
@@ -1083,8 +1095,10 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
             onDecrement: () => removeOneOfFood(f, { ref }),
           })}
           <View style={{ height: 10 }} />
-        </View>,
+        </View>
       );
+      dishRows.current.set(f.id, { food: f, qty, look, row });
+      out.push(row);
     }
     return out;
   };

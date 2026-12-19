@@ -75,7 +75,7 @@ import { openCategory } from "./screens/all_categories_screen";
 import { LocationAccessPrompt } from "./widgets/location_access_prompt";
 import { AddressPickerSheet } from "../address/widgets/address_picker_sheet";
 import { PromoBannerCarousel } from "./widgets/promo_banner_carousel";
-import { RestaurantCard } from "./widgets/restaurant_card";
+import { notePageScroll, RestaurantCard } from "./widgets/restaurant_card";
 import { RecommendedRail } from "./widgets/recommended_rail";
 import { TopRestaurantCard } from "./widgets/top_restaurant_card";
 import {
@@ -1050,7 +1050,9 @@ export function HomeScreen() {
   })();
 
   /** 6. Every restaurant near the customer: the heading here, the cards are the page's list rows. */
-  const nearbyRestaurants = (asDataValue(homeState.nearbyRestaurants) ?? []).filter(vegPass);
+  const nearbyRestaurants = (asDataValue(homeState.nearbyRestaurants) ?? []).filter(
+    (r, i, all) => vegPass(r) && all.findIndex((x) => x.id === r.id) === i,
+  );
   const allRestaurantsSection = (() => {
     const async = homeState.nearbyRestaurants;
     const unfiltered = asDataValue(async) ?? [];
@@ -1139,7 +1141,8 @@ export function HomeScreen() {
         // Only the cards near the screen are mounted.
         initialNumToRender={2}
         maxToRenderPerBatch={2}
-        windowSize={5}
+        updateCellsBatchingPeriod={30}
+        windowSize={7}
         removeClippedSubviews={false}
         alwaysBounceVertical
         refreshControl={refreshControl as any}
@@ -1152,6 +1155,7 @@ export function HomeScreen() {
             const y = e.nativeEvent.contentOffset.y;
             setScrolledRef.current(y > insets.top);
             trackNav(y);
+            notePageScroll();
           },
         })}
         ListHeaderComponent={
@@ -1233,10 +1237,10 @@ export function HomeScreen() {
   );
 }
 
-const restaurantKey = (r: RestaurantModel, index: number) => `${r.id}_${index}`;
-const renderRestaurant = ({ item, index }: { item: RestaurantModel; index: number }) => (
-  <RestaurantCard restaurant={item} index={index} />
-);
+// By restaurant only: with the position in the key, a list that came back in a
+// new order rebuilt every card in the middle of a scroll.
+const restaurantKey = (r: RestaurantModel) => r.id;
+const renderRestaurant = ({ item }: { item: RestaurantModel }) => <RestaurantCard restaurant={item} />;
 
 /** Status bar icons, and once the hero scrolls away a backing so content does not run under them. */
 function HomeStatusChrome({

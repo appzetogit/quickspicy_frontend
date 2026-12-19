@@ -10,7 +10,6 @@ import {
   FlatList,
   Pressable,
   View,
-  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type StyleProp,
@@ -22,7 +21,6 @@ import ReAnimated, {
   interpolate,
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -53,15 +51,23 @@ function boxShadow(color: string, blur: number, dx: number, dy: number): ViewSty
   };
 }
 
+let lastPageScroll = 0;
+/** The list holding the cards calls this on every scroll event: see [useWhenVisible]. */
+export function notePageScroll() {
+  lastPageScroll = Date.now();
+}
+
 /**
  * Runs [advance] only when [view] is on the screen in front of the customer.
  * Every card used to animate all the time, even under another page, which kept
- * the app too busy to answer a tap or the back button.
+ * the app too busy to answer a tap or the back button. Nothing advances while
+ * the page is being scrolled either.
  */
 function useWhenVisible(view: React.RefObject<View>) {
   const navigation = useContext(NavigationContext);
   return useCallback(
     (advance: () => void) => {
+      if (Date.now() - lastPageScroll < 400) return;
       if (navigation != null && !navigation.isFocused()) return;
       view.current?.measureInWindow((_x, y, _width, height) => {
         if (height > 0 && y + height > 0 && y < Dimensions.get('window').height) advance();
@@ -73,10 +79,9 @@ function useWhenVisible(view: React.RefObject<View>) {
 
 export interface RestaurantCardProps {
   restaurant: RestaurantModel;
-  index?: number;
 }
 
-export const RestaurantCard = memo(function RestaurantCard({ restaurant, index = 0 }: RestaurantCardProps) {
+export const RestaurantCard = memo(function RestaurantCard({ restaurant }: RestaurantCardProps) {
   const theme = useAppTheme();
   const palette = usePalette();
   const isDark = theme.isDark;
@@ -173,54 +178,21 @@ export const RestaurantCard = memo(function RestaurantCard({ restaurant, index =
   }
 
   return (
-    <EntranceAnimationWrapper index={index}>
-      <Pressable
-        disabled={!isOpen}
-        onPress={
-          isOpen
-            ? () => {
-                Haptics.light();
-                void router.push(RouteNames.restaurantDetail, restaurant);
-              }
-            : undefined
-        }
-      >
-        {cardWidget}
-      </Pressable>
-    </EntranceAnimationWrapper>
+    <Pressable
+      disabled={!isOpen}
+      onPress={
+        isOpen
+          ? () => {
+              Haptics.light();
+              void router.push(RouteNames.restaurantDetail, restaurant);
+            }
+          : undefined
+      }
+    >
+      {cardWidget}
+    </Pressable>
   );
 });
-
-// ---------------------------------------------------------------------------
-// Entrance animation: fade 0→1, scale 0.97→1, slide up from 25% of own height,
-// 500ms easeOutCubic, staggered by (index % 6) * 60ms.
-// ---------------------------------------------------------------------------
-
-function EntranceAnimationWrapper({ index, children }: { index: number; children: React.ReactNode }) {
-  const t = useSharedValue(0);
-  const height = useSharedValue(0);
-
-  useEffect(() => {
-    const delayMs = (index % 6) * 60;
-    const anim = withTiming(1, { duration: 500, easing: Easing.out(Easing.cubic) });
-    t.value = delayMs > 0 ? withDelay(delayMs, anim) : anim;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const style = useAnimatedStyle(() => ({
-    opacity: t.value,
-    transform: [
-      { translateY: (1 - t.value) * 0.25 * height.value },
-      { scale: 0.97 + 0.03 * t.value },
-    ],
-  }));
-
-  return (
-    <ReAnimated.View style={style} onLayout={(e: LayoutChangeEvent) => (height.value = e.nativeEvent.layout.height)}>
-      {children}
-    </ReAnimated.View>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // _RestaurantInfo
@@ -575,7 +547,9 @@ function MediaCarousel({
   const palette = usePalette();
   const ref = useProviderRef();
   const [currentPage, setCurrentPage] = useState(0);
-  const [pageWidth, setPageWidth] = useState(0);
+  // The card's width is known up front, so its photo is there from the first
+  // frame instead of after a second drawing pass.
+  const [pageWidth, setPageWidth] = useState(() => Dimensions.get('window').width - 2 * w(12) - 2);
 
   const viewRef = useRef<View>(null);
   const whenVisible = useWhenVisible(viewRef);
@@ -616,8 +590,6 @@ function MediaCarousel({
         timerRef.current = undefined;
         return;
       }
-      // RN: Flutter skipped the slide while the parent list was scrolling;
-      // there is no ancestor-scroll query in RN, so the slide always runs.
       whenVisible(() => {
         if (interactingRef.current || slideCountRef.current <= 1) return;
         const nextPage = (currentPageRef.current + 1) % slideCountRef.current;
@@ -691,7 +663,10 @@ function MediaCarousel({
   const opensLabel = restaurant?.opensLabel ?? '';
 
   return (
-    <View ref={viewRef} collapsable={false} style={{ height: h(205) }} onLayout={(e) => setPageWidth(e.nativeEvent.layout.width)}>
+    <View ref={viewRef} collapsable={false} style={{ height: h(205) }} onLayout={(e) => {
+      const next = e.nativeEvent.layout.width;
+      if (Math.abs(next - pageWidth) >= 1) setPageWidth(next);
+    }}>
       {/* 1. Cover / food image slides carousel */}
       <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
         {slideCount === 0 ? (
