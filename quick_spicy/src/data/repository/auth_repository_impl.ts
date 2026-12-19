@@ -122,10 +122,19 @@ export class AuthRepositoryImpl implements AuthRepository {
     if (!(await this._tokens.hasSession)) {
       return ApiResponse.success<UserModel | null>(null);
     }
-    try {
-      const json = await this._remote.getProfileJson();
+    const saved = await this._savedProfile();
+    const fresh = this._remote.getProfileJson().then(async (json) => {
       await this._tokens.saveProfile(JSON.stringify(json));
-      return ApiResponse.success<UserModel | null>(UserModel.fromJson(json));
+      return UserModel.fromJson(json);
+    });
+    try {
+      // On a dead connection this took the full 30s timeout behind the splash.
+      // With a saved profile, three seconds is enough; if the server then says
+      // the session is over, the network layer signs the customer out.
+      const late = new Promise<null>((r) => setTimeout(() => r(null), 3000));
+      const user = saved == null ? await fresh : await Promise.race([fresh, late]);
+      if (user == null) fresh.catch(() => {});
+      return ApiResponse.success<UserModel | null>(user ?? saved);
     } catch (f) {
       if (f instanceof AuthFailure) {
         // Refresh already failed and the server rejected the session.
@@ -134,15 +143,18 @@ export class AuthRepositoryImpl implements AuthRepository {
       }
       // Offline, timed out, or the server is having a bad moment — none of
       // which says anything about the session. Keep it.
-      const cached = await this._tokens.profile;
-      if (cached != null) {
-        try {
-          return ApiResponse.success<UserModel | null>(UserModel.fromJson(JSON.parse(cached) as Record<string, any>));
-        } catch (_) {}
-      }
-      // Nothing cached yet (first launch on this build): the tokens stay, so the
+      // Nothing saved yet (first launch on this build): the tokens stay, so the
       // next launch with a connection opens straight in.
-      return ApiResponse.success<UserModel | null>(null);
+      return ApiResponse.success<UserModel | null>(saved);
+    }
+  }
+
+  private async _savedProfile(): Promise<UserModel | null> {
+    try {
+      const cached = await this._tokens.profile;
+      return cached == null ? null : UserModel.fromJson(JSON.parse(cached) as Record<string, any>);
+    } catch (_) {
+      return null;
     }
   }
 

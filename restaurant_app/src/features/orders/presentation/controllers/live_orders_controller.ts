@@ -30,6 +30,9 @@ export class LiveOrdersController extends AsyncNotifier<OrderModel[]> {
   /// still in progress, so an idle kitchen makes no requests.
   private poll: ReturnType<typeof setInterval> | null = null;
   private static readonly pollEvery = 15000;
+  /// With nothing in progress, every 4th tick: a new order must still show up
+  /// when both the socket and the push fail.
+  private idleTicks = 0;
 
   async build(): Promise<OrderModel[]> {
     await this.wireSocket();
@@ -38,7 +41,7 @@ export class LiveOrdersController extends AsyncNotifier<OrderModel[]> {
       let last: AppStateStatus = AppState.currentState;
       this.lifecycleListener = AppState.addEventListener('change', (next) => {
         if (next === 'active' && last !== 'active') {
-          void this.refresh().then(() => this.alertPending(this.state.value ?? []));
+          void this.refresh({ askAgain: true });
         }
         last = next;
       });
@@ -51,7 +54,7 @@ export class LiveOrdersController extends AsyncNotifier<OrderModel[]> {
       this.poll = null;
     });
     const orders = await this.ref.read(orderRepositoryProvider).listCurrent();
-    setTimeout(() => this.alertPending(orders), 0);
+    setTimeout(() => this.alertPending(orders, { askAgain: true }), 0);
     return orders;
   }
 
@@ -59,27 +62,33 @@ export class LiveOrdersController extends AsyncNotifier<OrderModel[]> {
    * An order still waiting for the restaurant's answer rings and opens its
    * dialog when the app is opened or brought back — the push that should have
    * announced it may never have arrived (app closed, FCM delayed), and a
-   * silent row in the list is easy to miss. Only on launch and resume, not on
-   * every refresh; the handoff skips orders already answered or showing.
+   * silent row in the list is easy to miss. Every waiting order is asked
+   * about, one after the other. A background refresh asks only about orders
+   * not shown yet; the handoff skips those already answered or showing.
    */
-  private alertPending(orders: OrderModel[]): void {
+  private alertPending(orders: OrderModel[], { askAgain = false }: { askAgain?: boolean } = {}): void {
     if (AppState.currentState !== 'active') return;
-    const waiting = orders.find((o) => o.orderStatus === 'created');
-    if (waiting == null) return;
-    console.log(`[NEW_ORDER] ${waiting.id} awaiting acceptance on open — raising its dialog`);
-    void this.ref.read(incomingOrderHandoffProvider.notifier).showById(waiting.id, { fromLiveEvent: true });
+    const handoff = this.ref.read(incomingOrderHandoffProvider.notifier);
+    for (const waiting of orders) {
+      if (waiting.orderStatus !== 'created') continue;
+      if (!askAgain && handoff.hasRaised(waiting.id)) continue;
+      console.log(`[NEW_ORDER] ${waiting.id} awaiting acceptance — raising its dialog`);
+      void handoff.showById(waiting.id, { fromLiveEvent: true });
+    }
   }
 
   private static readonly finished = new Set(['delivered', 'completed']);
 
   private async pollIfActive(): Promise<void> {
     const orders = this.state.value;
-    if (orders == null) return;
-    const inProgress = orders.some((o) => !o.isCancelled && !LiveOrdersController.finished.has(o.orderStatus));
-    if (!inProgress) return;
+    const inProgress = (orders ?? []).some((o) => !o.isCancelled && !LiveOrdersController.finished.has(o.orderStatus));
+    if (!inProgress) {
+      if (AppState.currentState !== 'active' || this.idleTicks++ % 4 !== 3) return;
+    }
     try {
       const fresh = await this.ref.read(orderRepositoryProvider).listCurrent();
       this.state = new AsyncData(fresh);
+      this.alertPending(fresh);
     } catch {
       // A failed background poll keeps the last good list on screen rather
       // than replacing the whole Orders tab with an error.
@@ -131,8 +140,9 @@ export class LiveOrdersController extends AsyncNotifier<OrderModel[]> {
     });
   }
 
-  async refresh(): Promise<void> {
+  async refresh({ askAgain = false }: { askAgain?: boolean } = {}): Promise<void> {
     this.state = await AsyncValue.guard(() => this.ref.read(orderRepositoryProvider).listCurrent());
+    this.alertPending(this.state.value ?? [], { askAgain });
   }
 
   async updateStatus(

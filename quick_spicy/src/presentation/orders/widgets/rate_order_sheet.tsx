@@ -78,7 +78,7 @@ function RateOrderSheetBody({ order }: { order: OrderModel }) {
 
   /** Whether this sheet still has a restaurant / a partner to rate. */
   const canRateRestaurant = !order.hasRatedRestaurant;
-  const canRateDelivery = !order.hasRatedDelivery && (order.deliveryPartner != null || order.isDelivered);
+  const canRateDelivery = !order.hasRatedDelivery && (order.deliveryPartner?.id ?? '').length > 0;
 
   /** Every side on show has to be scored, and at least one has to be on show. */
   const canSubmit =

@@ -1,5 +1,7 @@
 import { FutureProvider, Notifier, NotifierProvider } from '../../../core/state/riverpod';
-import { Failure } from '../../../core/error/failures';
+import { Failure, NetworkFailure, ServerFailure, TimeoutFailure } from '../../../core/error/failures';
+import type { CartItemModel } from '../../../data/models/cart_item_model';
+import type { OrderModel } from '../../../data/models/order_model';
 import type { DeliveryFeeBand, OrderCalculation, OrderPricing } from '../../../data/models/order_pricing';
 import type { TipConfig } from '../../../data/models/tip_config';
 import { orderRemoteDataSourceProvider } from '../../../di/order_providers';
@@ -107,6 +109,29 @@ export class CheckoutState {
   }
 }
 
+/** The request went out but no answer came back, so its result is unknown. */
+export function replyLost(f: unknown): boolean {
+  return f instanceof TimeoutFailure || f instanceof NetworkFailure || (f instanceof ServerFailure && (f.statusCode ?? 0) >= 502);
+}
+
+/** Whether [o] is the order this cart was just sent as. A minute of slack for the phone's clock. */
+export function isSameOrder(
+  o: Pick<OrderModel, 'createdAt' | 'isActive' | 'restaurantId' | 'paymentMethod' | 'items'>,
+  items: { food: { id: string; restaurantId: string }; quantity: number }[],
+  paymentMethod: string,
+  sentAt: number,
+): boolean {
+  const key = (lines: [string, number][]) => lines.map(([id, q]) => `${id}x${q}`).sort().join(',');
+  return (
+    o.createdAt != null &&
+    o.createdAt.getTime() > sentAt - 60000 &&
+    o.isActive &&
+    o.restaurantId === items[0]?.food.restaurantId &&
+    o.paymentMethod === paymentMethod &&
+    key(o.items.map((i) => [i.itemId, i.quantity])) === key(items.map((i) => [i.food.id, i.quantity]))
+  );
+}
+
 /** Dart records compare by value: `previous != next` on ({lat, lng})?. */
 function samePoint(a: { lat: number; lng: number } | null | undefined, b: { lat: number; lng: number } | null | undefined) {
   if (a == null || b == null) return a == b;
@@ -199,6 +224,8 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
   /// the total and the error flashed in turn.
   private recalculateSoon(): void {
     if (this.soon != null) clearTimeout(this.soon);
+    // Marked at once: the bill on screen is already out of date.
+    if (!this.state.isCalculating) this.state = this.state.copyWith({ isCalculating: true });
     this.soon = setTimeout(() => void this.recalculate(), 150);
   }
 
@@ -316,6 +343,7 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
     const pricing = this.state.pricing;
 
     if (cart.items.length === 0) return { result: null, error: 'Your cart is empty.' };
+    if (this.state.isCalculating) return { result: null, error: 'Your bill is being updated. Please try again in a moment.' };
     if (pricing == null) {
       return { result: null, error: this.state.error ?? 'Bill not ready. Please try again.' };
     }
@@ -323,6 +351,7 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
       return { result: null, error: 'Item prices changed. Please review before ordering.' };
     }
 
+    const sentAt = Date.now();
     try {
       const result: Record<string, any> = await this.ref.read(orderRemoteDataSourceProvider).placeOrder({
         items: cart.items,
@@ -345,6 +374,16 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
       });
       return { result, error: null };
     } catch (f) {
+      if (replyLost(f)) {
+        // No reply is not a refusal: the order may well have gone through.
+        // Saying "try again" here made customers pay for a second one.
+        const found = paymentMethod === 'razorpay' ? null : await this.findPlacedOrder(cart.items, paymentMethod, sentAt);
+        if (found != null) return { result: { order: { _id: found.id } }, error: null };
+        return {
+          result: null,
+          error: 'The connection dropped, so we could not confirm your order. Please check My Orders before trying again.',
+        };
+      }
       if (f instanceof Failure) {
         // The server re-prices on submit, so a refusal here usually means the
         // bill moved under the customer — a coupon's hours ended, or its last
@@ -355,6 +394,21 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
       }
       return { result: null, error: 'Could not place your order. Please try again.' };
     }
+  }
+
+  /// The order a lost reply was about, if the server did make it.
+  private async findPlacedOrder(items: CartItemModel[], paymentMethod: string, sentAt: number): Promise<OrderModel | null> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 2500));
+      try {
+        const { orders } = await this.ref.read(orderRemoteDataSourceProvider).getOrderModels({ page: 1, limit: 5 });
+        const match = orders.find((o) => isSameOrder(o, items, paymentMethod, sentAt));
+        if (match != null) return match;
+      } catch (_) {
+        // Still offline: the customer is told to check My Orders.
+      }
+    }
+    return null;
   }
 
   /// Places the order and drives payment to completion in one call.

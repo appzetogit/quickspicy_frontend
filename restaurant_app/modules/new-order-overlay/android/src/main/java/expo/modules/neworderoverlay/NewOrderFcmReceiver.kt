@@ -97,7 +97,8 @@ class NewOrderFcmReceiver : BroadcastReceiver() {
     private fun clearTrayCopy(context: Context, data: Map<String, String>) {
         val orderId = orderIdOf(data) ?: return
         Handler(Looper.getMainLooper()).postDelayed(
-            { NewOrderNotifier.cancel(context, orderId) },
+            // A newer order may have sent this one back to the tray meanwhile.
+            { if (!NewOrderOverlay.wasDisplaced(orderId)) NewOrderNotifier.cancel(context, orderId) },
             TRAY_CANCEL_DELAY_MS,
         )
     }

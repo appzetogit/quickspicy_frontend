@@ -67,6 +67,14 @@ object NewOrderOverlay {
      */
     private var showingOrderId: String? = null
 
+    /** The push behind the card on screen, to fall back to a notification. */
+    private var showingData: Map<String, String>? = null
+
+    /** Orders a newer one pushed back to the tray, where their copy must stay. Main thread only. */
+    private val displacedIds = mutableSetOf<String>()
+
+    fun wasDisplaced(orderId: String): Boolean = orderId in displacedIds
+
     /**
      * Preparation time the kitchen has dialled in on this card, in minutes.
      *
@@ -105,8 +113,17 @@ object NewOrderOverlay {
                     view?.let { bind(context, it, data, orderId) }
                     return@post
                 }
+                // Another order still waiting for its answer gives way to this
+                // one: it goes back to the tray rather than vanishing unseen.
+                val displaced = if (view != null) showingData else null
                 dismissInternal()
+                displaced?.let {
+                    displacedIds.add(it.firstNonEmpty("orderMongoId", "_id", "orderId"))
+                    NewOrderNotifier.post(context, it)
+                }
+                displacedIds.remove(orderId)
                 showingOrderId = orderId
+                showingData = data
                 // A different order gets a fresh estimate; the seed happens in
                 // bind() from that order's own push.
                 chosenPrepMinutes = 0
@@ -497,6 +514,7 @@ object NewOrderOverlay {
         view = null
         windowManager = null
         showingOrderId = null
+        showingData = null
         if (current != null && wm != null) {
             try {
                 wm.removeView(current)

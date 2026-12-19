@@ -303,7 +303,7 @@ export function IncomingOrderCard({ order, secondsLeft, totalSeconds, onAccept, 
                 <Text style={{ fontSize: 8.5, fontWeight: '500', color: _subtitleColor }}>Order Value</Text>
                 <View style={{ height: 4 }} />
                 <Text style={{ fontSize: 11, fontWeight: '800', color: _tealPrimary }}>
-                  {collectCash && orderTotal > 0 ? `₹${orderTotal.toFixed(2)}` : '₹0.00'}
+                  {collectCash && orderTotal > 0 ? `₹${order.cashToCollect.toFixed(2)}` : '₹0.00'}
                 </Text>
                 <Text style={{ fontSize: 8.5, fontWeight: '500', color: _subtitleColor }}>
                   {collectCash ? 'Collect Cash' : 'Prepaid'}

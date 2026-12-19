@@ -277,7 +277,8 @@ export class OrderRemoteDataSource {
         auth: false,
         cacheTtl: ApiClient.keepForOffline,
       });
-      const config = data['data'];
+      // The client already unwraps `data`; reading it twice found nothing, so the admin's tip settings never applied.
+      const config = isMap(data?.['data']) ? data['data'] : data;
       return isMap(config) ? TipConfig.fromJson(config) : TipConfig.fallback();
     } catch (_) {
       return TipConfig.fallback();

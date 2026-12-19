@@ -5,6 +5,9 @@ import { NewOrderOverlayBridge } from '../../../../core/services/new_order_overl
 import { liveOrdersControllerProvider } from './live_orders_controller';
 import { showIncomingOrderDialog } from '../views/incoming_order_dialog';
 import { RejectionReasonSheet } from '../widgets/rejection_reason_sheet';
+import { ApiException } from '../../../../core/network/api_exception';
+import { AppColors } from '../../../../config/theme/app_colors';
+import { showSnackBar } from '../../../../ui/overlay';
 
 function log(message: string) {
   console.log(`[NEW_ORDER] ${message}`);
@@ -39,6 +42,61 @@ export class IncomingOrderHandoff extends Notifier<void> {
   }
   unregisterDialog(orderId: string): void {
     this.openDialogs.delete(orderId);
+  }
+
+  /// Orders whose dialog has been opened this session, so a background refresh
+  /// asks about each waiting order once. Opening the app asks again.
+  private readonly raised = new Set<string>();
+  hasRaised(orderId: string): boolean {
+    return this.raised.has(orderId);
+  }
+
+  /// One dialog at a time, the rest in line. A second order arriving while the
+  /// first was on screen used to be dropped, and timed out unseen.
+  private readonly dialogQueue: string[] = [];
+  private dialogOnScreen: string | null = null;
+
+  private async runDialogs(orderId: string): Promise<void> {
+    if (this.dialogOnScreen === orderId || this.dialogQueue.includes(orderId)) return;
+    this.raised.add(orderId);
+    this.dialogQueue.push(orderId);
+    if (this.dialogOnScreen != null) {
+      log(`${orderId} waits behind ${this.dialogOnScreen}`);
+      return;
+    }
+    while (this.dialogQueue.length > 0) {
+      const next = this.dialogQueue.shift()!;
+      if (this.resolved.has(next) || this.answering.has(next)) continue;
+      this.dialogOnScreen = next;
+      try {
+        await showIncomingOrderDialog({ orderId: next });
+        // The closing dialog stops the ring as it unmounts; the next one must
+        // start ringing after that, not before.
+        if (this.dialogQueue.length > 0) await new Promise((r) => setTimeout(r, 500));
+      } catch (e) {
+        log(`dialog for ${next} failed: ${e}`);
+      } finally {
+        this.dialogOnScreen = null;
+      }
+    }
+  }
+
+  /// An answer given on the card that the server never took. It used to fail
+  /// without a word and block every later alert for the order, so a restaurant
+  /// believed it had accepted an order that then timed out.
+  private async answerFailed(orderId: string, what: string, e: unknown): Promise<void> {
+    log(`${what} from overlay failed for ${orderId}: ${e}`);
+    this.resolved.delete(orderId);
+    this.answering.delete(orderId);
+    this.raised.delete(orderId);
+    await this.ref.read(liveOrdersControllerProvider.notifier).refresh();
+    if (!(await this.whenNavigatorReady())) return;
+    showSnackBar({
+      message: e instanceof ApiException ? e.message : `Could not ${what} the order. Please try again.`,
+      backgroundColor: AppColors.error,
+    });
+    const order = this.ref.read(liveOrdersControllerProvider).value?.find((o) => o.id === orderId);
+    if (order?.orderStatus === 'created') await this.showById(orderId);
   }
 
   build(): void {}
@@ -131,8 +189,7 @@ export class IncomingOrderHandoff extends Notifier<void> {
           .updateStatus(orderId, 'cancelled_by_restaurant', { note: reason });
         log(`rejected ${orderId}: ${reason}`);
       } catch (e) {
-        log(`reject from overlay failed for ${orderId}: ${e}`);
-        void this.ref.read(liveOrdersControllerProvider.notifier).refresh();
+        await this.answerFailed(orderId, 'reject', e);
       }
       return;
     }
@@ -146,6 +203,7 @@ export class IncomingOrderHandoff extends Notifier<void> {
     if (autoAccept) {
       log(`accepting ${orderId} from the overlay — skipping the dialog`);
       this.resolve(orderId);
+      let failure: unknown = null;
       // Deliberately NOT behind the navigator wait below: the accept is a race
       // against the acceptance deadline and against another cancellation, and
       // it does not need a screen to succeed.
@@ -154,17 +212,16 @@ export class IncomingOrderHandoff extends Notifier<void> {
           .read(liveOrdersControllerProvider.notifier)
           .updateStatus(orderId, 'confirmed', { packingMinutes: prepMinutes });
       } catch (e) {
-        // Almost always "the order was cancelled or expired first". Refreshing
-        // the list is what puts the restaurant back on solid ground rather
-        // than staring at an order that never started.
-        log(`accept from overlay failed for ${orderId}: ${e}`);
-        void this.ref.read(liveOrdersControllerProvider.notifier).refresh();
+        failure = e ?? new Error('unknown');
       }
       // Home, where the accepted order now sits at the top of the live
       // orders; its eye button opens the details when the kitchen wants them.
       if (await this.whenNavigatorReady()) {
         router.go('/orders');
       }
+      // The order was cancelled first, or the network dropped: say so, and ask
+      // again if it is still waiting.
+      if (failure != null) await this.answerFailed(orderId, 'accept', failure);
       return;
     }
 
@@ -180,7 +237,7 @@ export class IncomingOrderHandoff extends Notifier<void> {
       log(`DROPPED ${orderId}: resolved while waiting for the navigator`);
       return;
     }
-    await showIncomingOrderDialog({ orderId });
+    await this.runDialogs(orderId);
   }
 
   /// The navigator once the app is past the splash.
@@ -214,6 +271,7 @@ export class IncomingOrderHandoff extends Notifier<void> {
         await this.ref.read(liveOrdersControllerProvider.notifier).updateStatus(orderId, 'cancelled_by_restaurant');
       } catch (e) {
         log(`rejection flush failed for ${orderId}: ${e}`);
+        this.resolved.delete(orderId);
       }
     }
   }

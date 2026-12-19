@@ -17,6 +17,7 @@ import { useAppRefreshControl } from '../../common_widgets/app_refresh_indicator
 import { AppSnackbar } from '../../common_widgets/app_snackbar';
 import { tipConfigProvider } from '../../checkout/viewmodels/checkout_viewmodel';
 import { RouteNames } from '../../navigation/route_names';
+import { RateOrderSheet } from '../widgets/rate_order_sheet';
 import { walletViewModelProvider } from '../../wallet/viewmodels/wallet_viewmodel';
 import { orderDetailProvider, ordersViewModelProvider } from '../viewmodels/orders_viewmodel';
 import { PreviousConversationsCard } from '../widgets/previous_conversations_card';
@@ -111,6 +112,11 @@ export function OrderDeliveredScreen({ orderId }: OrderDeliveredScreenProps) {
   };
   const refreshControl = useAppRefreshControl(refreshOrder);
 
+  const rateFood = async (order: OrderModel) => {
+    const rated = await RateOrderSheet.show(order);
+    if (rated && mounted.current) void refreshOrder();
+  };
+
   const [reordering, setReordering] = useState(false);
   const handleReorder = async (order: OrderModel) => {
     if (reordering) return;
@@ -182,6 +188,9 @@ export function OrderDeliveredScreen({ orderId }: OrderDeliveredScreenProps) {
 
           const partnerName =
             (order.deliveryPartner?.name.length ?? 0) > 0 ? order.deliveryPartner!.name : 'Delivery partner';
+          // Staff closed the order by hand: there is no rider to rate or tip,
+          // and the server refuses both.
+          const hasPartner = (order.deliveryPartner?.id ?? '').length > 0;
 
           return (
             <View style={{ flex: 1 }}>
@@ -199,23 +208,40 @@ export function OrderDeliveredScreen({ orderId }: OrderDeliveredScreenProps) {
                 alwaysBounceVertical
               >
                 {/* FLOATING RATING CARD BELOW HEADER */}
-                <View style={{ transform: [{ translateY: -h(18) }] }}>
-                  <View style={{ paddingHorizontal: w(16) }}>
-                    <DeliveryRatingCard
-                      order={order}
-                      partnerName={partnerName}
-                      deliveryRating={deliveryRating > 0 ? deliveryRating : Math.trunc(order.deliveryRating)}
-                      onRate={(rating) => void submitDeliveryRating(rating, order)}
-                    />
+                {hasPartner && (
+                  <View style={{ transform: [{ translateY: -h(18) }] }}>
+                    <View style={{ paddingHorizontal: w(16) }}>
+                      <DeliveryRatingCard
+                        order={order}
+                        partnerName={partnerName}
+                        deliveryRating={deliveryRating > 0 ? deliveryRating : Math.trunc(order.deliveryRating)}
+                        onRate={(rating) => void submitDeliveryRating(rating, order)}
+                      />
+                    </View>
                   </View>
-                </View>
+                )}
 
                 {/* BODY CONTENT */}
-                <View style={{ paddingLeft: w(16), paddingTop: h(0), paddingRight: w(16), paddingBottom: h(40) }}>
+                <View style={{ paddingLeft: w(16), paddingTop: hasPartner ? h(0) : h(16), paddingRight: w(16), paddingBottom: h(40) }}>
                   {/* TIP YOUR DELIVERY PARTNER */}
-                  <TipDeliveryPartnerCard order={order} />
+                  {hasPartner && (
+                    <>
+                      <TipDeliveryPartnerCard order={order} />
+                      <View style={{ height: h(16) }} />
+                    </>
+                  )}
 
-                  <View style={{ height: h(16) }} />
+                  {!hasPartner && !order.hasRatedRestaurant && (
+                    <>
+                      <Pressable
+                        onPress={() => void rateFood(order)}
+                        style={{ height: 48, borderRadius: 14, backgroundColor: AppColors.primary, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: Colors.white }}>Rate your food</Text>
+                      </Pressable>
+                      <View style={{ height: h(16) }} />
+                    </>
+                  )}
 
                   {/* ORDER SUMMARY DOTTED HEADER */}
                   <OrderSummaryDottedHeader />

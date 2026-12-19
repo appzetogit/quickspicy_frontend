@@ -13,6 +13,7 @@ import { Text } from '../../../ui/Text';
 import { router } from '../../../ui/router';
 import { AppColors, Colors, usePalette, withAlpha } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
+import { authViewModelProvider } from '../../auth/viewmodels/auth_viewmodel';
 import { addFoodToCart } from '../../cart/utils/cart_restaurant_guard';
 import { cartViewModelProvider } from '../../cart/viewmodels/cart_viewmodel';
 import { FloatingViewCartBar } from '../../cart/widgets/floating_view_cart_bar';
@@ -64,6 +65,8 @@ interface ReorderStore {
 
 /** The customer's delivered orders grouped by store, most recent store first. */
 export const reorderStoresProvider = FutureProvider<ReorderStore[]>(async (ref) => {
+  // Per account: another customer signing in must not see this list.
+  ref.watch(authViewModelProvider.select((s) => s.value?.id ?? null));
   const here = UserLocation.discoveryPoint;
   const data = await ref.watch(apiClientProvider).get<Record<string, any>>(ApiPaths.reorder, {
     query: { lat: here?.lat, lng: here?.lng, limit: 30 },

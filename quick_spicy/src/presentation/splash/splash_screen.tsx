@@ -72,7 +72,7 @@ export function SplashScreen() {
     // Awaited rather than read: the session restore is still in flight on a
     // cold start, and reading it now would report "signed out" for a customer
     // who has a perfectly good saved session.
-    const user = await ref.read(authViewModelProvider.future);
+    const user = await ref.read(authViewModelProvider.future).catch(() => null);
     if (!mountedRef.current) return;
     router.go(user == null ? RouteNames.login : RouteNames.home);
   };

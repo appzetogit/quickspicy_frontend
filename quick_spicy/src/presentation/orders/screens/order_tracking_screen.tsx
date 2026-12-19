@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
 import { useListen, useProviderRef, useWatch } from '../../../core/state/riverpod';
 import { dialIndian } from '../../../core/utils/indian_phone';
 import { Haptics } from '../../../core/utils/haptics';
@@ -118,15 +119,25 @@ export function OrderTrackingScreen({ orderId, isNewOrder = false }: OrderTracki
     mounted.current = true;
     // Opens the socket tracking room, fetches the order + route, and starts
     // the rider position stream. Deferred so it runs after the first frame.
-    const raf = requestAnimationFrame(() => {
-      void ref.read(orderTrackingProvider.notifier).start(orderId);
-    });
     return () => {
       mounted.current = false;
-      cancelAnimationFrame(raf);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // On every return to this page, not once: another order may have been
+  // tracked in between. Nothing happens when this one is still live.
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!focused) return;
+    const raf = requestAnimationFrame(() => {
+      const now = ref.read(orderTrackingProvider).order;
+      const ours = now != null && (now.id === orderId || now.orderNumber === orderId);
+      if (ours && !now.isActive) return;
+      void ref.read(orderTrackingProvider.notifier).start(orderId);
+    });
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focused, orderId]);
 
   const t = useWatch(orderTrackingProvider);
   // The provider outlives this screen: until start() reloads it, it still
@@ -159,7 +170,9 @@ export function OrderTrackingScreen({ orderId, isNewOrder = false }: OrderTracki
   );
 
   const refreshControl = useAppRefreshControl(async () => {
-    await ref.read(orderTrackingProvider.notifier).refresh();
+    const tracking = ref.read(orderTrackingProvider.notifier);
+    if (ref.read(orderTrackingProvider).order == null) await tracking.start(orderId);
+    await tracking.refresh();
   });
 
   // A just-placed order goes back to the order list, never the checkout.
@@ -203,6 +216,14 @@ export function OrderTrackingScreen({ orderId, isNewOrder = false }: OrderTracki
         scrollEnabled={!mapTouched}
       >
         <View style={{ height: 12 }} />
+
+        {order == null && t.error != null && (
+          <View style={{ marginBottom: 12, padding: 12, borderRadius: 12, backgroundColor: palette.bg('#FEF2F2') }}>
+            <Text style={{ fontSize: 12.5, fontWeight: '600', color: palette.fg('#B91C1C') }}>
+              {`Could not load this order. ${t.error}`}
+            </Text>
+          </View>
+        )}
 
         {/* Live map first and large: what the customer opens this page for. */}
         <View

@@ -32,7 +32,9 @@ import { useIsDarkMode } from './presentation/branding/app_theme';
 import { AppNavigator, goRouterProvider } from './core/router/app_router';
 import { CashLimitError } from './core/error/result';
 import { showCashLimitSheet } from './features/pocket/presentation/widgets/cash_limit_sheet';
-import { cashLimitBlockProvider } from './features/profile/application/availability_controller';
+import { availabilityControllerProvider, cashLimitBlockProvider } from './features/profile/application/availability_controller';
+import { authControllerProvider } from './features/auth/application/auth_controller';
+import { AuthAuthenticated, type AuthState } from './features/auth/application/auth_state';
 import { ChatScreen } from './features/chat/presentation/screens/chat_screen';
 import messaging from '@react-native-firebase/messaging';
 import { fcmServiceProvider, firebaseMessagingBackgroundHandler } from './core/services/fcm_service';
@@ -178,9 +180,8 @@ export function QuickCommerceDeliveryApp() {
    * tapped, and any they rejected while the app was not running. */
   const _consumeOverlayHandoff = async () => {
     const controller = ref.read(incomingOrderControllerProvider.notifier);
-    void controller.flushOverlayRejections();
-
     const handoff = await NewOrderOverlayBridge.consumeLaunchOrder();
+    void controller.flushOverlayRejections({ except: handoff?.orderId });
     if (handoff == null || !mountedRef.current) return;
     await controller.showById(handoff.orderId, { autoAccept: handoff.autoAccept });
   };
@@ -241,6 +242,21 @@ export function QuickCommerceDeliveryApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // One rider's work must not outlive their session: signing out used to leave
+  // the GPS, the pings and the open trip running, and the next rider to sign in
+  // on this phone went online by themselves.
+  useListen(authControllerProvider, (prev: AuthState | undefined, next: AuthState) => {
+    const before = prev instanceof AuthAuthenticated ? prev.user.id : null;
+    const now = next instanceof AuthAuthenticated ? next.user.id : null;
+    if (before === now) return;
+    // refresh, not invalidate: that waits until a screen is watching, and the
+    // GPS would run on until then. Availability last, it starts the others.
+    ref.refresh(ordersControllerProvider);
+    ref.refresh(incomingOrderControllerProvider);
+    ref.refresh(pendingCustomerRatingControllerProvider);
+    ref.refresh(availabilityControllerProvider);
+  });
+
   useWatch(goRouterProvider);
   useListen(cashLimitBlockProvider, (prev: CashLimitError | null | undefined, next: CashLimitError | null) => {
     if (next != null && prev == null) _showCashLimit(next);
@@ -293,8 +309,10 @@ export function QuickCommerceDeliveryApp() {
 function _TripLayer() {
   const ordersState = useWatch(ordersControllerProvider);
   const showTrip = useWatch(activeTripVisibilityControllerProvider);
+  const signedIn = useWatch(authControllerProvider) instanceof AuthAuthenticated;
   const hasActiveOrder = ordersState instanceof OrdersLoaded && ordersState.currentOrder != null;
-  if (!hasActiveOrder) return null;
+  // Signed out, the trip must not sit on top of the login screen.
+  if (!hasActiveOrder || !signedIn) return null;
   const loaded = ordersState as OrdersLoaded;
   if (!showTrip) {
     return (
@@ -315,7 +333,8 @@ function _TripLayer() {
 
 function _IncomingOrderLayer() {
   const incomingOrder = useWatch(incomingOrderControllerProvider);
-  if (incomingOrder == null) return null;
+  const signedIn = useWatch(authControllerProvider) instanceof AuthAuthenticated;
+  if (incomingOrder == null || !signedIn) return null;
   return (
     <View style={StyleSheet.absoluteFill}>
       <IncomingOrderScreen
@@ -330,7 +349,8 @@ function _IncomingOrderLayer() {
 
 function _PendingRatingLayer() {
   const pendingRating = useWatch(pendingCustomerRatingControllerProvider);
-  if (pendingRating == null) return null;
+  const signedIn = useWatch(authControllerProvider) instanceof AuthAuthenticated;
+  if (pendingRating == null || !signedIn) return null;
   return (
     <View style={StyleSheet.absoluteFill}>
       <RateCustomerScreen key={pendingRating.id} order={pendingRating} />

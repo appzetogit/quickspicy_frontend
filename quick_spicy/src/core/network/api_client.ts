@@ -414,7 +414,13 @@ export class ApiClient {
       const newRefresh: string | null = _isMap(data)
         ? ((data['refreshToken'] as string | null | undefined) ?? null)
         : null;
-      if (access == null || access.length === 0) return _Refresh.rejected;
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        // A real refusal. Kept, the dead token was sent again and again.
+        await this._tokens.clear();
+        this.onSessionExpired?.();
+        return _Refresh.rejected;
+      }
+      if (access == null || access.length === 0) return _Refresh.unreachable;
       await this._tokens.save({ accessToken: access, refreshToken: newRefresh ?? refresh });
       this._log('token refreshed');
       return _Refresh.succeeded;

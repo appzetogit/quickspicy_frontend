@@ -1029,7 +1029,7 @@ export class OrderModel {
       couponDiscount: _money(pricing['discount'] ?? pricing['couponDiscount']),
       walletUsed: _money(pricing['walletUsed'] ?? pricing['walletDiscount']),
       rewardDiscount: _money(pricing['rewardDiscount']),
-      driverTip: _money(pricing['tip'] ?? pricing['driverTip'] ?? pricing['deliveryTip']),
+      driverTip: _money(pricing['tip'] ?? pricing['driverTip'] ?? pricing['deliveryTip'] ?? json['tipAmount']),
       currency: str(pricing['currency'] ?? 'INR'),
       paymentMethod: str(payment['method'] ?? ''),
       paymentStatus: str(payment['status'] ?? ''),

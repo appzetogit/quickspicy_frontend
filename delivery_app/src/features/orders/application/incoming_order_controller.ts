@@ -373,9 +373,15 @@ export class IncomingOrderController extends Notifier<DeliveryOrder | null> {
    * Reports rejections the partner made on the overlay while the app was not
    * running. Best effort — the server's dispatch timeout covers any that fail.
    */
-  async flushOverlayRejections(): Promise<void> {
+  async flushOverlayRejections({ except }: { except?: string | null } = {}): Promise<void> {
     const pending = await NewOrderOverlayBridge.takePendingRejections();
     for (const orderId of pending) {
+      // Answered again since: the rider just opened or accepted it, or already
+      // has it. A reject sent now would take that order off them.
+      if (orderId === except || this.state?.id === orderId || this.activeIds.has(orderId) || this.isActiveTrip(orderId)) {
+        offerLog(`dropped old overlay rejection for ${orderId}`);
+        continue;
+      }
       offerLog(`flushing overlay rejection for ${orderId}`);
       this.resolvedAt.set(orderId, new Date());
       await this.ref.read(ordersControllerProvider.notifier).rejectOrder(orderId);

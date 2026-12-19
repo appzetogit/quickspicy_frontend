@@ -217,13 +217,67 @@ export class LocationService {
     return this._freshFix;
   }
 
+  /** One at a time: a stop still running must not undo the start after it. */
+  private _taskQueue: Promise<unknown> = Promise.resolve();
+
   /**
-   * [ownForegroundService]: run expo-location's own foreground service (and its
-   * notification). Only needed when the app's RiderOnlineService could not
-   * start — otherwise that one already keeps tracking alive, and two services
-   * meant two "online" notifications.
+   * The background half of tracking: expo-location's foreground service, whose
+   * "You're online" notification is the one the rider sees. Without it every
+   * update stops when the app leaves the screen. Resolves false when Android
+   * refuses (it must be started with the app in front).
    */
-  startTracking({ ownForegroundService = true }: { ownForegroundService?: boolean } = {}): void {
+  startBackgroundTask(): Promise<boolean> {
+    const run = this._taskQueue.then(async () => {
+      try {
+        if (!this.isTracking) return false;
+        // Always, even when it says it is started: one restored after Android
+        // killed the app has no foreground service, and starting again adds it.
+        await Location.startLocationUpdatesAsync(LOCATION_TASK, {
+          accuracy: Location.Accuracy.High,
+          // By time, not distance: a rider waiting for an order does not move,
+          // and timers do not run in the background to ping for them.
+          distanceInterval: 0,
+          timeInterval: 5000,
+          pausesUpdatesAutomatically: false,
+          showsBackgroundLocationIndicator: true,
+          foregroundService: {
+            notificationTitle: "You're online",
+            notificationBody: 'Ready to receive new orders',
+            notificationColor: AppColors.primary,
+          },
+        });
+        return true;
+      } catch (e) {
+        console.log(`[LocationService] background location failed: ${e}`);
+        return false;
+      }
+    });
+    this._taskQueue = run;
+    return run;
+  }
+
+  /** Also clears one left over from a session the app was killed in. */
+  stopBackgroundTask(): Promise<unknown> {
+    this._taskQueue = this._taskQueue.then(async () => {
+      try {
+        // Tracking again since this was asked for: leave it running.
+        if (this.isTracking) return;
+        if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) {
+          await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+        }
+      } catch {
+        // Nothing was running.
+      }
+    });
+    return this._taskQueue;
+  }
+
+  /**
+   * Starts both halves: a plain watch while the app is in front, and the
+   * background task for when it is not. The caller starts the task
+   * ([startBackgroundTask]), to know whether Android allowed it.
+   */
+  startTracking(): void {
     if (this.isTracking) return;
 
     const onPosition = (pos: Position) => {
@@ -234,41 +288,21 @@ export class LocationService {
     let cancelled = false;
     let watch: Location.LocationSubscription | null = null;
 
-    if (ownForegroundService) {
-      _taskListeners.add(onPosition);
-      void Location.startLocationUpdatesAsync(LOCATION_TASK, {
-        accuracy: Location.Accuracy.High,
-        distanceInterval: 15,
-        timeInterval: 5000,
-        pausesUpdatesAutomatically: false,
-        showsBackgroundLocationIndicator: true,
-        foregroundService: {
-          notificationTitle: 'You are online',
-          notificationBody: 'Sharing your live location for deliveries',
-          notificationColor: AppColors.primary,
-        },
-      }).catch((e) => console.log(`[LocationService] startLocationUpdatesAsync failed: ${e}`));
-    } else {
-      void Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.High, distanceInterval: 15, timeInterval: 5000 },
-        (l) => onPosition(toPosition(l)),
-      )
-        .then((sub) => {
-          if (cancelled) sub.remove();
-          else watch = sub;
-        })
-        .catch((e) => console.log(`[LocationService] watchPositionAsync failed: ${e}`));
-    }
+    _taskListeners.add(onPosition);
+    void Location.watchPositionAsync(
+      { accuracy: Location.Accuracy.High, distanceInterval: 15, timeInterval: 5000 },
+      (l) => onPosition(toPosition(l)),
+    )
+      .then((sub) => {
+        if (cancelled) sub.remove();
+        else watch = sub;
+      })
+      .catch((e) => console.log(`[LocationService] watchPositionAsync failed: ${e}`));
 
     this._positionSubscription = {
       cancel: () => {
         cancelled = true;
-        if (ownForegroundService) {
-          _taskListeners.delete(onPosition);
-          void Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)
-            .then((started) => (started ? Location.stopLocationUpdatesAsync(LOCATION_TASK) : undefined))
-            .catch(() => {});
-        }
+        _taskListeners.delete(onPosition);
         watch?.remove();
         watch = null;
       },
@@ -278,6 +312,7 @@ export class LocationService {
   stopTracking(): void {
     this._positionSubscription?.cancel();
     this._positionSubscription = null;
+    void this.stopBackgroundTask();
   }
 
   dispose(): void {

@@ -105,7 +105,7 @@ export function FoodItemFormSheet({ existing }: FoodItemFormSheetProps) {
 
   const [name, setName] = useState(existing?.name ?? '');
   const [description, setDescription] = useState(existing?.description ?? '');
-  const [price, setPrice] = useState(existing != null ? existing.price.toFixed(0) : '');
+  const [price, setPrice] = useState(existing != null ? String(Math.round(existing.price * 100) / 100) : '');
   const [otherPrice, setOtherPrice] = useState(existing != null ? dartDouble(existing.otherPrice) : '');
   const [preparationTime, setPreparationTime] = useState(existing?.preparationTime ?? '');
   const [isVegState, setIsVeg] = useState<boolean>(existing?.isVeg ?? true);
@@ -281,7 +281,10 @@ export function FoodItemFormSheet({ existing }: FoodItemFormSheetProps) {
         showError('Each variant needs a name and a price above 0.');
         return;
       }
-      if (/\b(extra|add|addon|add-on|cheese|chees|topping|dip)\b/i.test(vName)) {
+      // New rows only, and not real sizes such as "Extra Large" or "Cheese Burst".
+      const looksLikeAddon =
+        /\b(add|addon|add-on|topping|dip)\b|\bextra\b(?!\s*(large|small|big|long|jumbo))|\bcheese?\b(?!\s*burst)/i.test(vName);
+      if (v.id.length === 0 && looksLikeAddon) {
         showError(`"${vName}" looks like an add-on, not a size. Add it under "Add-ons for this dish" instead.`);
         return;
       }

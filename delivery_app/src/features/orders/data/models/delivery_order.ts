@@ -914,6 +914,7 @@ export class DeliveryOrder {
       paymentMethod: asStr(data['paymentMethod']) ?? 'cash',
       paymentStatus: asStr(data['paymentStatus']) ?? 'cod_pending',
       total: n(data['total']),
+      cashToCollect: nNullable(data['cashToCollect']),
       // `price` is the push's name for the partner's earning — it is what the
       // notification body prints as "Earnings: ₹…".
       riderEarning: n(data['riderEarning'] ?? data['earnings'] ?? data['price']),

@@ -5,7 +5,7 @@ import {
   type Stream,
   type StreamSubscription,
 } from '../../../core/state/riverpod';
-import { Failure } from '../../../core/error/failures';
+import { AuthFailure, Failure, NotFoundFailure } from '../../../core/error/failures';
 import type { ActiveOrderRtdbModel } from '../../../data/models/active_order_rtdb_model';
 import type { OrderModel } from '../../../data/models/order_model';
 import { orderRemoteDataSourceProvider, orderRtdbDataSourceProvider } from '../../../di/order_providers';
@@ -194,34 +194,38 @@ export class OrderTrackingViewModel extends Notifier<OrderTrackingState> {
    * and joins the shared socket's tracking room for live location + status.
    */
   async start(orderId: string): Promise<void> {
-    if (this.orderId === orderId && (this.rtdbSub != null || this.socketSub != null)) return;
+    if (this.orderId === orderId && this.pollTimer != null) return;
     this.teardown();
     this.orderId = orderId;
     this.state = new OrderTrackingState();
 
-    // 1. Seed once over REST.
+    // 1. REST fallback poll, in case the live sources stay silent. 4s: this is
+    //    the only position source when the socket is down, and it only asks
+    //    while the socket is disconnected, or until the order has loaded. It
+    //    starts first, so one failed load no longer leaves the page dead.
+    this.pollTimer = setInterval(() => {
+      if (this.state.order == null || !this.ref.read(socketServiceProvider).isConnected) void this.refresh();
+    }, 4000);
+    // 2. Seed over REST; that also attaches the live sources.
     await this.refresh();
+  }
 
-    const currentOrder = this.state.order;
-    if (currentOrder != null && currentOrder.id.length > 0) {
-      // 2. RTDB for the route polyline + a location fallback.
-      this.subscribeRtdb(currentOrder.id);
-      // 3. Shared socket for live location-update + order_status_update.
-      this.joinSocket(currentOrder.id);
-      // 4. REST fallback poll, in case both of the above stay silent. 4s: this
-      //    is the only position source when the socket is down, and only runs
-      //    while the socket is actually disconnected.
-      this.pollTimer ??= setInterval(() => {
-        if (!this.ref.read(socketServiceProvider).isConnected) void this.refresh();
-      }, 4000);
-      // 5. Road route from the rider's live position.
+  /** Joins the live sources once the order is known. Safe to call again. */
+  private goLive(): void {
+    const id = this.state.order?.id ?? '';
+    // No poll timer: the order is over, or the page has moved on.
+    if (id.length === 0 || this.pollTimer == null || this.socketSub != null) return;
+    // RTDB for the route polyline + a location fallback.
+    this.subscribeRtdb(id);
+    // Shared socket for live location-update + order_status_update.
+    this.joinSocket(id);
+    // Road route from the rider's live position.
+    void this.fetchRoute();
+    // The route is what wipes behind the rider between socket pings, and a
+    // long hold made the line look frozen and slow to appear.
+    this.routeTimer ??= setInterval(() => {
       void this.fetchRoute();
-      // The route is what wipes behind the rider between socket pings, and a
-      // long hold made the line look frozen and slow to appear.
-      this.routeTimer ??= setInterval(() => {
-        void this.fetchRoute();
-      }, 8000);
-    }
+    }, 8000);
   }
 
   /**
@@ -321,9 +325,16 @@ export class OrderTrackingViewModel extends Notifier<OrderTrackingState> {
     });
   }
 
+  private refreshing: string | null = null;
+
   async refresh(): Promise<void> {
+    const orderId = this.orderId;
+    // One at a time per order: on a slow line the 4s poll piled up requests.
+    if (orderId.length === 0 || this.refreshing === orderId) return;
+    this.refreshing = orderId;
     try {
-      const order: OrderModel = await this.ref.read(orderRemoteDataSourceProvider).getOrderModel(this.orderId);
+      const order: OrderModel = await this.ref.read(orderRemoteDataSourceProvider).getOrderModel(orderId);
+      if (this.orderId !== orderId) return; // another order is being tracked now
       // Orders carry no restaurant location; the ETA estimate and the map's
       // restaurant pin both need it.
       if (order.restaurantLat == null && order.restaurantId.length > 0) {
@@ -357,13 +368,20 @@ export class OrderTrackingViewModel extends Notifier<OrderTrackingState> {
       if (!order.isActive) {
         this.teardown();
         void this.ref.read(activeOrderViewModelProvider.notifier).fetchActiveOrder();
+      } else {
+        this.goLive();
       }
     } catch (e) {
+      if (this.orderId !== orderId) return;
+      // Asking again will not help: no such order, or signed out.
+      if (this.state.order == null && (e instanceof NotFoundFailure || e instanceof AuthFailure)) this.teardown();
       if (e instanceof Failure) {
         this.state = this.state.copyWith({ isLoading: false, error: e.message });
       } else {
         this.state = this.state.copyWith({ isLoading: false, error: 'Could not load tracking details.' });
       }
+    } finally {
+      if (this.refreshing === orderId) this.refreshing = null;
     }
   }
 

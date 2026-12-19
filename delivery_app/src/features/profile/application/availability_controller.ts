@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 
 import { Notifier, NotifierProvider, type StreamSubscription } from '../../../core/state/riverpod';
@@ -40,26 +41,55 @@ async function getLastKnownPosition(): Promise<Position | null> {
   return l == null ? null : toPosition(l);
 }
 
+/** Metres between two fixes; flat-earth is exact enough over a few streets. */
+export function movedMetres(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
+  const x = (b.longitude - a.longitude) * Math.cos((a.latitude * Math.PI) / 180);
+  return Math.hypot(x, b.latitude - a.latitude) * 111320;
+}
+
 export class AvailabilityController extends Notifier<boolean> {
   private _repository!: ProfileRepository;
   private _positionSub: StreamSubscription | null = null;
   private _keepAliveTimer: ReturnType<typeof setInterval> | null = null;
   private _lastPing = new Date(0);
   private _toggling = false;
+  private _lastSent: Position | null = null;
+  /** Set while going offline: a ping says "online", and one landing late undid it. */
+  private _goingOffline = false;
+  private _pingInFlight: Promise<unknown> | null = null;
 
   build(): boolean {
     this._repository = this.ref.read(profileRepositoryProvider);
     const authState = this.ref.read(authControllerProvider);
     const startedOnline = authState instanceof AuthAuthenticated && authState.user.isOnline;
 
+    const locationService = this.ref.read(locationServiceProvider);
+    this._goingOffline = false;
+    this._lastSent = null;
+
+    // Android only lets the background half start with the app in front, and
+    // while the app was away the timers stood still: catch up on both.
+    const appState = AppState.addEventListener('change', (s) => {
+      if (s !== 'active' || !this._positionSub) return;
+      void this._keepAlive();
+      void this._pingLocation();
+    });
+
     this.ref.onDispose(() => {
+      appState.remove();
       this._positionSub?.cancel();
+      this._positionSub = null;
       if (this._keepAliveTimer) clearInterval(this._keepAliveTimer);
-      // Covers logout, which tears this controller down without going through
+      this._keepAliveTimer = null;
+      // Covers logout, which resets this controller without going through
       // goOffline — otherwise the service and its notification outlive the
       // session, claiming a signed-out rider is online.
+      locationService.stopTracking();
       void RiderOnlineService.stop();
     });
+
+    // Left running by a session the app was killed in.
+    if (!startedOnline) void locationService.stopBackgroundTask();
 
     if (authState instanceof AuthAuthenticated) {
       queueMicrotask(() => {
@@ -68,12 +98,8 @@ export class AvailabilityController extends Notifier<boolean> {
         // the app offline. Offline, the poll only looks for that trip.
         this.ref.read(ordersControllerProvider.notifier).startPolling();
       });
-    } else {
-      // Offline at start, the trip is still loaded: an accepted delivery stays
-      // the rider's online or offline, and used to appear only after some
-      // socket event happened to refresh it.
-      queueMicrotask(() => this.ref.read(ordersControllerProvider.notifier).startTripPolling());
     }
+    // Signed out there is nothing to load; main.tsx resets this on sign-in.
     return startedOnline;
   }
 
@@ -146,7 +172,14 @@ export class AvailabilityController extends Notifier<boolean> {
   }
 
   async goOffline(): Promise<Result<void, AppError>> {
-    const result = await this._repository.updateAvailability(false);
+    this._goingOffline = true;
+    let result: Awaited<ReturnType<ProfileRepository['updateAvailability']>>;
+    try {
+      if (this._pingInFlight != null) await withTimeout(this._pingInFlight.then(() => null), 5000);
+      result = await this._repository.updateAvailability(false);
+    } finally {
+      this._goingOffline = false;
+    }
     return result.when<Result<void, AppError>>({
       success: () => {
         this._stopTracking();
@@ -166,16 +199,9 @@ export class AvailabilityController extends Notifier<boolean> {
   }
 
   private async _startTracking(): Promise<void> {
-    // Ask Android to stop freezing us first. Everything below — the position
-    // stream and the keep-alive ping — silently stops running once the process
-    // is backgrounded without this, which is what let riders go stale and drop
-    // out of dispatch while believing they were online.
-    const keptAlive = await RiderOnlineService.start();
-
     const locationService = this.ref.read(locationServiceProvider);
-    // With our own "You're online" service up, location rides on it; the
-    // location plugin's own service would post a second "You are online".
-    locationService.startTracking({ ownForegroundService: !keptAlive });
+    locationService.startTracking();
+    void this._keepAlive();
     this._positionSub?.cancel();
     this._positionSub = locationService.positionStream.listen((p: Position) => this._onPosition(p));
 
@@ -193,6 +219,20 @@ export class AvailabilityController extends Notifier<boolean> {
   }
 
   /**
+   * Keeps positions coming with the app off screen. Our own service only kept
+   * the process alive: the location watch and every timer still stopped, so
+   * riders went stale and dropped out of dispatch while shown as online. Only
+   * one of the two runs, or the rider sees two "online" notifications.
+   */
+  private async _keepAlive(): Promise<void> {
+    if (await this.ref.read(locationServiceProvider).startBackgroundTask()) {
+      void RiderOnlineService.stop();
+    } else if (this._positionSub) {
+      await RiderOnlineService.start();
+    }
+  }
+
+  /**
    * Refreshes lastLocationAt server-side so dispatch keeps considering this rider.
    *
    * Resolving a position here rather than bailing on null is the whole point:
@@ -203,7 +243,11 @@ export class AvailabilityController extends Notifier<boolean> {
    */
   private async _pingLocation(): Promise<void> {
     const service = this.ref.read(locationServiceProvider);
-    let pos: Position | null = service.lastPosition ?? (await getLastKnownPosition());
+    // An old fix sent as the current one told dispatch the rider was still
+    // where they had been; ask the phone again first.
+    const held = service.lastPosition;
+    const fresh = held?.receivedAt != null && Date.now() - held.receivedAt < 60000;
+    let pos: Position | null = (fresh ? held : await service.freshPosition()) ?? held ?? (await getLastKnownPosition());
     if (pos == null) {
       try {
         pos = await getCurrentPosition();
@@ -214,11 +258,17 @@ export class AvailabilityController extends Notifier<boolean> {
     }
     const fix = pos;
     service.lastPosition = fix;
+    await this._sendPing(fix);
+  }
+
+  private async _sendPing(fix: Position): Promise<void> {
+    if (this._goingOffline || !this._positionSub) return;
     this._lastPing = new Date();
-    const result = await this._repository.updateAvailability(true, {
-      lat: fix.latitude,
-      lng: fix.longitude,
-    });
+    this._lastSent = fix;
+    const call = this._repository.updateAvailability(true, { lat: fix.latitude, lng: fix.longitude });
+    this._pingInFlight = call;
+    const result = await call;
+    if (this._pingInFlight === call) this._pingInFlight = null;
     // Dispatch drops any rider whose server-side GPS is older than 45 minutes,
     // and a dropped rider is never sent the offer at all. When no alert
     // arrives, this line is what says whether the server actually knows where
@@ -254,13 +304,11 @@ export class AvailabilityController extends Notifier<boolean> {
 
   private _onPosition(position: Position): void {
     const now = new Date();
-    if (now.getTime() - this._lastPing.getTime() < 4000) return;
-    this._lastPing = now;
-
-    void this._repository.updateAvailability(true, {
-      lat: position.latitude,
-      lng: position.longitude,
-    });
+    const since = now.getTime() - this._lastPing.getTime();
+    if (since < 4000) return;
+    // Standing still, once a minute is enough to stay in dispatch.
+    if (since < 60000 && this._lastSent != null && movedMetres(this._lastSent, position) < 15) return;
+    void this._sendPing(position);
 
     const ordersState = this.ref.read(ordersControllerProvider);
     if (ordersState instanceof OrdersLoaded && ordersState.currentOrder != null) {

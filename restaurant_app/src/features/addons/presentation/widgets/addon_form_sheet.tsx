@@ -71,7 +71,7 @@ export function AddonFormSheet({ existing, forFoodId }: AddonFormSheetProps) {
 
   const [name, setName] = useState(existing?.name ?? '');
   const [description, setDescription] = useState(existing?.description ?? '');
-  const [price, setPrice] = useState(existing != null ? existing.price.toFixed(0) : '');
+  const [price, setPrice] = useState(existing != null ? String(Math.round(existing.price * 100) / 100) : '');
   const [isVegState, setIsVeg] = useState<boolean>(existing?.isVeg ?? true);
   // A pure-veg restaurant only offers Veg add-ons (same rule as dishes).
   const isPureVeg = useWatch(restaurantProfileControllerProvider).value?.pureVegRestaurant ?? false;

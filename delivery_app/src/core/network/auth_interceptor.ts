@@ -23,7 +23,9 @@ export class AuthInterceptor {
   constructor({ tokenStorage, authEventBus }: { tokenStorage: TokenStorage; authEventBus: AuthEventBus }) {
     this.tokenStorage = tokenStorage;
     this.authEventBus = authEventBus;
-    this._refreshDio = axios.create({ baseURL: AppConstants.baseUrl });
+    // Every request waits on the refresh, and React Native has no timeout of
+    // its own: one stalled connection froze the whole app.
+    this._refreshDio = axios.create({ baseURL: AppConstants.baseUrl, timeout: 20000 });
   }
 
   private static readonly _noAuthPaths: string[] = [

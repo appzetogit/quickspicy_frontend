@@ -18,6 +18,8 @@ interface DayTiming {
   isOpen: boolean;
   openingTime: string;
   closingTime: string;
+  /** Windows after the first (dinner after lunch), set by admin: kept as they are. */
+  moreSlots: { open: string; close: string }[];
 }
 
 function intTryParse(s: string | undefined): number | null {
@@ -66,8 +68,12 @@ export function OutletTimingsScreen() {
         const entry: Record<string, any> = { ...((raw[day] ?? {}) as Record<string, any>) };
         next[day] = {
           isOpen: entry['isOpen'] === true,
-          openingTime: String(entry['openingTime'] ?? '09:00'),
-          closingTime: String(entry['closingTime'] ?? '22:00'),
+          openingTime: String(entry['openingTime'] || '09:00'),
+          closingTime: String(entry['closingTime'] || '22:00'),
+          moreSlots: (Array.isArray(entry['slots']) ? entry['slots'] : [])
+            .slice(1)
+            .map((s: any) => ({ open: String(s?.open ?? ''), close: String(s?.close ?? '') }))
+            .filter((s: { open: string; close: string }) => s.open !== '' && s.close !== ''),
         };
       }
       if (!mountedRef.current) return;
@@ -87,10 +93,15 @@ export function OutletTimingsScreen() {
     try {
       const payload: Record<string, any> = {};
       for (const day of _days) {
+        const t = timings[day];
         payload[day] = {
-          isOpen: timings[day].isOpen,
-          openingTime: timings[day].openingTime,
-          closingTime: timings[day].closingTime,
+          isOpen: t.isOpen,
+          openingTime: t.openingTime,
+          closingTime: t.closingTime,
+          // Without these the server kept the first window only.
+          ...(t.moreSlots.length > 0
+            ? { slots: [{ open: t.openingTime, close: t.closingTime }, ...t.moreSlots] }
+            : {}),
         };
       }
       await ref.read(restaurantRepositoryProvider).updateOutletTimings(payload);
@@ -199,9 +210,9 @@ export function OutletTimingsScreen() {
               backgroundColor: theme.cardColor,
               borderBottomLeftRadius: 12,
               borderBottomRightRadius: 12,
-              flexDirection: 'row',
             }}
           >
+            <View style={{ flexDirection: 'row' }}>
             <View style={{ flex: 1 }}>
               {timeField('Opening', timing.openingTime, () => pickTime(day, { isOpening: true }))}
             </View>
@@ -209,6 +220,12 @@ export function OutletTimingsScreen() {
             <View style={{ flex: 1 }}>
               {timeField('Closing', timing.closingTime, () => pickTime(day, { isOpening: false }))}
             </View>
+            </View>
+            {timing.moreSlots.length > 0 && (
+              <Text style={{ ...theme.textTheme.bodyMedium, marginTop: 12, color: withAlpha(onSurface, 0.6) }}>
+                {`Also open ${timing.moreSlots.map((s) => `${formatTimeLabel(s.open)} – ${formatTimeLabel(s.close)}`).join(', ')}`}
+              </Text>
+            )}
           </View>
         )}
       </View>

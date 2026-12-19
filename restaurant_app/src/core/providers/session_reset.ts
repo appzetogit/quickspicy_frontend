@@ -1,4 +1,5 @@
-import { invalidate, type Ref } from '../state/riverpod';
+import { invalidate, read, type Ref } from '../state/riverpod';
+import { socketServiceProvider } from '../services/socket_service';
 import { addonControllerProvider } from '../../features/addons/presentation/controllers/addon_controller';
 import { complaintControllerProvider } from '../../features/complaints/presentation/controllers/complaint_controller';
 import {
@@ -42,6 +43,9 @@ export function resetSessionScopedProviders(ref?: Pick<Ref, 'invalidate'>): void
   inv(withdrawalsControllerProvider);
   inv(subscriptionInvoicesControllerProvider);
   inv(liveOrdersControllerProvider);
+  // Before any of the above rebuilds (that happens after this returns): the server picked this connection's room by the old login, so the
+  // next restaurant on this phone would keep getting the previous one's orders.
+  read(socketServiceProvider).disconnect();
   inv(orderHistoryControllerProvider);
   inv(activeZonesProvider);
 }

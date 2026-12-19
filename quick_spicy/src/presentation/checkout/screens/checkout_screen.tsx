@@ -327,6 +327,7 @@ export function CheckoutScreen() {
     ({ 0: 'upi', 1: 'card', 2: 'netbanking' } as Record<number, string>)[selectedPaymentMethodIndex] ??
     null;
 
+  const placingRef = useRef(false);
   const placeOrder = async () => {
     Haptics.medium();
 
@@ -342,6 +343,19 @@ export function CheckoutScreen() {
       else await router.push(RouteNames.addAddress, 'current');
       return;
     }
+
+    // Several checks below wait before the button shows it is busy, and a
+    // second tap in that gap sent the order twice.
+    if (placingRef.current) return;
+    placingRef.current = true;
+    try {
+      await submitOrder();
+    } finally {
+      placingRef.current = false;
+    }
+  };
+
+  const submitOrder = async () => {
 
     // Admin paused ordering here: say why instead of a refused order.
     const service = await ref.read(serviceStatusProvider.future).catch(() => null);
@@ -1713,7 +1727,8 @@ export function CheckoutScreen() {
   const noBill = footerTotal == null && cart.items.length > 0 && signedIn && !exploring && deliveryAddress() != null;
   const billProblem = noBill ? checkout.error : null;
   const needsOtherAddress = billProblem != null && /different address/i.test(billProblem);
-  const buttonOff = isPlacingOrder || (noBill && !needsOtherAddress);
+  // While the bill is being worked out the total on show is the old one.
+  const buttonOff = isPlacingOrder || (noBill && !needsOtherAddress) || (footerTotal != null && checkout.isCalculating);
   const bottomCheckoutBar = (
     <View
       style={{

@@ -105,6 +105,7 @@ object NewOrderOverlay {
                     val offerId = data["offerId"].orEmpty()
                     if (offerId.isNotEmpty() && offerId != showingOfferId) {
                         showingOfferId = offerId
+                        unqueueRejection(context, orderId)
                         remember(context, "$orderId|$offerId")
                         startCountdown(context, data)
                     }
@@ -114,6 +115,9 @@ object NewOrderOverlay {
                 showingOrderId = orderId
                 val offerId = data["offerId"].orEmpty()
                 showingOfferId = offerId
+                // A "no" to an earlier round is not a "no" to this offer. Left
+                // queued, it was sent after the rider accepted this one.
+                unqueueRejection(context, orderId)
                 if (offerId.isNotEmpty()) remember(context, "$orderId|$offerId")
 
                 val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -257,7 +261,9 @@ object NewOrderOverlay {
         // rather than the mockup.
         if (cash) {
             root.text(R.id.collect_label, "👛  Total to Collect from Customer")
-            root.text(R.id.collect_amount, if (total.isEmpty()) "—" else "₹$total")
+            // Less than the total when part was paid from the wallet.
+            val collect = data.firstNonEmpty("cashToCollect").ifEmpty { total }
+            root.text(R.id.collect_amount, if (collect.isEmpty()) "—" else "₹$collect")
             root.text(R.id.collect_note, "This is the total amount you have to collect.")
         } else {
             root.text(R.id.collect_label, "👛  Total to Collect from Customer")
@@ -288,7 +294,10 @@ object NewOrderOverlay {
         root.findViewById<View>(R.id.btn_accept)?.setOnClickListener {
             Log.d(TAG, "[NEW_ORDER_NOTIFICATION] ACCEPT tapped for $orderId")
             stopAlarm()
-            markAccepted(context, orderId)
+            // Not marked accepted here: the server has not agreed yet, and a
+            // failed accept must not silence the next offer. The app marks it
+            // once the order is in the rider's trips.
+            unqueueRejection(context, orderId)
             // The app owns the accept: it holds the auth token in encrypted
             // storage that this process cannot read, and the partner needs the
             // trip screen next anyway.
@@ -306,6 +315,7 @@ object NewOrderOverlay {
         }
         root.findViewById<View>(R.id.overlay_root)?.setOnClickListener {
             stopAlarm()
+            unqueueRejection(context, orderId)
             openApp(context, orderId, autoAccept = false)
             dismissInternal()
         }
@@ -512,6 +522,12 @@ object NewOrderOverlay {
         } catch (e: Exception) {
             Log.w(TAG, "vibration failed: $e")
         }
+    }
+
+    private fun unqueueRejection(context: Context, orderId: String) {
+        val prefs = context.getSharedPreferences(REJECT_PREFS, Context.MODE_PRIVATE)
+        val queued = prefs.getStringSet(REJECT_KEY, emptySet())!!.toMutableSet()
+        if (queued.remove(orderId)) prefs.edit().putStringSet(REJECT_KEY, queued).apply()
     }
 
     private fun stopAlarm() {

@@ -57,6 +57,11 @@ export class MenuController extends AsyncNotifier<MenuSectionModel[]> {
                       approvalStatus: item.approvalStatus,
                       rejectionReason: item.rejectionReason,
                       preparationTime: item.preparationTime,
+                      // Dropping these showed a sized dish with no sizes, and
+                      // saving it then deleted them.
+                      variants: item.variants,
+                      rating: item.rating,
+                      totalRatings: item.totalRatings,
                     })
                   : item,
               ),

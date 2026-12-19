@@ -154,6 +154,15 @@ export function PriceDetailsCard({ order }: { order: OrderModel }) {
         />
       )}
 
+      {order.driverTip > 0 && (
+        <BillRow
+          label="Delivery partner tip"
+          value={`${rupees(order.driverTip)}`}
+          valColor={primaryTextColor}
+          labelColor={secondaryTextColor}
+        />
+      )}
+
       <View style={{ height: 12 }} />
       <View style={{ height: 1, backgroundColor: dividerColor }} />
       <View style={{ height: 14 }} />

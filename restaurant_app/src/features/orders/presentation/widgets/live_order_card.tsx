@@ -14,6 +14,7 @@ import type { ChatScreenProps } from '../../../chat/presentation/screens/chat_sc
 import { ChatUnreadBadge, chatUnreadProvider } from '../../../chat/presentation/widgets/chat_unread_badge';
 import type { OrderModel } from '../../domain/order_model';
 import { liveOrdersControllerProvider } from '../controllers/live_orders_controller';
+import { incomingOrderHandoffProvider } from '../controllers/incoming_order_handoff';
 import { ItemsList } from '../views/order_details_screen';
 import { rupees } from '../../../../core/utils/money';
 
@@ -577,16 +578,24 @@ export function LiveOrderCard({ order }: LiveOrderCardProps) {
   // ------------------------------------------------------- next step button
   /** The kitchen's one step left on the card: Ready for Pickup. */
   const buildNextStepButton = () => {
+    const isNew = order.orderStatus === 'created';
     const [stepLabel, next] =
       order.orderStatus === 'confirmed' || order.orderStatus === 'preparing'
         ? ['Ready for Pickup', 'ready_for_pickup']
-        : ['', ''];
+        : isNew
+          ? ['Accept or Reject', 'created']
+          : ['', ''];
     if (next.length === 0) return null;
     return (
       <View style={{ paddingHorizontal: 12 }}>
         <Pressable
           disabled={updating}
           onPress={async () => {
+            if (isNew) {
+              // The new-order dialog, with its timer and both answers.
+              void ref.read(incomingOrderHandoffProvider.notifier).showById(order.id);
+              return;
+            }
             setUpdating(true);
             try {
               await ref.read(liveOrdersControllerProvider.notifier).updateStatus(order.id, next);

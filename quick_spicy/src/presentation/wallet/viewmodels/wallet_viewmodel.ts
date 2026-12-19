@@ -8,6 +8,9 @@ import { WalletState, WalletStatus, type WalletFilterTab } from './wallet_state'
 
 export class WalletViewModel extends Notifier<WalletState> {
   build(): WalletState {
+    // A wallet belongs to an account: start again when that changes, or the
+    // next customer on this phone saw the last one's balance.
+    this.ref.watch(authViewModelProvider.select((s) => s.value?.id ?? null));
     void Promise.resolve().then(() => this._loadAll());
     return new WalletState({ status: WalletStatus.loading });
   }
