@@ -10,6 +10,8 @@ import { OrderAlert } from '../../../../core/services/order_alert';
 import { incomingOrderControllerProvider } from '../../application/incoming_order_controller';
 import type { DeliveryOrder } from '../../data/models/delivery_order';
 import { ordersRepositoryProvider } from '../../data/orders_repository';
+import { roadFactor, straightLineKm } from '../../../../core/utils/geo_distance';
+import { useLiveDistanceKm } from '../use_live_distance';
 import { IncomingOrderCard, IncomingOrderExpiredCard } from '../widgets/incoming_order_card';
 
 /**
@@ -69,6 +71,8 @@ export function IncomingOrderScreen({ order }: IncomingOrderScreenProps) {
   const [expired, setExpired] = useState(false);
 
   const [etaMins, setEtaMins] = useState<number | null>(null);
+  const [factor, setFactor] = useState(1);
+  const toRestaurantKm = useLiveDistanceKm(order.store.location, factor);
   const etaRef = useRef<number | null>(null);
   const routeFetchInFlight = useRef(false);
   const mounted = useRef(true);
@@ -99,6 +103,12 @@ export function IncomingOrderScreen({ order }: IncomingOrderScreenProps) {
         const eta = typeof v === 'number' ? v : null;
         etaRef.current = eta;
         setEtaMins(eta);
+        const store = order.store.location;
+        if (store != null) {
+          setFactor(
+            roadFactor(data['distanceKm'], straightLineKm(pos, { latitude: store.lat, longitude: store.lng })),
+          );
+        }
       },
       failure: () => {},
     });
@@ -211,6 +221,7 @@ export function IncomingOrderScreen({ order }: IncomingOrderScreenProps) {
             secondsLeft={secondsLeft}
             totalSeconds={totalSeconds}
             etaMins={etaMins ?? undefined}
+            toRestaurantKm={toRestaurantKm}
             busy={resolving}
             onAccept={resolving ? null : () => void accept()}
             onReject={resolving ? null : () => void decline()}

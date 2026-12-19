@@ -14,6 +14,7 @@ import { indianPhone } from '../../../../core/utils/indian_phone';
 import { ordersControllerProvider } from '../../application/orders_controller';
 import { OrdersLoaded } from '../../application/orders_state';
 import { formatClock, formatEtaMins, type DeliveryOrder } from '../../data/models/delivery_order';
+import { useLiveDistanceKm } from '../use_live_distance';
 import { ProductLineTile } from '../widgets/product_line_tile';
 import { rupees } from '../../../../core/utils/money';
 
@@ -157,6 +158,12 @@ export function OrderDetailScreen() {
   const steps = order != null ? buildSteps(order) : [];
   const eta = order?.eta ?? null;
 
+  // Only the next stop: the restaurant until pickup, then the customer. Live
+  // from GPS; the order's own figure for that leg while there is no fix.
+  const liveKm = useLiveDistanceKm(order?.activeDestination);
+  const nextStopKm =
+    liveKm ?? (order == null ? null : order.isPickupPhase ? order.pickupDistanceKm : order.tripDistanceKm);
+
   return (
     <View style={{ flex: 1, backgroundColor: background }}>
       {/* AppBar */}
@@ -272,14 +279,13 @@ export function OrderDetailScreen() {
             </>,
           )}
           {/* Zero means the server did not send it — no "0.0 km" tiles. */}
-          {((order.pickupDistanceKm ?? 0) > 0 || (order.tripDistanceKm ?? 0) > 0 || eta != null) && (
+          {((nextStopKm ?? 0) > 0 || eta != null) && (
             <>
               <View style={{ height: h(16) }} />
               {sectionCard(
                 <View style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
-                  {(order.pickupDistanceKm ?? 0) > 0 &&
-                    statColumn('Pickup Distance', `${order.pickupDistanceKm!.toFixed(1)} km`)}
-                  {(order.tripDistanceKm ?? 0) > 0 && statColumn('Trip Distance', `${order.tripDistanceKm!.toFixed(1)} km`)}
+                  {(nextStopKm ?? 0) > 0 &&
+                    statColumn(order.isPickupPhase ? 'To Restaurant' : 'To Customer', `${nextStopKm!.toFixed(1)} km`)}
                   {eta != null && statColumn(`ETA · by ${formatClock(eta.at)}`, formatEtaMins(eta.mins, eta.approx))}
                 </View>,
               )}

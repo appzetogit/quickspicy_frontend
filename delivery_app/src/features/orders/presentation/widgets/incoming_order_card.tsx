@@ -15,6 +15,8 @@ export interface IncomingOrderCardProps {
   onAccept: (() => void) | null;
   onReject: (() => void) | null;
   etaMins?: number | null;
+  /** Live km from the rider to the restaurant; the offer's own figure when absent. */
+  toRestaurantKm?: number | null;
   busy?: boolean;
 }
 
@@ -86,7 +88,7 @@ function _Dial({ fraction }: { fraction: number }) {
  * Deliberately free of Riverpod, ScreenUtil and plugins: rendered by both the
  * in-app IncomingOrderScreen and background overlay engine.
  */
-export function IncomingOrderCard({ order, secondsLeft, totalSeconds, onAccept, onReject, etaMins = null }: IncomingOrderCardProps) {
+export function IncomingOrderCard({ order, secondsLeft, totalSeconds, onAccept, onReject, etaMins = null, toRestaurantKm = null }: IncomingOrderCardProps) {
   // Door-to-door: the server's live ETA when it has one; else the rider's
   // routed leg to the store plus the store→customer drive; else the order's
   // own estimate (straight-line parts marked "~").
@@ -252,13 +254,14 @@ export function IncomingOrderCard({ order, secondsLeft, totalSeconds, onAccept, 
 
           {/* TRIP METRICS GRID (3 Columns) */}
           <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-            {/* Column 1: Distance */}
+            {/* Column 1: Distance to the restaurant only. The customer leg is
+                shown once the food is picked up. */}
             <View style={{ flex: 1, alignItems: 'center' }}>
               <_Badge padding={6} bg={_tealBgLight} name="alt_route_rounded" size={16} color={_tealPrimary} />
               <View style={{ height: 6 }} />
-              <Text style={metricValue}>{_km(order.tripDistanceKm)}</Text>
+              <Text style={metricValue}>{_km(toRestaurantKm ?? order.pickupDistanceKm)}</Text>
               <View style={{ height: 2 }} />
-              <Text style={metricLabel}>Distance</Text>
+              <Text style={metricLabel}>To Restaurant</Text>
             </View>
 
             {/* Column 2: Estimated Time */}

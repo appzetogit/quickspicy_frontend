@@ -38,6 +38,7 @@ import { MapLauncher } from '../../../../core/utils/map_launcher';
 import { AppConstants } from '../../../../core/constants/app_constants';
 import { MapStyles } from '../../../../core/constants/map_styles';
 import { decodePolyline } from '../../../../core/utils/polyline_decoder';
+import { roadFactor, straightLineKm } from '../../../../core/utils/geo_distance';
 import { AppColors } from '../../../../core/theme/app_colors';
 import { showOtpBottomSheet } from '../widgets/otp_bottom_sheet';
 import { activeTripVisibilityControllerProvider } from '../../application/active_trip_visibility_controller';
@@ -237,6 +238,8 @@ interface TripFields {
   /** Order id the delivery leg was fetched for. */
   legOrderId: string | null;
   routeDestination: LatLng | null;
+  /** Road km per straight-line km on the current leg (see roadFactor). */
+  roadFactor: number;
   etaMins: number | null;
   routeKey: string | null;
   routeRefreshTimer: ReturnType<typeof setInterval> | null;
@@ -273,6 +276,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
     legPoints: [],
     legOrderId: null,
     routeDestination: null,
+    roadFactor: 1,
     etaMins: null,
     routeKey: null,
     routeRefreshTimer: null,
@@ -308,16 +312,22 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
   // ---- position / route ------------------------------------------------------
 
   /**
-   * Straight-line km from the rider to the leg's destination, or null until
-   * there is both a GPS fix and a decoded route.
+   * Straight-line km from the rider to the next stop only: the restaurant
+   * until pickup, the customer after it. Goes by the order's phase, so it
+   * switches at pickup without waiting for the new route. Null with no GPS fix.
    */
-  const distanceToDestinationKm = (): number | null => {
+  const distanceToDestinationKm = (order: DeliveryOrder): number | null => {
     const pos = locationService.lastPosition as TripPosition | null | undefined;
-    if (pos == null || s.routeDestination == null) return null;
-    return (
-      distanceBetween(pos.latitude, pos.longitude, s.routeDestination.latitude, s.routeDestination.longitude) /
-      1000.0
-    );
+    const stop = order.activeDestination;
+    const to = stop != null ? { latitude: stop.lat, longitude: stop.lng } : s.routeDestination;
+    if (pos == null || to == null) return null;
+    return straightLineKm(pos, to);
+  };
+
+  /** The same distance by road, for display; moves with every GPS fix. */
+  const remainingRoadKm = (order: DeliveryOrder): number | null => {
+    const km = distanceToDestinationKm(order);
+    return km == null ? null : km * s.roadFactor;
   };
 
   /**
@@ -366,12 +376,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
     if (serverEta != null && !serverEta.approx) return serverEta;
     if (s.etaMins != null) return { mins: Math.round(s.etaMins), approx: false };
     if (serverEta != null) return serverEta;
-    let km = distanceToDestinationKm();
-    const pos = locationService.lastPosition as TripPosition | null | undefined;
-    const dest = order.activeDestination;
-    if (km == null && pos != null && dest != null) {
-      km = distanceBetween(pos.latitude, pos.longitude, dest.lat, dest.lng) / 1000.0;
-    }
+    const km = distanceToDestinationKm(order);
     return km == null ? null : { mins: approxDriveMins(km), approx: true };
   };
 
@@ -447,6 +452,10 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
     const key = `${order.id}::${target}`;
     if (key === s.routeKey) return;
     s.routeKey = key;
+    // A new leg (or order): the last one's route says nothing about this one.
+    s.roadFactor = 1;
+    s.routeDestination = null;
+    s.etaMins = null;
     void fetchRoute(order, target);
 
     if (s.routeRefreshTimer) clearInterval(s.routeRefreshTimer);
@@ -508,6 +517,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
         setState(() => {
           s.routePoints = points;
           s.routeDestination = destination;
+          s.roadFactor = destination == null ? 1 : roadFactor(data['distanceKm'], straightLineKm(pos, destination));
           const d = data['durationMins'];
           s.etaMins = typeof d === 'number' ? d : null;
         });
@@ -1446,7 +1456,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
 
   const buildNavigateScreen = () => {
     const isPickupPhase = targetFor(order) === 'restaurant';
-    const distKm = distanceToDestinationKm();
+    const distKm = remainingRoadKm(order);
     return (
       // resizeToAvoidBottomInset: false — the OTP sheet's keyboard must not
       // squeeze the map and trip card underneath.
@@ -1888,7 +1898,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
     const itemsCount = order.items.length;
 
     const riderEarning = order.riderEarning;
-    const remainingKm = distanceToDestinationKm();
+    const remainingKm = remainingRoadKm(order);
     const remainingKmText = remainingKm == null ? '—' : `${remainingKm.toFixed(1)} km`;
     const etaTimeStr = formattedEstimatedArrival(order);
     const note = order.deliveryInstructions?.trim() ?? '';
@@ -2203,7 +2213,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
                 {/* Financial & ETA 3-Grid Row (Earnings, Distance, Drop-off by) */}
                 <View style={{ flexDirection: 'row' }}>
                   {tripStat('currency_rupee_rounded', 'Earnings', `₹${riderEarning.toFixed(2)}`, 'Total Earning')}
-                  {tripStat('alt_route_rounded', 'Distance', remainingKmText, 'Remaining')}
+                  {tripStat('alt_route_rounded', 'Distance', remainingKmText, order.isPickupPhase ? 'To restaurant' : 'To customer')}
                   {tripStat('access_time_rounded', 'Drop-off by', etaTimeStr, 'ETA')}
                 </View>
                 <View style={{ height: h(16) }} />

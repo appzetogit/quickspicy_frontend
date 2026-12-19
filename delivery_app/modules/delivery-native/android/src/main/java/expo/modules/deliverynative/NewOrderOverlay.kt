@@ -207,7 +207,8 @@ object NewOrderOverlay {
             text = "Note: $note"
             visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
         }
-        root.text(R.id.drop_distance, data.firstNonEmpty("tripDistanceKm", "distance").km())
+        // Before pickup only the distance to the restaurant is shown.
+        root.findViewById<View>(R.id.drop_distance)?.visibility = View.GONE
 
         val itemCount = data.firstNonEmpty("itemsCount", "itemCount", "totalItems")
         val itemsN = itemCount.toIntOrNull() ?: 0
@@ -264,14 +265,14 @@ object NewOrderOverlay {
             root.text(R.id.collect_note, "Prepaid — collect nothing at delivery.")
         }
 
-        val tripKm = data.firstNonEmpty("tripDistanceKm", "distance").km()
+        val pickupKm = data.firstNonEmpty("pickupDistanceKm").km()
         // Same order as the in-app card (DeliveryOrder.eta): the server's
         // door-to-door ETA — the one the customer sees — then the routed
         // restaurant→customer drive. One figure, "18 min", like everywhere else.
         val mins = data.firstNonEmpty("etaMinutes", "tripDurationMins").toFloatOrNull()?.toInt()
         val etaLabel = if (mins == null || mins <= 0) "—" else "$mins min"
 
-        root.html(R.id.map_chip_distance, "<b>$tripKm</b><br/><font color='#6B7280'>Total Distance</font>")
+        root.html(R.id.map_chip_distance, "<b>$pickupKm</b><br/><font color='#6B7280'>To Restaurant</font>")
         root.html(R.id.map_chip_eta, "<b>$etaLabel</b><br/><font color='#6B7280'>Est. Delivery Time</font>")
 
         bindThumbnails(root, data["items"], itemCount.toIntOrNull() ?: 0)
