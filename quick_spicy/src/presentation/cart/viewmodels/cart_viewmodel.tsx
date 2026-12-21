@@ -15,6 +15,7 @@ import { Text } from '../../../ui/Text';
 import { Icon } from '../../../ui/Icon';
 import { useAppTheme } from '../../branding/app_theme';
 import { Deliverability } from '../../../core/state/deliverability';
+import { OpenStatus } from '../../../core/state/open_status';
 import { AppSnackbar } from '../../common_widgets/app_snackbar';
 import { UserLocation } from '../../home/viewmodels/user_location_provider';
 
@@ -217,11 +218,12 @@ export class CartViewModel extends Notifier<CartState> {
   }
 
   /**
-   * True, with the server's reason shown, when [restaurantId] cannot deliver to
-   * the current address. Asked before anything is added or the cart is switched.
+   * True, with the server's reason shown, when [restaurantId] is not taking
+   * orders now or cannot deliver to the current address. Asked before anything is added or the cart is switched.
    */
-  refuseTooFar(restaurantId: string): boolean {
-    const reason = Deliverability.reasonFor(restaurantId, UserLocation.discoveryPoint);
+  refuseAdd(restaurantId: string): boolean {
+    const reason =
+      OpenStatus.closedReason(restaurantId) ?? Deliverability.reasonFor(restaurantId, UserLocation.discoveryPoint);
     if (reason == null) return false;
     AppSnackbar.warning(reason, { duration: 3500 });
     return true;
@@ -248,9 +250,9 @@ export class CartViewModel extends Notifier<CartState> {
       selectedAddonDetails?: FoodAddon[];
     } = {},
   ): boolean {
-    // Too far to deliver to the current address: say so instead of letting the
+    // Closed, or too far to deliver to the current address: say so instead of letting the
     // customer fill a cart that checkout would refuse.
-    if (this.refuseTooFar(food.restaurantId)) return false;
+    if (this.refuseAdd(food.restaurantId)) return false;
     void AppAnalytics.addToCart({ id: food.id, name: food.name, price: food.price, quantity });
     // If the food item has variants and no variant was explicitly selected,
     // default to the first size variant so backend variant validation passes.

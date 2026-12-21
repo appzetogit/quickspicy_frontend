@@ -45,7 +45,7 @@ export async function ensureCartRestaurant(
 /// this automatically opens [FoodDetailSheet] with option focus instead of
 /// adding a default item directly.
 ///
-/// False when nothing was added here: refused (too far to deliver, the reason
+/// False when nothing was added here: refused (closed or too far to deliver, the reason
 /// is shown), dismissed, or handed to [FoodDetailSheet], which adds by itself.
 export async function addFoodToCart(
   food: FoodModel,
@@ -72,7 +72,7 @@ export async function addFoodToCart(
   } = {},
 ): Promise<boolean> {
   // Before the cart is switched or any choice is asked for.
-  if (ref.read(cartViewModelProvider.notifier).refuseTooFar(food.restaurantId)) return false;
+  if (ref.read(cartViewModelProvider.notifier).refuseAdd(food.restaurantId)) return false;
 
   // Check if item has backend variants or add-ons and hasn't been configured yet
   const hasVariants = food.variants.length > 0;
@@ -157,7 +157,7 @@ export async function addAnotherOfFood(food: FoodModel, { ref = defaultRef }: { 
     return;
   }
   const cart = ref.read(cartViewModelProvider.notifier);
-  if (cart.refuseTooFar(food.restaurantId)) return;
+  if (cart.refuseAdd(food.restaurantId)) return;
   // Cached by the first add, which waited for it.
   const addons = (ref.read(restaurantAddonsProvider(food.restaurantId)).value ?? []) as FoodAddon[];
   const customisable = food.variants.length > 0 || last.selectedAddons.length > 0 || addons.some((a) => a.appliesTo(food.id));

@@ -614,7 +614,7 @@ export function FoodDetailScreen({ food }: FoodDetailScreenProps) {
         AppSnackbar.show(missing);
         return true;
       }
-      return ref.read(cartViewModelProvider.notifier).refuseTooFar(food.restaurantId);
+      return ref.read(cartViewModelProvider.notifier).refuseAdd(food.restaurantId);
     };
 
     const onAddToCart = async () => {

@@ -2,6 +2,7 @@ import { ApiConfig, ApiPaths } from '../../core/config/api_config';
 import { UserLocation } from '../../presentation/home/viewmodels/user_location_provider';
 import type { ApiClient } from '../../core/network/api_client';
 import { Deliverability, type DeliverabilityPoint } from '../../core/state/deliverability';
+import { OpenStatus } from '../../core/state/open_status';
 import { CategoryModel } from '../models/category_model';
 import { FoodModel } from '../models/food_model';
 import { FoodAddon } from '../models/food_variant';
@@ -222,16 +223,21 @@ export class CatalogRemoteDataSource {
 
   /**
    * A restaurant from the server's answer for [point]. Whether it delivers
-   * there is noted, so the cart refuses it wherever Add is tapped.
+   * there, and whether it is open, is noted, so the cart refuses it wherever
+   * Add is tapped. [live] is false for a saved copy: its open flag is old news.
    */
   private static _restaurantAt(
     json: Record<string, any>,
     point: { lat?: number | null; lng?: number | null } | null | undefined,
+    live = true,
   ): RestaurantModel {
     const model = RestaurantModel.fromApi(json);
     const at: DeliverabilityPoint | null =
       point?.lat != null && point?.lng != null ? { lat: point.lat, lng: point.lng } : null;
     if (json['isDeliverable'] != null) Deliverability.note(model.id, model.isDeliverable, model.notDeliverableReason, at);
+    if (live && typeof json['isOpenNow'] === 'boolean') {
+      OpenStatus.note(model.id, json['isOpenNow'], { name: model.name, opensLabel: model.opensLabel });
+    }
     return model;
   }
 
@@ -260,11 +266,11 @@ export class CatalogRemoteDataSource {
   } = {}): Promise<RestaurantModel[]> {
     const here = CatalogRemoteDataSource._lastKnownPoint;
     const point = lat != null && lng != null ? { lat, lng } : here;
-    const parse = (data: Record<string, any>): RestaurantModel[] =>
+    const parse = (data: Record<string, any>, live: boolean): RestaurantModel[] =>
       CatalogRemoteDataSource.sortOpenFirst(
         listOf(data['restaurants'])
           .filter(isMap)
-          .map((e) => CatalogRemoteDataSource._restaurantAt(e, point))
+          .map((e) => CatalogRemoteDataSource._restaurantAt(e, point, live))
           .filter((r) => !this._hidden.has(r.id)),
         { byDistance: true },
       );
@@ -285,9 +291,9 @@ export class CatalogRemoteDataSource {
       },
       auth: false,
       cacheTtl: CatalogRemoteDataSource._cacheTtl,
-      onCache: onCache == null ? undefined : (cached: Record<string, any>) => onCache(parse(cached)),
+      onCache: onCache == null ? undefined : (cached: Record<string, any>) => onCache(parse(cached, false)),
     });
-    return parse(data);
+    return parse(data, true);
   }
 
   async getRestaurantById(id: string): Promise<RestaurantModel | null> {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated as RNAnimated,
+  AppState,
   FlatList,
   Pressable,
   ScrollView,
@@ -23,7 +24,7 @@ import { Haptics } from '../../../core/utils/haptics';
 import type { CategoryModel } from '../../../data/models/category_model';
 import type { FoodModel } from '../../../data/models/food_model';
 import { RestaurantModel } from '../../../data/models/restaurant_model';
-import { restaurantByIdProvider, restaurantDetailProvider } from '../../../di/catalog_providers';
+import { catalogRemoteDataSourceProvider, restaurantByIdProvider, restaurantDetailProvider } from '../../../di/catalog_providers';
 import { Icon } from '../../../ui/Icon';
 import { Text } from '../../../ui/Text';
 import { usePopScope } from '../../../ui/pop_scope';
@@ -48,6 +49,7 @@ import { OfferUnlockStrip } from '../widgets/offer_unlock_strip';
 import { ReviewsSheet } from '../widgets/reviews_sheet';
 import { RestaurantInfoScreen } from './restaurant_info_screen';
 import { Deliverability } from '../../../core/state/deliverability';
+import { OpenStatus } from '../../../core/state/open_status';
 import { deliveryPointProvider } from '../../home/viewmodels/user_location_provider';
 
 /**
@@ -205,6 +207,36 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
       return null;
     }
   })();
+
+  // Not taking orders (switched off, or outside its hours), else null. Asked
+  // again while the page is open: a restaurant can go off or come back any time.
+  const [closedReason, setClosedReason] = useState<string | null>(() => OpenStatus.closedReason(_restaurantId));
+  useEffect(() => {
+    const rid = _restaurantId;
+    if (rid == null || rid.length === 0) return;
+    let live = true;
+    const check = async () => {
+      try {
+        await ref.read(catalogRemoteDataSourceProvider).getRestaurantById(rid);
+      } catch {
+        // Offline: keep the last answer; checkout has the final say.
+      }
+      if (live) setClosedReason(OpenStatus.closedReason(rid));
+    };
+    void check();
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void check();
+    }, 60 * 1000);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void check();
+    });
+    return () => {
+      live = false;
+      clearInterval(timer);
+      sub.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [_restaurantId]);
 
   /**
    * The menu after the veg / non-veg / search filters, but before the
@@ -389,6 +421,13 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
     ref.invalidate(restaurantMenuProvider(rid));
     ref.invalidate(restaurantDetailProvider(rid));
     ref.invalidate(restaurantByIdProvider(rid));
+    void ref
+      .read(catalogRemoteDataSourceProvider)
+      .getRestaurantById(rid)
+      .catch(() => null)
+      .then(() => {
+        if (mounted.current) setClosedReason(OpenStatus.closedReason(rid));
+      });
     try {
       await ref.read(restaurantMenuProvider(rid).future);
     } catch {
@@ -1501,7 +1540,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
             }}
           >
             <View style={{ height: 8 }} />
-            {tooFarReason != null && (
+            {(closedReason ?? tooFarReason) != null && (
               <View
                 style={{
                   flexDirection: 'row',
@@ -1516,15 +1555,21 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                   borderColor: palette.line('#FECDD3'),
                 }}
               >
-                <Icon name="location_on_rounded" size={18} color={palette.fg('#E11D48')} />
+                <Icon
+                  name={closedReason != null ? 'schedule_rounded' : 'location_on_rounded'}
+                  size={18}
+                  color={palette.fg('#E11D48')}
+                />
                 <View style={{ width: 8 }} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 13, fontWeight: '700', color: palette.fg('#9F1239') }}>
-                    Outside your delivery area
+                    {closedReason != null ? 'Not taking orders' : 'Outside your delivery area'}
                   </Text>
                   <View style={{ height: 2 }} />
                   <Text style={{ fontSize: 12, fontWeight: '500', color: palette.fg('#9F1239') }}>
-                    {tooFarReason} You can browse the menu, but ordering needs a closer address.
+                    {closedReason != null
+                      ? `${closedReason} You can still browse the menu.`
+                      : `${tooFarReason} You can browse the menu, but ordering needs a closer address.`}
                   </Text>
                 </View>
               </View>

@@ -91,7 +91,9 @@ export async function resolveReorderItems(order: OrderModel): Promise<CartItemMo
  * anything went in; the caller then opens the cart.
  */
 export async function reorderIntoCart(order: OrderModel, ref: { read: ReadFn } = { read: read as ReadFn }): Promise<boolean> {
-  if (ref.read(cartViewModelProvider.notifier).refuseTooFar(order.restaurantId)) return false;
+  // Asked now: from My Orders nothing has said yet whether it is open.
+  await ref.read(catalogRemoteDataSourceProvider).getRestaurantById(order.restaurantId).catch(() => null);
+  if (ref.read(cartViewModelProvider.notifier).refuseAdd(order.restaurantId)) return false;
   await ensureCartRestaurant(order.restaurantId, ref, order.restaurantName);
   const items = await resolveReorderItems(order);
   const cart = ref.read(cartViewModelProvider.notifier);
