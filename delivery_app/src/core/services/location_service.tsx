@@ -8,6 +8,7 @@ import * as TaskManager from 'expo-task-manager';
 
 import { Provider, StreamController, type Stream, type StreamSubscription } from '../state/riverpod';
 import { showDialog } from '../../ui/overlay';
+import { LegalPageSheet } from '../widgets/legal_page_sheet';
 import { Text } from '../../ui/Text';
 import { AppColors } from '../theme/app_colors';
 
@@ -57,6 +58,58 @@ TaskManager.defineTask<{ locations?: Location.LocationObject[] }>(LOCATION_TASK,
 });
 
 /**
+ * Google Play's "prominent disclosure": what location is collected, what for,
+ * and that it goes on in the background. Every location permission request on
+ * Android must come straight after this, and only on Agree — closing it any
+ * other way is a no. Play rejected version 1.0.2 (9) for asking without it.
+ */
+export async function agreeToLocation(step: 'access' | 'background'): Promise<boolean> {
+  if (Platform.OS !== 'android') return true; // iOS shows its own reason text in the prompt.
+  const agreed = await showDialog<boolean>({
+    builder: (close) => (
+      <View>
+        <Text style={{ fontSize: 20, fontWeight: '700', color: AppColors.lightTextPrimary }}>
+          {step === 'access' ? 'How we use your location' : 'Location in the background'}
+        </Text>
+        <View style={{ height: 14 }} />
+        <Text style={{ fontSize: 14, lineHeight: 21, color: AppColors.lightTextPrimary }}>
+          {'QuickSpicy Delivery Partner collects location data to enable nearby order alerts and live delivery ' +
+            'tracking even when the app is closed or not in use.'}
+        </Text>
+        <View style={{ height: 10 }} />
+        <Text style={{ fontSize: 14, lineHeight: 21, color: AppColors.lightTextSecondary }}>
+          {'While you are online, your location is sent to QuickSpicy to offer you nearby orders. During a delivery ' +
+            'it is shared with the customer so they can track the order.'}
+        </Text>
+        {step === 'background' && (
+          <Text style={{ fontSize: 14, lineHeight: 21, color: AppColors.lightTextSecondary, marginTop: 10 }}>
+            {'If you agree, choose "Allow all the time" on the next screen.'}
+          </Text>
+        )}
+        <Pressable
+          onPress={() => void LegalPageSheet.show({ pageKey: 'privacy', title: 'Privacy Policy' })}
+          style={{ paddingVertical: 10, alignSelf: 'flex-start' }}
+        >
+          <Text style={{ fontSize: 13, color: AppColors.primary, textDecorationLine: 'underline' }}>Privacy Policy</Text>
+        </Pressable>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 10, gap: 8 }}>
+          <Pressable onPress={() => close(false)} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+            <Text style={{ color: AppColors.primary, fontWeight: '600' }}>Not now</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => close(true)}
+            style={{ paddingHorizontal: 24, paddingVertical: 12, borderRadius: 10, backgroundColor: AppColors.primary }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Agree</Text>
+          </Pressable>
+        </View>
+      </View>
+    ),
+  });
+  return agreed === true;
+}
+
+/**
  * Streams GPS positions while the partner is online. On Android this runs
  * as a foreground service with a persistent notification (via expo-location's
  * `foregroundService` option) so pings keep flowing when the app is
@@ -95,7 +148,10 @@ export class LocationService {
     if (this._startupPromptAsked) return;
     this._startupPromptAsked = true;
 
-    // Notifications first, then location — one dialog at a time.
+    // Location first, so its disclosure is the first thing a new rider sees;
+    // then notifications — one dialog at a time.
+    await this._promptLocation();
+
     if (Platform.OS === 'android') {
       const n = await Notifications.getPermissionsAsync();
       // Not gated on canAskAgain: it can wrongly read false, and Android silently refuses a real "don't ask again".
@@ -103,15 +159,23 @@ export class LocationService {
     } else {
       await messaging().requestPermission({ alert: true, badge: true, sound: true }).catch(() => {});
     }
+  }
 
+  private static readonly _declinedKey = 'location_disclosure_declined';
+
+  private async _promptLocation(): Promise<void> {
     let permission = await Location.getForegroundPermissionsAsync();
     if (!permission.granted) {
+      // Said no before, here or to Android: ask again only when they go online.
+      if (!permission.canAskAgain) return;
+      if ((await AsyncStorage.getItem(LocationService._declinedKey)) === 'true') return;
+      if (!(await agreeToLocation('access'))) {
+        await AsyncStorage.setItem(LocationService._declinedKey, 'true');
+        return;
+      }
       permission = await Location.requestForegroundPermissionsAsync();
     }
-
-    if (Platform.OS === 'android' && permission.granted) {
-      await this._offerBackgroundLocation();
-    }
+    if (Platform.OS === 'android' && permission.granted) await this._offerBackgroundLocation();
   }
 
   private static readonly _backgroundAskedKey = 'background_location_asked';
@@ -121,27 +185,7 @@ export class LocationService {
     if ((await AsyncStorage.getItem(LocationService._backgroundAskedKey)) === 'true') return;
     await AsyncStorage.setItem(LocationService._backgroundAskedKey, 'true');
 
-    const proceed = await showDialog<boolean>({
-      builder: (close) => (
-        <View>
-          <Text style={{ fontSize: 24, color: AppColors.lightTextPrimary }}>Allow location all the time</Text>
-          <View style={{ height: 16 }} />
-          <Text style={{ fontSize: 14, color: AppColors.lightTextSecondary }}>
-            {'Choose "Allow all the time" on the next screen, so new orders and ' +
-              'live tracking keep working while the app is in the background.'}
-          </Text>
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 24, gap: 8 }}>
-            <Pressable onPress={() => close(false)} style={{ paddingHorizontal: 12, paddingVertical: 10 }}>
-              <Text style={{ color: AppColors.primary, fontWeight: '500' }}>Not now</Text>
-            </Pressable>
-            <Pressable onPress={() => close(true)} style={{ paddingHorizontal: 12, paddingVertical: 10 }}>
-              <Text style={{ color: AppColors.primary, fontWeight: '500' }}>Continue</Text>
-            </Pressable>
-          </View>
-        </View>
-      ),
-    });
-    if (proceed === true) await Location.requestBackgroundPermissionsAsync();
+    if (await agreeToLocation('background')) await Location.requestBackgroundPermissionsAsync();
   }
 
   async ensurePermissions(): Promise<boolean> {
@@ -170,6 +214,7 @@ export class LocationService {
     }
 
     if (!permission.granted) {
+      if (!(await agreeToLocation('access'))) return false;
       permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted && !permission.canAskAgain) {
         await Linking.openSettings();

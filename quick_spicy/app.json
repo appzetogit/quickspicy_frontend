@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quick Spicy",
     "slug": "minto-user",
-    "version": "1.0.1",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/images/logo.png",
     "scheme": "mintofood",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.quickspicy.user",
-      "versionCode": 5,
+      "versionCode": 8,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive_icon.png",
@@ -99,7 +99,7 @@
             "minSdkVersion": 24,
             "compileSdkVersion": 36,
             "targetSdkVersion": 36,
-            "kotlinVersion": "1.9.24"
+            "kotlinVersion": "2.0.21"
           },
           "ios": {
             "useFrameworks": "static"

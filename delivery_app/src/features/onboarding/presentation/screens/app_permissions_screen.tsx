@@ -6,6 +6,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { agreeToLocation } from '../../../../core/services/location_service';
 import { AppColors } from '../../../../core/theme/app_colors';
 import { Colors, withAlpha } from '../../../../presentation/branding/app_colors';
 import { Icon } from '../../../../ui/Icon';
@@ -68,6 +69,7 @@ async function isGranted(p: AppPermission): Promise<boolean> {
 /** `Permission.x.request()` → isGranted. */
 async function requestPermission(p: AppPermission): Promise<boolean> {
   try {
+    if (p === 'location' && !(await isGranted(p)) && !(await agreeToLocation('access'))) return false;
     if (Platform.OS === 'android') {
       if (p === 'notification' && Number(Platform.Version) < 33) return true;
       const res = await PermissionsAndroid.requestMultiple(androidPermissions(p));

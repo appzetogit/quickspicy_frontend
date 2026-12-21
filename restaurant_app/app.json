@@ -2,7 +2,7 @@
   "expo": {
     "name": "QuickSpicy Restaurant Partner",
     "slug": "quickspicy-restaurant",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/images/logo.png",
     "scheme": "quickspicyrestaurant",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.quickspicy.restaurant",
-      "versionCode": 2,
+      "versionCode": 4,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive_icon.png",
@@ -101,7 +101,7 @@
             "minSdkVersion": 24,
             "compileSdkVersion": 36,
             "targetSdkVersion": 36,
-            "kotlinVersion": "1.9.24"
+            "kotlinVersion": "2.0.21"
           },
           "ios": {
             "useFrameworks": "static"

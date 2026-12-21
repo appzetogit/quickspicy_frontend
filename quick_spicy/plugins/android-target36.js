@@ -1,11 +1,14 @@
 /**
- * What targetSdk 36 changes under a React Native 0.76 app, put back:
- *  - Android 16 stops calling onBackPressed, which is all RN 0.76 listens to:
+ * What targetSdk 36 changes under a React Native 0.77 app, put back:
+ *  - Android 16 stops calling onBackPressed, which is all RN 0.77 listens to:
  *    without the opt-out the back button skips every BackHandler.
  *  - Android 15+ draws behind the navigation bar and no longer resizes for the
  *    keyboard, so the activity pads its own content by both.
+ *
+ * And 16 KB memory pages, which Play requires: NDK 28 builds for them by
+ * default, and expo-image's GIF and AVIF decoders need their newer builds.
  */
-const { withAndroidManifest, withMainActivity, AndroidConfig } = require('expo/config-plugins');
+const { withAndroidManifest, withMainActivity, withProjectBuildGradle, AndroidConfig } = require('expo/config-plugins');
 
 const MARK = 'applyBottomInsets()';
 
@@ -32,10 +35,33 @@ function patchMainActivity(src) {
   return out;
 }
 
+const NDK = '28.2.13676358';
+const FORCE = `allprojects {
+    // 16 KB pages: the versions expo-image asks for are 4 KB only.
+    configurations.all {
+        resolutionStrategy {
+            force 'com.github.penfeizhou.android.animation:gif:3.0.5'
+            force 'org.aomedia.avif.android:avif:1.1.1.14d8e3c4'
+        }
+    }
+`;
+
+function patchProjectGradle(src) {
+  let out = src.replace(/ndkVersion = "[^"]*"/, `ndkVersion = "${NDK}"`);
+  if (!out.includes(NDK)) throw new Error('android-target36: ndkVersion not found');
+  if (!out.includes('animation:gif:3.0.5')) out = out.replace('allprojects {\n', FORCE);
+  if (!out.includes('animation:gif:3.0.5')) throw new Error('android-target36: allprojects not found');
+  return out;
+}
+
 module.exports = function withAndroidTarget36(config) {
   config = withAndroidManifest(config, (cfg) => {
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(cfg.modResults);
     app.$['android:enableOnBackInvokedCallback'] = 'false';
+    return cfg;
+  });
+  config = withProjectBuildGradle(config, (cfg) => {
+    cfg.modResults.contents = patchProjectGradle(cfg.modResults.contents);
     return cfg;
   });
   return withMainActivity(config, (cfg) => {
@@ -44,3 +70,4 @@ module.exports = function withAndroidTarget36(config) {
   });
 };
 module.exports.patchMainActivity = patchMainActivity;
+module.exports.patchProjectGradle = patchProjectGradle;

@@ -163,16 +163,19 @@ function confirm(title: string, body: string, action: string): Promise<boolean |
 }
 
 /** One cart: dish photo, restaurant, View Menu, View Cart (N items), remove. */
-function CartBar({
+export function CartBar({
   cart,
   name,
   floating = false,
   onNavigate,
+  onViewCart,
 }: {
   cart: ParkedCart;
   name: string;
   floating?: boolean;
   onNavigate?: () => void;
+  /** Opens the cart; by default this pushes the cart screen. */
+  onViewCart?: () => void;
 }) {
   const isDark = useAppTheme().isDark;
   const count = cart.items.reduce((n, i) => n + i.quantity, 0);
@@ -209,7 +212,9 @@ function CartBar({
         onPress={() => {
           Haptics.light();
           onNavigate?.();
-          void router.push(`${RouteNames.restaurantDetail}/${cart.restaurantId}`);
+          // Already on this restaurant's page: its menu is what is on screen.
+          const menu = `${RouteNames.restaurantDetail}/${cart.restaurantId}`;
+          if (router.currentPath !== menu) void router.push(menu);
         }}
       >
         <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 18, fontWeight: '600', color: ink }}>
@@ -225,7 +230,8 @@ function CartBar({
           Haptics.light();
           read(cartViewModelProvider.notifier).activate(cart.restaurantId);
           onNavigate?.();
-          void router.push(RouteNames.cart);
+          if (onViewCart) onViewCart();
+          else void router.push(RouteNames.cart);
         }}
         style={({ pressed }) => ({
           paddingHorizontal: 14,

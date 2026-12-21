@@ -2,7 +2,7 @@
   "expo": {
     "name": "QuickSpicy Delivery Partner",
     "slug": "quickspicy-delivery",
-    "version": "1.0.1",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/images/logo.png",
     "scheme": "quickspicydelivery",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.quickspicy.delivery",
-      "versionCode": 8,
+      "versionCode": 10,
       "splash": {
         "image": "./assets/images/splash_android.png",
         "resizeMode": "contain",
@@ -106,7 +106,7 @@
             "minSdkVersion": 24,
             "compileSdkVersion": 36,
             "targetSdkVersion": 36,
-            "kotlinVersion": "1.9.24"
+            "kotlinVersion": "2.0.21"
           },
           "ios": {
             "useFrameworks": "static"

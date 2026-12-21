@@ -153,7 +153,10 @@ export function OverlayHost() {
     };
   }, []);
 
-  // Android back closes the top-most dismissible dialog / sheet first.
+  // Android back closes the top-most dismissible dialog / sheet first. The
+  // newest listener runs first, so this re-registers as overlays open: added
+  // once, a screen opened later took the back press and left with the sheet up.
+  const openCount = entries.length;
   useEffect(() => {
     const h = BackHandler.addEventListener('hardwareBackPress', () => {
       const top = [...entries].reverse().find((e) => e.kind !== 'overlay');
@@ -163,7 +166,7 @@ export function OverlayHost() {
       return true;
     });
     return () => h.remove();
-  }, []);
+  }, [openCount]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
