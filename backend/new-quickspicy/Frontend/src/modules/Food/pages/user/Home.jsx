@@ -104,7 +104,7 @@ import {
 } from "@food/components/ui/dropdown-menu";
 import { useDeliveryLocation } from "@food/context/DeliveryLocationContext";
 import brandLogo from "@food/assets/quickspicy-logo.png";
-import offerImage from "@food/assets/offerimage.png";
+import offerImage from "@food/assets/offerimage.webp";
 import api, { restaurantAPI, adminAPI } from "@food/api";
 import { usePublicAppConfig } from "@food/context/PublicAppConfigContext";
 import { API_BASE_URL } from "@food/api/config";
@@ -120,9 +120,9 @@ import ServicePauseNotice from "@food/components/user/ServicePauseNotice";
 
 // Explore More Icons
 import exploreOffers from "@food/assets/explore more icons/offers.png";
-import exploreGourmet from "@food/assets/explore more icons/gourmet.png";
+import exploreGourmet from "@food/assets/explore more icons/gourmet.webp";
 import exploreTop10 from "@food/assets/explore more icons/top 10.png";
-import exploreCollection from "@food/assets/explore more icons/collection.png";
+import exploreCollection from "@food/assets/explore more icons/collection.webp";
 import RestaurantTagPills from "@food/components/user/RestaurantTagPills";
 
 // Banner images for hero carousel - will be fetched from API
@@ -545,7 +545,7 @@ const RestaurantCard = React.memo(({
 
   return (
     <div
-      className="h-full transform transition-all duration-300 hover:-translate-y-3 hover:scale-[1.02]"
+      className="h-full transform transition-all duration-300 hover:-translate-y-3 hover:scale-[1.02] desk:hover:-translate-y-1 desk:hover:scale-100"
       style={{
         perspective: 1000,
         animation:
@@ -555,7 +555,7 @@ const RestaurantCard = React.memo(({
       }}>
       <div className="h-full group">
         <Card
-          className={`overflow-hidden gap-0 border-0 dark:border-gray-800 bg-white dark:bg-[#1a1a1a] border-background transition-all duration-500 py-0 rounded-[28px] flex flex-col h-full w-full relative shadow-sm hover:shadow-xl ${
+          className={`overflow-hidden gap-0 border-0 dark:border-gray-800 bg-white dark:bg-[#1a1a1a] border-background transition-all duration-500 py-0 rounded-[28px] desk:rounded-2xl flex flex-col h-full w-full relative shadow-sm hover:shadow-xl ${
             isOutOfService || !availability.isOpen
               ? "grayscale opacity-75"
               : ""
@@ -638,11 +638,11 @@ const RestaurantCard = React.memo(({
             className="flex-grow"
           >
             <div className="transform transition-transform duration-300 group-hover:-translate-y-1">
-              <CardContent className="p-3 sm:p-4 lg:p-5 pt-3 sm:pt-4 lg:pt-5 flex flex-col h-full">
+              <CardContent className="p-3 sm:p-4 lg:p-5 pt-3 sm:pt-4 lg:pt-5 desk:p-4 desk:pt-4 flex flex-col h-full">
                 {/* Restaurant Name & Rating */}
                 <div className="flex items-start justify-between gap-2 mb-2 lg:mb-3">
                   <div className="flex-1 min-w-0">
-                    <h3 className="text-lg lg:text-2xl font-medium text-gray-950 dark:text-white line-clamp-1 leading-tight tracking-tight transition-colors duration-300 group-hover:text-[#E64100]">
+                    <h3 className="text-lg lg:text-2xl desk:text-[17px] desk:font-semibold font-medium text-gray-950 dark:text-white line-clamp-1 leading-tight tracking-tight transition-colors duration-300 group-hover:text-[#E64100]">
                       {restaurant.name}
                     </h3>
                     <div className="flex flex-wrap items-center gap-2 mt-2">
@@ -676,13 +676,13 @@ const RestaurantCard = React.memo(({
                     </div>
                   </div>
                   <div
-                    className={`flex-shrink-0 ${Number(restaurant.rating) > 0 ? "" : "bg-gray-400"} text-white px-3 py-1.5 rounded-2xl flex items-center gap-1.5 shadow-md transform transition-transform duration-300 group-hover:scale-110`}
+                    className={`flex-shrink-0 ${Number(restaurant.rating) > 0 ? "" : "bg-gray-400"} text-white px-3 py-1.5 desk:px-2 desk:py-1 desk:rounded-lg rounded-2xl flex items-center gap-1.5 shadow-md transform transition-transform duration-300 group-hover:scale-110`}
                     style={Number(restaurant.rating) > 0 ? {
                       backgroundColor: "var(--module-theme-color, #E64100)",
                       boxShadow: "0 6px 14px rgba(var(--module-theme-rgb, 230, 65, 0), 0.30)",
                     } : undefined}
                   >
-                    <span className="text-sm lg:text-lg font-medium tracking-tight">
+                    <span className="text-sm lg:text-lg desk:text-sm font-medium tracking-tight">
                       {Number(restaurant.rating) > 0 ? Number(restaurant.rating).toFixed(1) : "NEW"}
                     </span>
                     {Number(restaurant.rating) > 0 && <Star className="h-3.5 w-3.5 lg:h-4.5 lg:w-4.5 fill-white text-white" strokeWidth={0} />}
@@ -690,7 +690,7 @@ const RestaurantCard = React.memo(({
                 </div>
 
                 {/* Delivery Time & Distance */}
-                <div className="flex items-center gap-1 text-sm lg:text-base text-gray-500 mb-2 lg:mb-3 transition-opacity duration-300 opacity-70 group-hover:opacity-100">
+                <div className="flex items-center gap-1 text-sm lg:text-base desk:text-[13px] text-gray-500 mb-2 lg:mb-3 transition-opacity duration-300 opacity-70 group-hover:opacity-100">
                   <Clock
                     className="h-4 w-4 lg:h-5 lg:w-5 text-gray-500 dark:text-gray-400"
                     strokeWidth={1.5}
@@ -855,12 +855,10 @@ export default function Home() {
   const restaurantsDataRef = useRef(restaurantsData);
   const [realCategories, setRealCategories] = useState([]);
   const [loadingRealCategories, setLoadingRealCategories] = useState(true);
-  const [menuCategories, setMenuCategories] = useState([]);
-  const [loadingMenuCategories, setLoadingMenuCategories] = useState(false);
-  const [, setRestaurantDietMeta] = useState({});
   const [showAllCategoriesModal, setShowAllCategoriesModal] = useState(false);
   const [availabilityTick, setAvailabilityTick] = useState(Date.now());
-  const RESTAURANTS_BATCH_SIZE = 9;
+  // 12 fills whole rows of the desktop grid (three or four across).
+  const [RESTAURANTS_BATCH_SIZE] = useState(() => (window.matchMedia("(min-width: 68.75rem)").matches ? 12 : 9));
   const homeScrollRestoreRef = useRef(null);
   if (homeScrollRestoreRef.current === null) {
     const boot = homeRestoreBootRef.current;
@@ -908,17 +906,6 @@ export default function Home() {
         .replace(/(^-|-$)/g, ""),
     [],
   );
-
-  // Stable list of restaurant ids for menu-category union so we don't refetch menus
-  // when `restaurantsData` changes for reasons like distance recalculation or outletTimings enrichment.
-  const menuUnionRestaurantIdsKey = useMemo(() => {
-    if (!Array.isArray(restaurantsData) || restaurantsData.length === 0) return "";
-    return restaurantsData
-      .map((r) => String(r?.restaurantId || r?.id || "").trim())
-      .filter(Boolean)
-      .sort()
-      .join(",");
-  }, [restaurantsData]);
 
   const normalizeImageUrl = useCallback(
     (imageUrl) => {
@@ -1292,9 +1279,8 @@ export default function Home() {
 
   const displayCategories = useMemo(() => {
     if (realCategories.length > 0) return realCategories;
-    if (menuCategories.length > 0) return menuCategories;
     return normalizedLandingCategories;
-  }, [menuCategories, realCategories, normalizedLandingCategories]);
+  }, [realCategories, normalizedLandingCategories]);
 
   // Swipe functionality for hero banner carousel
   const touchStartX = useRef(0);
@@ -1364,6 +1350,16 @@ export default function Home() {
       setPrevVegMode(newValue);
     }
   };
+
+  // Desktop header's veg switch: go through the same popups as the toggle here.
+  useEffect(() => {
+    const onVegRequest = (event) => {
+      event.preventDefault();
+      handleVegModeChange(event.detail);
+    };
+    window.addEventListener("qs:veg-mode-request", onVegRequest);
+    return () => window.removeEventListener("qs:veg-mode-request", onVegRequest);
+  });
 
   // Update popup position on scroll/resize
   useEffect(() => {
@@ -1592,7 +1588,7 @@ export default function Home() {
   const gsapAnimationsRef = useRef([]);
   // Show skeletons immediately while loading — delayed toggles caused visible layout swap (CLS).
   const showBannerSkeleton = loadingBanners;
-  const showCategorySkeleton = loadingRealCategories || loadingMenuCategories;
+  const showCategorySkeleton = loadingRealCategories;
   const showExploreSkeleton = loadingLandingConfig;
   const showRestaurantSkeleton = isLoadingFilterResults || loadingRestaurants;
   // Safely get profile context - handle case when ProfileProvider is not available
@@ -1800,8 +1796,6 @@ export default function Home() {
   const [activeScrollSection, setActiveScrollSection] = useState("sort");
   const rightContentRef = useRef(null);
   const restaurantsRequestSeqRef = useRef(0);
-  const menuUnionRequestSeqRef = useRef(0);
-  const menuUnionCacheRef = useRef(new Map());
 
   // Scroll tracking effect
   useEffect(() => {
@@ -2376,179 +2370,6 @@ export default function Home() {
     effectiveLocation?.coordinates?.[1],
   ]);
 
-  // IMPORTANT:
-  // Homepage should avoid eager N+1 menu requests. We only resolve menu metadata
-  // when the UI truly needs it: Veg Mode is enabled, or admin categories are unavailable.
-  useEffect(() => {
-    const restaurantIds = menuUnionRestaurantIdsKey
-      ? menuUnionRestaurantIdsKey.split(",").filter(Boolean)
-      : [];
-    const shouldFetchMenuMeta = vegMode || realCategories.length === 0;
-
-    const fetchMenuCategories = async () => {
-      const requestSeq = ++menuUnionRequestSeqRef.current;
-
-      if (!menuUnionRestaurantIdsKey || !shouldFetchMenuMeta) {
-        setMenuCategories([]);
-        setRestaurantDietMeta({});
-        setLoadingMenuCategories(false);
-        return;
-      }
-
-      setLoadingMenuCategories(true);
-      try {
-        const categoryMap = new Map();
-        const menuCache = menuUnionCacheRef.current;
-        const menuResponses = [];
-
-        for (let index = 0; index < restaurantIds.length; index += 4) {
-          const batchIds = restaurantIds.slice(index, index + 4);
-          const batchResponses = await Promise.all(
-            batchIds.map(async (id) => {
-              if (!id) return { id: null, menu: null };
-
-              if (menuCache.has(id)) {
-                return { id, menu: menuCache.get(id) };
-              }
-
-              try {
-                const response = await restaurantAPI.getMenuByRestaurantId(id);
-                const menu = response?.data?.data?.menu || null;
-                menuCache.set(id, menu);
-                return { id, menu };
-              } catch {
-                menuCache.set(id, null);
-                return { id, menu: null };
-              }
-            }),
-          );
-
-          if (requestSeq !== menuUnionRequestSeqRef.current) return;
-          menuResponses.push(...batchResponses);
-        }
-
-        if (requestSeq !== menuUnionRequestSeqRef.current) return;
-
-        const nextDietMeta = {};
-
-        menuResponses.forEach(({ id, menu }) => {
-          let hasVeg = false;
-          let hasNonVeg = false;
-          let hasEgg = false;
-          const sections = Array.isArray(menu?.sections) ? menu.sections : [];
-          sections.forEach((section) => {
-            const sectionItems = Array.isArray(section?.items)
-              ? section.items
-              : [];
-            sectionItems.forEach((item) => {
-              const foodType = String(item?.foodType || "")
-                .trim()
-                .toLowerCase();
-              if (foodType === "veg") hasVeg = true;
-              if (foodType === "egg") hasEgg = true; // Egg is not veg
-              if (
-                foodType === "non-veg" ||
-                foodType === "non veg" ||
-                foodType === "nonveg"
-              )
-                hasNonVeg = true;
-            });
-
-            const subsections = Array.isArray(section?.subsections)
-              ? section.subsections
-              : [];
-            subsections.forEach((subsection) => {
-              const subsectionItems = Array.isArray(subsection?.items)
-                ? subsection.items
-                : [];
-              subsectionItems.forEach((item) => {
-                const foodType = String(item?.foodType || "")
-                  .trim()
-                  .toLowerCase();
-                if (foodType === "veg") hasVeg = true;
-                if (foodType === "egg") hasEgg = true; // Egg is not veg
-                if (
-                  foodType === "non-veg" ||
-                  foodType === "non veg" ||
-                  foodType === "nonveg"
-                )
-                  hasNonVeg = true;
-              });
-            });
-
-            const categoryName = String(section?.name || "").trim();
-            if (!categoryName) return;
-
-            const slug = slugifyCategory(categoryName);
-            if (!slug) return;
-
-            let image = "";
-            if (Array.isArray(section?.items) && section.items.length > 0) {
-              image = normalizeImageUrl(section.items[0]?.image);
-            }
-            if (!image && Array.isArray(section?.subsections)) {
-              for (const subsection of section.subsections) {
-                if (
-                  Array.isArray(subsection?.items) &&
-                  subsection.items.length > 0
-                ) {
-                  image = normalizeImageUrl(subsection.items[0]?.image);
-                  if (image) break;
-                }
-              }
-            }
-
-            if (!categoryMap.has(slug)) {
-              categoryMap.set(slug, {
-                id: slug,
-                name: categoryName,
-                slug,
-                label: categoryName,
-                image: image || "",
-              });
-            } else if (image && !categoryMap.get(slug).image) {
-              categoryMap.get(slug).image = image;
-            }
-          });
-
-          if (id) {
-            nextDietMeta[id] = {
-              hasVeg,
-              hasNonVeg,
-              hasEgg,
-              isPureVeg: hasVeg && !hasNonVeg && !hasEgg,
-            };
-          }
-        });
-
-        const categories = Array.from(categoryMap.values())
-          .sort((a, b) => a.name.localeCompare(b.name))
-          .map((category, index) => ({
-            ...category,
-            image:
-              category.image ||
-              foodImages[index % foodImages.length] ||
-              foodImages[0],
-          }));
-
-        setMenuCategories(categories);
-        setRestaurantDietMeta(nextDietMeta);
-      } finally {
-        if (requestSeq === menuUnionRequestSeqRef.current) {
-          setLoadingMenuCategories(false);
-        }
-      }
-    };
-
-    fetchMenuCategories();
-  }, [
-    menuUnionRestaurantIdsKey,
-    normalizeImageUrl,
-    realCategories.length,
-    slugifyCategory,
-    vegMode,
-  ]);
-
   const matchesVegMode = useCallback(
     (restaurant) => {
       if (!vegMode) return true;
@@ -2921,7 +2742,7 @@ export default function Home() {
         <div
           ref={heroShellRef}
           data-home-hero-shell="true"
-          className="relative w-full overflow-hidden aspect-[1.85/1] rounded-2xl shadow-sm group cursor-pointer bg-white"
+          className="relative w-full overflow-hidden aspect-[1.85/1] desk:aspect-[2.8/1] desk:rounded-3xl rounded-2xl shadow-sm group cursor-pointer bg-white"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
@@ -2949,16 +2770,22 @@ export default function Home() {
             {heroBannerImages.map((image, index) => (
               <div
                 key={`${index}-${image}`}
-                className="absolute inset-0 transition-opacity duration-700 ease-in-out"
+                className="absolute inset-0 overflow-hidden transition-opacity duration-700 ease-in-out"
                 style={{
                   opacity: currentBannerIndex === index ? 1 : 0,
                   zIndex: currentBannerIndex === index ? 2 : 1,
                   pointerEvents: "none",
                 }}>
+                {/* Desktop shows the whole banner, with a soft copy of it behind. */}
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 hidden scale-125 bg-cover bg-center opacity-80 blur-2xl desk:block"
+                  style={{ backgroundImage: `url("${image}")` }}
+                />
                 <img
                   src={image}
                   alt={`Hero Banner ${index + 1}`}
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover desk:relative desk:object-contain"
                   loading={index === currentBannerIndex ? "eager" : "lazy"}
                   fetchPriority={index === currentBannerIndex ? "high" : "low"}
                   draggable={false}
@@ -3005,7 +2832,7 @@ export default function Home() {
   // Memoized Category Rail Header
   const CategoryRailHeader = useMemo(() => {
     return (
-      <section className="space-y-4 pt-4 sm:pt-6">
+      <section className="space-y-4 pt-4 sm:pt-6 desk:pt-10">
         <div className="px-4 flex items-center justify-between">
           <h2 className="text-base sm:text-lg lg:text-xl font-bold text-gray-900 dark:text-white tracking-tight">
             What's on your mind today?
@@ -3026,7 +2853,7 @@ export default function Home() {
     return (
         <div
           ref={categoryScrollRef}
-          className="flex gap-3 sm:gap-4 lg:gap-5 overflow-x-auto overflow-y-visible scrollbar-hide scroll-smooth px-2 sm:px-3 py-2 sm:py-3"
+          className="flex gap-3 sm:gap-4 lg:gap-5 overflow-x-auto overflow-y-visible scrollbar-hide scroll-smooth px-2 sm:px-3 py-2 sm:py-3 desk:px-4 desk:py-5"
           style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
         >
           {showCategorySkeleton ? (
@@ -3036,10 +2863,10 @@ export default function Home() {
               <Link
                 key={category.id || index}
                 to={`/food/user/category/${category.slug || category.name.toLowerCase().replace(/\s+/g, "-")}`}
-                className="flex-shrink-0 flex flex-col items-center gap-2 group transition-all duration-300 hover:-translate-y-1"
+                className="flex-shrink-0 flex flex-col items-center gap-2 group transition-all duration-300 hover:-translate-y-1 desk:min-w-[92px] desk:max-w-[120px] desk:flex-1 desk:gap-3"
                 style={{ animation: `fade-in-up 0.5s ease-out forwards ${index * 0.05}s`, opacity: 0 }}
               >
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden shadow-sm border border-gray-100 dark:border-gray-800 group-hover:border-[#E64100] transition-colors">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden shadow-sm border border-gray-100 dark:border-gray-800 group-hover:border-[#E64100] transition-colors desk:h-[88px] desk:w-[88px] desk:bg-white">
                   <OptimizedImage
                     src={category.image}
                     alt={category.name}
@@ -3047,7 +2874,7 @@ export default function Home() {
                     sizes="80px"
                   />
                 </div>
-                <span className="text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300 text-center truncate max-w-[72px]">
+                <span className="text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-300 text-center truncate max-w-[72px] desk:max-w-[110px] desk:group-hover:text-brand-500">
                   {category.name}
                 </span>
               </Link>
@@ -3076,12 +2903,12 @@ export default function Home() {
 
   return (
 
-    <div className="relative min-h-screen bg-white dark:bg-[#0a0a0a] pb-16 md:pb-6 overflow-x-clip">
+    <div className="relative min-h-screen bg-white dark:bg-[#0a0a0a] pb-16 md:pb-6 overflow-x-clip desk:pb-0">
       <div className="transition-all duration-300">
         {/* Unified Background for Entire Page - Vibrant Food Theme */}
         <div className="absolute top-0 left-0 right-0 bottom-0 pointer-events-none overflow-hidden z-0">
           {/* Main Background */}
-          <div className="absolute inset-0 bg-white dark:bg-[#0a0a0a]"></div>
+          <div className="absolute inset-0 bg-white dark:bg-[#0a0a0a] desk:hidden"></div>
           {/* Background Elements - Reduced to 2 blobs with CSS animations for better performance */}
           <div className="absolute inset-0 overflow-hidden opacity-20">
             {/* Top right blob - CSS animation */}
@@ -3187,7 +3014,7 @@ export default function Home() {
         `}</style>
       </div>
 
-      <div className="relative z-10">
+      <div className="relative z-10 desk:mx-auto desk:max-w-[1320px] desk:px-4 desk:pt-6">
         <HomeHeader topBanners={topBannersData}
           topBannersLoaded={topBannersLoaded}
           activeTab={activeTab}
@@ -3226,7 +3053,7 @@ export default function Home() {
             Keep mounted and toggle blur/background in-place to avoid delayed repaint
             artifacts on fast release. */}
         <div
-          className="fixed top-0 left-0 right-0 z-[48] pointer-events-none"
+          className="fixed top-0 left-0 right-0 z-[48] pointer-events-none desk:hidden"
           style={{
             height: "170px",
             opacity: isCategoryStuck ? 1 : 0,
@@ -3240,7 +3067,7 @@ export default function Home() {
         />
 
         {/* Category Rail — permanently sticky using native CSS for 0 latency. */}
-        <div className="sticky top-[72px] z-[50]">
+        <div className="sticky top-[72px] z-[50] desk:static">
           {CategoryRailSection}
         </div>
 
@@ -3259,7 +3086,7 @@ export default function Home() {
                 Recommended for you
               </h2>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 px-4 pb-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 px-4 pb-2 desk:gap-6">
                 {recommendedForYouRestaurants.map((restaurant, index) => {
                   const restaurantSlug =
                     restaurant.slug ||
@@ -3275,11 +3102,11 @@ export default function Home() {
                         to={`/food/user/restaurants/${restaurantSlug}`}
                         onClick={captureScrollBeforeRestaurantNav}
                         className="block rounded-[20px] overflow-hidden border border-gray-100 dark:border-gray-800 bg-white dark:bg-[#1a1a1a] shadow-sm hover:shadow-md transition-shadow">
-                        <div className="relative h-24 sm:h-28 md:h-32 bg-gray-50">
+                        <div className="relative h-24 sm:h-28 md:h-32 desk:h-40 bg-gray-50">
                           <RestaurantImageCarousel
                             restaurant={restaurant}
                             backendOrigin={BACKEND_ORIGIN}
-                            className="h-24 sm:h-28 md:h-32"
+                            className="h-24 sm:h-28 md:h-32 desk:h-40"
                             roundedClass="rounded-t-[20px]"
                           />
                           <div
@@ -3313,7 +3140,7 @@ export default function Home() {
 
           {/* Restaurants - Enhanced with Animations */}
           <motion.section
-            className="content-auto space-y-0 pt-3 sm:pt-4 lg:pt-6 pb-8 md:pb-10"
+            className="content-auto space-y-0 pt-3 sm:pt-4 lg:pt-6 pb-8 md:pb-10 desk:pt-8"
             initial={false}
             animate={{ opacity: 1 }}>
             <div className="px-4 mb-3 lg:mb-4">
@@ -3348,7 +3175,7 @@ export default function Home() {
                 )}
               </AnimatePresence>
               <div
-                className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-4 lg:gap-5 xl:gap-6 px-4 pt-1 sm:pt-1.5 lg:pt-2 items-stretch ${isLoadingFilterResults || loadingRestaurants ? "opacity-50" : "opacity-100"} transition-opacity duration-300`}>
+                className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 sm:gap-4 lg:gap-5 xl:gap-6 px-4 pt-1 sm:pt-1.5 lg:pt-2 items-stretch ${isLoadingFilterResults || loadingRestaurants ? "opacity-50" : "opacity-100"} transition-opacity duration-300`}>
                 {visibleRestaurants.map((restaurant, index) => {
                   const nameStr =
                     typeof restaurant?.name === "string"
@@ -3448,7 +3275,7 @@ export default function Home() {
 
               {/* Modal Content */}
               <motion.div
-                className="absolute bottom-0 left-0 right-0 bg-white dark:bg-[#1a1a1a] rounded-t-3xl max-h-[85vh] flex flex-col"
+                className="qs-sheet absolute bottom-0 left-0 right-0 bg-white dark:bg-[#1a1a1a] rounded-t-3xl max-h-[85vh] flex flex-col"
                 initial={{ y: "100%" }}
                 animate={{ y: 0 }}
                 exit={{ y: "100%" }}
@@ -4085,7 +3912,7 @@ export default function Home() {
                   damping: 30,
                   stiffness: 300,
                 }}
-                className="fixed inset-x-0 bottom-0 top-12 sm:top-16 md:top-20 z-[9999] bg-white dark:bg-[#1a1a1a] rounded-t-3xl shadow-2xl overflow-hidden flex flex-col"
+                className="qs-sheet qs-sheet-lg fixed inset-x-0 bottom-0 top-12 sm:top-16 md:top-20 z-[9999] bg-white dark:bg-[#1a1a1a] rounded-t-3xl shadow-2xl overflow-hidden flex flex-col"
                 onClick={(e) => e.stopPropagation()}>
                 {/* Header */}
                 <div className="flex items-center justify-between px-5 py-4 sm:px-6 sm:py-5 border-b border-gray-200 dark:border-gray-800 flex-shrink-0">
@@ -4102,7 +3929,7 @@ export default function Home() {
 
                 {/* Categories Grid - Scrollable */}
                 <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 sm:py-5">
-                  <div className="grid grid-cols-3 gap-4 sm:gap-5 md:gap-6">
+                  <div className="grid grid-cols-3 desk:grid-cols-6 gap-4 sm:gap-5 md:gap-6">
                     {displayCategories.map((category, index) => {
                       const categoryData = {
                         name: category.name || category.label,
@@ -4434,7 +4261,7 @@ export default function Home() {
 
                 {/* Manage Collections Bottom Sheet */}
                 <motion.div
-                  className="fixed left-0 right-0 bottom-0 z-[10000] bg-white rounded-t-3xl shadow-2xl"
+                  className="qs-sheet fixed left-0 right-0 bottom-0 z-[10000] bg-white rounded-t-3xl shadow-2xl"
                   initial={{ y: "100%" }}
                   animate={{ y: 0 }}
                   exit={{ y: "100%" }}

@@ -50,7 +50,6 @@ import { businessSettingsProvider } from "../cms/viewmodels/business_settings_pr
 import { notificationInboxProvider } from "../notifications/viewmodels/notification_inbox_viewmodel";
 import {
   dealBannersProvider,
-  heroBannerModelsProvider,
   heroBannersProvider,
   offerBannersProvider,
   orderablePromoBannersProvider,
@@ -150,7 +149,6 @@ export function HomeScreen() {
   const promoBanners = useWatch(orderablePromoBannersProvider);
   const offerBannerList = useWatch(offerBannersProvider.select(asDataValue));
   const cartHasItems = useWatch(cartViewModelProvider.select((s) => s.items.length > 0));
-  const heroBanners = useWatch(heroBannerModelsProvider.select(asDataValue)) ?? [];
   const recommendedIds = useWatch(recommendedRestaurantIdsProvider.select(asDataValue)) ?? [];
   const business = useWatch(businessSettingsProvider).value as Record<string, any> | undefined;
   const unreadCount = useWatch(notificationInboxProvider.select((s) => s.unreadCount));
@@ -175,7 +173,6 @@ export function HomeScreen() {
   /** Fetches every banner row again. The app's GET cache always asks the server too. */
   const reloadBanners = useCallback(() => {
     ref.invalidate(heroBannersProvider);
-    ref.invalidate(heroBannerModelsProvider);
     ref.invalidate(recommendedRestaurantIdsProvider);
     ref.invalidate(businessSettingsProvider);
     ref.invalidate(promoBannersProvider);
@@ -394,11 +391,11 @@ export function HomeScreen() {
   const sectionGap = px(64);
 
   /**
-   * The header carousel: the admin's "Promotional Banners", then the home
-   * (hero) banners the website shows too. With neither, the header is the
-   * plain orange-wave one.
+   * The header carousel: only the admin's "Promotional Banners". The
+   * website's home (hero) banners stay off it — admins put there what they
+   * mean for the app. With none, the header is the plain orange-wave one.
    */
-  const headerBanners = [...promoBanners, ...heroBanners];
+  const headerBanners = promoBanners;
 
   /** Delivery address + bell + account, drawn over the header. */
   const onBanner = headerBanners.length > 0;
@@ -503,8 +500,6 @@ export function HomeScreen() {
           onBannerTap={openOfferBanner}
           bleedHeight={headerBannerHeight}
           dotsBottom={searchOverlap + px(16)}
-          showWhole={(b) => heroBanners.includes(b)}
-          wholeBottom={searchOverlap}
         />
         {/* Darkens the top so the status bar and the address row read over any banner. */}
         <LinearGradient

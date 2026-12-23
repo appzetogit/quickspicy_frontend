@@ -19,6 +19,7 @@ export interface FoodFields {
   categoryId?: string | null;
   isAvailable?: boolean;
   isRecommended?: boolean;
+  isMustTry?: boolean;
   preparationTime?: string;
   variants?: Array<Record<string, any>> | null;
 }

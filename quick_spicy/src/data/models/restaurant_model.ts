@@ -76,6 +76,7 @@ export interface RestaurantModelParams {
   isDeliverable?: boolean;
   notDeliverableReason?: string | null;
   previewDishes?: PreviewDish[];
+  mustTryDishes?: string[];
 }
 
 /** A dish photo for the home card's slides; the server sends a few per restaurant. */
@@ -91,6 +92,11 @@ export class RestaurantModel {
   readonly coverImages: string[];
   readonly menuImages: string[];
   readonly previewDishes: PreviewDish[];
+  /**
+   * The dishes the restaurant (or admin) picked for the card's Must Try strip.
+   * Empty when none were picked: the card then names its slides' dishes.
+   */
+  readonly mustTryDishes: string[];
   readonly rating: number;
   readonly reviewCount: number;
   readonly deliveryTime: string;
@@ -172,6 +178,7 @@ export class RestaurantModel {
     this.priceForOne = p.priceForOne ?? 0.0;
     this.featuredDishName = p.featuredDishName ?? null;
     this.previewDishes = p.previewDishes ?? [];
+    this.mustTryDishes = p.mustTryDishes ?? [];
     this.isNearAndFast = p.isNearAndFast ?? false;
     this.offerBadges = p.offerBadges ?? [];
     this.restaurantTags = p.restaurantTags ?? [];
@@ -370,6 +377,7 @@ export class RestaurantModel {
       previewDishes: (asList(json['previewDishes']) ?? [])
         .map((d: any) => ({ name: str(d?.['name'] ?? ''), imageUrl: ApiConfig.resolveMedia(str(d?.['image'] ?? '')) }))
         .filter((d) => d.imageUrl.length > 0),
+      mustTryDishes: (asList(json['mustTryDishes']) ?? []).map((d: any) => str(d ?? '').trim()).filter((d) => d.length > 0),
       rating: _numOrNull(json['rating']) ?? 0.0,
       reviewCount:
         (totalRatings != null ? Math.trunc(totalRatings) : null) ??
@@ -425,6 +433,7 @@ export class RestaurantModel {
       coverImages: strList(json['coverImages']),
       menuImages: strList(json['menuImages']),
       previewDishes: (asList(json['previewDishes']) ?? []) as PreviewDish[],
+      mustTryDishes: strList(json['mustTryDishes']),
       rating: _numOrNull(json['rating']) ?? 0.0,
       reviewCount: typeof json['reviewCount'] === 'number' ? json['reviewCount'] : 0,
       deliveryTime: asString(json['deliveryTime']) ?? '',
@@ -460,6 +469,7 @@ export class RestaurantModel {
       coverImages: this.coverImages,
       menuImages: this.menuImages,
       previewDishes: this.previewDishes,
+      mustTryDishes: this.mustTryDishes,
       rating: this.rating,
       reviewCount: this.reviewCount,
       deliveryTime: this.deliveryTime,

@@ -1237,6 +1237,9 @@ export const updateRestaurantAcceptingOrders = async (restaurantId, rawIsAccepti
         data: { isAcceptingOrders: Boolean(isAcceptingOrders), outsideHoursOverride: false },
     });
     if (!count) return null;
+    // After the write: a list read in between would be cached with the old switch.
+    const { invalidateCache } = await import('../../../../middleware/cache.js');
+    for (const prefix of ['public_foods', 'restaurants', 'restaurant_detail']) void invalidateCache(`${prefix}:*`);
 
     const doc = await prisma.foodRestaurant.findUnique({
         where: { id: String(restaurantId) },
@@ -1908,6 +1911,37 @@ const attachRecommendedItems = async (restaurants) => {
     return restaurants.map((r) => ({ ...r, recommendedItems: byRestaurant.get(r.id) || [] }));
 };
 
+/**
+ * A few dish photos per restaurant for the home card's slides — the app used
+ * to download every listed restaurant's whole menu for these — and the names
+ * of the dishes the restaurant chose as Must Try (empty when it chose none:
+ * the app then falls back to the slides' dishes).
+ */
+const attachPreviewDishes = async (restaurants) => {
+    const ids = restaurants.map((r) => r.id).filter(Boolean);
+    const [rows, mustTry] = ids.length ? await Promise.all([
+        prisma.$queryRaw`
+        SELECT "restaurantId", "name", "image" FROM (
+            SELECT "restaurantId", "name", "image",
+                   row_number() OVER (PARTITION BY "restaurantId" ORDER BY "isMustTry" DESC, "isRecommended" DESC, "createdAt" DESC, "id") AS n
+            FROM "food_items"
+            WHERE "restaurantId" = ANY(${ids}) AND "approvalStatus"::text = 'approved' AND "isAvailable" AND "image" <> ''
+        ) x WHERE n <= 6 ORDER BY "restaurantId", n`,
+        prisma.foodItem.findMany({
+            where: { restaurantId: { in: ids }, isMustTry: true, isAvailable: true, approvalStatus: 'approved' },
+            select: { restaurantId: true, name: true },
+            orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+        }),
+    ]) : [[], []];
+    const byRestaurant = Map.groupBy(rows, (d) => d.restaurantId);
+    const mustTryBy = Map.groupBy(mustTry, (d) => d.restaurantId);
+    return restaurants.map((r) => ({
+        ...r,
+        previewDishes: (byRestaurant.get(r.id) || []).map(({ name, image }) => ({ name, image })),
+        mustTryDishes: (mustTryBy.get(r.id) || []).map((d) => d.name),
+    }));
+};
+
 /** The card shape the user app reads. */
 const toPublicCard = (r) => ({
     ...toRestaurant(r),
@@ -2155,7 +2189,7 @@ export const listApprovedRestaurants = async (query = {}) => {
     const sorted = cards.sort((a, b) => deliverableFirst(a, b) || openFirst(a, b) || within(a, b));
 
     const pageRows = sorted.slice(skip, skip + limit);
-    const withRecommended = await attachRecommendedItems(pageRows);
+    const withRecommended = await attachPreviewDishes(await attachRecommendedItems(pageRows));
     const withOffers = await attachPublicOffersToRestaurants(withRecommended);
     // Other outlets of the same brand; 0 means hide the "other outlets" button.
     const outletCounts = await otherOutletCounts(pageRows);

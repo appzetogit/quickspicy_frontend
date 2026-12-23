@@ -104,7 +104,10 @@ export const RestaurantCard = memo(function RestaurantCard({ restaurant }: Resta
   const top3MenuItems = slideDishLabels.slice(0, 3);
 
   let displayTopItems: string[];
-  if (top3MenuItems.length > 0) {
+  if (restaurant.mustTryDishes.length > 0) {
+    // The restaurant's own pick wins over the dishes guessed from the slides.
+    displayTopItems = restaurant.mustTryDishes;
+  } else if (top3MenuItems.length > 0) {
     displayTopItems = top3MenuItems;
   } else if (restaurant.featuredDishName != null) {
     displayTopItems = [

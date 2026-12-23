@@ -20,6 +20,8 @@ export class FoodItemModel {
   readonly foodType: string; // Veg | Non-Veg
   readonly isAvailable: boolean;
   readonly isRecommended: boolean;
+  /** Picked for the "Must Try" strip on this restaurant's card in the customer app. */
+  readonly isMustTry: boolean;
   readonly approvalStatus: string; // pending | approved | rejected
   readonly rejectionReason: string;
   readonly preparationTime: string;
@@ -38,6 +40,7 @@ export class FoodItemModel {
     foodType: string;
     isAvailable: boolean;
     isRecommended: boolean;
+    isMustTry?: boolean;
     approvalStatus: string;
     rejectionReason: string;
     preparationTime: string;
@@ -58,12 +61,18 @@ export class FoodItemModel {
     this.foodType = p.foodType;
     this.isAvailable = p.isAvailable;
     this.isRecommended = p.isRecommended;
+    this.isMustTry = p.isMustTry ?? false;
     this.approvalStatus = p.approvalStatus;
     this.rejectionReason = p.rejectionReason;
     this.preparationTime = p.preparationTime;
     this.variants = p.variants ?? [];
     this.rating = p.rating ?? 0;
     this.totalRatings = p.totalRatings ?? 0;
+  }
+
+  /** This dish with [changes] applied: for a switch that flips before the server answers. */
+  copyWith(changes: { isAvailable?: boolean; isMustTry?: boolean }): FoodItemModel {
+    return new FoodItemModel({ ...this, ...changes });
   }
 
   static fromJson(json: Record<string, any>): FoodItemModel {
@@ -95,6 +104,7 @@ export class FoodItemModel {
       foodType: String(json['foodType'] ?? 'Non-Veg'),
       isAvailable: json['isAvailable'] !== false,
       isRecommended: json['isRecommended'] === true,
+      isMustTry: json['isMustTry'] === true,
       approvalStatus: String(json['approvalStatus'] ?? 'pending'),
       rejectionReason: String(json['rejectionReason'] ?? ''),
       preparationTime: String(json['preparationTime'] ?? ''),

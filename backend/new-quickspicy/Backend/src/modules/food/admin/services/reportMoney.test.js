@@ -5,7 +5,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import { testPatch } from '../../../../utils/testGeo.js';
 import { recordTransaction } from '../../../../core/payments/transaction.service.js';
-import { buildEodRows, getEodReport } from './reportEod.service.js';
+import { buildEodRows, buildEodZoneRows, buildEodZoneTotals, getEodReport, paymentSplit } from './reportEod.service.js';
 import { foldWalletGroups, getCustomerWalletReport } from './reportCustomerWallet.service.js';
 import { getOnlinePaymentsReport, onlinePartOf } from './reportOnlinePayments.service.js';
 import { resolveDayWindow } from './reportDays.js';
@@ -117,6 +117,57 @@ test('EOD rows bucket by IST day, include empty days and run cumulative totals',
     assert.equal(totals.cancelledValue, 500);
 });
 
+test('EOD zone rows: a row per day per branch, small zones under their main zone', () => {
+    const w = resolveDayWindow({ fromDate: '2025-03-10', toDate: '2025-03-11' });
+    const zones = new Map([
+        ['a', { id: 'a', name: 'cumbum', zoneName: 'CUMBUM BRANCH', parentZoneId: null }],
+        ['a1', { id: 'a1', name: 'cumbum east', parentZoneId: 'a' }],
+        ['b', { id: 'b', name: 'MARKAPUR BRANCH', parentZoneId: null }],
+    ]);
+    const tx = (at, rz, oz, orderStatus = 'delivered') => ({
+        createdAt: new Date(at), subtotal: 450, total: 500, totalCustomerPaid: 500, restaurantShare: 405,
+        commissionAmount: 45, riderShare: 40, platformNetProfit: 15, deliveryFee: 30, tax: 20, taxAmount: 0,
+        platformFee: 0, packagingFee: 0, discount: 0, restaurant: { zoneId: rz }, order: { orderStatus, refundAmount: 0, zoneId: oz },
+    });
+    const list = [
+        tx('2025-03-10T05:00:00Z', 'b', 'b'),
+        tx('2025-03-10T06:00:00Z', 'a1', 'a'), // small zone counts under CUMBUM
+        tx('2025-03-10T07:00:00Z', null, 'a'), // restaurant with no zone: the order's
+        tx('2025-03-11T05:00:00Z', null, null, 'cancelled_by_user'),
+        tx('2025-03-12T05:00:00Z', 'a', 'a'), // outside the range
+    ];
+    list[0].isRestaurantSettled = true; // MARKAPUR's order is paid, CUMBUM's two are not
+    const branches = buildEodZoneTotals(w, list, zones);
+    assert.deepEqual(
+        branches.map((b) => [b.zoneName, b.deliveredOrders, b.cancelledOrders, b.restaurantAmount, b.restaurantPaid, b.restaurantBalance]),
+        [['CUMBUM BRANCH', 2, 0, 810, 0, 810], ['MARKAPUR BRANCH', 1, 0, 405, 405, 0], ['No zone', 0, 1, 0, 0, 0]],
+    );
+    const { totals } = buildEodRows(w, list);
+    for (const f of ['grossOrderValue', 'restaurantAmount', 'restaurantPaid', 'restaurantBalance', 'platformCommission', 'gst']) {
+        assert.equal(branches.reduce((sum, b) => sum + b[f], 0), totals[f], f);
+    }
+    const rows = buildEodZoneRows(w, list, zones);
+    assert.deepEqual(rows.map((r) => [r.date, r.zoneName, r.deliveredOrders, r.cancelledOrders]), [
+        ['2025-03-10', 'CUMBUM BRANCH', 2, 0],
+        ['2025-03-10', 'MARKAPUR BRANCH', 1, 0],
+        ['2025-03-11', 'No zone', 0, 1],
+    ]);
+    assert.equal(rows[0].grossOrderValue, 1000);
+    // The branch rows of a day add up to its day row.
+    const day = buildEodRows(w, list).rows[0];
+    assert.equal(rows[0].grossOrderValue + rows[1].grossOrderValue, day.grossOrderValue);
+});
+
+test('EOD: how an order was paid always adds up to its value', () => {
+    const split = (order, total = 500) => paymentSplit({ total, totalCustomerPaid: total, order });
+    assert.deepEqual(split({ paymentMethod: 'cash' }), { online: 0, wallet: 0, cod: 50000 });
+    assert.deepEqual(split({ paymentMethod: 'razorpay', onlineAmount: 500 }), { online: 50000, wallet: 0, cod: 0 });
+    assert.deepEqual(split({ paymentMethod: 'razorpay', onlineAmount: 0 }), { online: 50000, wallet: 0, cod: 0 }, 'old orders kept no online amount');
+    assert.deepEqual(split({ paymentMethod: 'razorpay_qr' }), { online: 50000, wallet: 0, cod: 0 }, 'QR at the door');
+    assert.deepEqual(split({ paymentMethod: 'razorpay', walletAmount: 120, onlineAmount: 380 }), { online: 38000, wallet: 12000, cod: 0 });
+    assert.deepEqual(split({ paymentMethod: 'wallet', walletAmount: 500 }), { online: 0, wallet: 50000, cod: 0 });
+});
+
 test('wallet groups split cashback and bonus out of top-ups', () => {
     const byUser = foldWalletGroups([
         { entityId: 'u1', type: 'credit', category: 'wallet_topup', _sum: { amount: '300' }, _count: { _all: 3 } },
@@ -168,6 +219,20 @@ test('EOD report for a zone and day, agreeing with the Transaction report', asyn
     assert.equal(tr.summary.deliverymanEarning, report.totals.riderEarning);
 });
 
+test("EOD report for All Zones names the branch of each day row", async () => {
+    const all = await getEodReport({ fromDate: DAY, toDate: DAY });
+    const mine = all.zoneRows.filter((r) => r.zoneId === zoneId);
+    assert.equal(mine.length, 1);
+    assert.equal(mine[0].zoneName, `${tag} Zone`);
+    assert.equal(mine[0].deliveredOrders, 2);
+    assert.equal(mine[0].cancelledOrders, 1);
+    const branch = all.zoneTotals.find((r) => r.zoneId === zoneId);
+    assert.equal(branch.restaurantAmount, 810);
+    assert.equal(branch.restaurantPaid + branch.restaurantBalance, 810);
+    // A zone picked: no branch rows.
+    assert.equal((await getEodReport({ fromDate: DAY, toDate: DAY, zoneId })).zoneRows, undefined);
+});
+
 test('customer wallet report: credits by source, spend and balance per customer', async () => {
     const credit = (amount, category, description) => recordTransaction({
         entityType: 'user', entityId: user.id, type: 'credit', amount, category, description,
@@ -211,4 +276,21 @@ test('online payments: Razorpay and QR orders that were paid, at their online pa
 
     const dash = await getDashboardStats({ from: DAY, to: DAY, zoneId });
     assert.equal(dash.onlinePayments.total, 1080, 'the dashboard tile agrees with the screen');
+});
+
+// Last: the tests above count the orders of this day.
+test('EOD report: online and COD per branch and in total', async () => {
+    const before = await getEodReport({ fromDate: DAY, toDate: DAY, zoneId });
+    await makeOrder({ method: 'razorpay', total: 500, wallet: 120, online: 380 });
+    await makeOrder({ total: 500 });
+    const { totals, rows } = await getEodReport({ fromDate: DAY, toDate: DAY, zoneId });
+    assert.equal(totals.onlinePayments - before.totals.onlinePayments, 380);
+    assert.equal(totals.walletPayments - before.totals.walletPayments, 120);
+    assert.equal(totals.codPayments - before.totals.codPayments, 500);
+    assert.equal(totals.onlinePayments + totals.walletPayments + totals.codPayments, totals.grossOrderValue);
+    assert.equal(rows[0].codPayments, totals.codPayments);
+    const all = await getEodReport({ fromDate: DAY, toDate: DAY });
+    const branch = all.zoneTotals.find((r) => r.zoneId === zoneId);
+    assert.equal(branch.onlinePayments, totals.onlinePayments);
+    assert.equal(branch.codPayments, totals.codPayments);
 });

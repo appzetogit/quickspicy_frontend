@@ -1,16 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
   FlatList,
   Platform,
   Pressable,
+  StyleSheet,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ViewStyle,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { NavigationContext } from '@react-navigation/native';
 import { Haptics } from '../../../core/utils/haptics';
 import type { PromoBannerModel } from '../../../data/models/promo_banner_model';
 import { AppColors, lerpColor, usePalette } from '../../branding/app_colors';
@@ -111,19 +114,37 @@ export function PromoBannerCarousel({
 
   const cardWidth = availableWidth * viewportFraction;
 
+  const next = useCallback(() => {
+    if (userInteracting.current || !listRef.current || cardWidth <= 0) return;
+    // RN: native smooth scroll (≈300ms) instead of 500ms easeInOutCubic.
+    listRef.current.scrollToOffset({ offset: (pageRef.current + 1) * cardWidth, animated: true });
+  }, [cardWidth]);
+
+  // Video plays only while this page is in front: not under another screen.
+  const navigation = useContext(NavigationContext);
+  const [focused, setFocused] = useState(navigation?.isFocused() ?? true);
+  useEffect(() => {
+    if (navigation == null) return;
+    const a = navigation.addListener('focus', () => setFocused(true));
+    const b = navigation.addListener('blur', () => setFocused(false));
+    return () => {
+      a();
+      b();
+    };
+  }, [navigation]);
+
   // _startTimer runs on init and on every didUpdateWidget (i.e. every rebuild
   // of the parent with new props).
   useEffect(() => {
     if (!autoScroll) return;
     if (realCount <= 1) return;
     const t = setInterval(() => {
-      if (userInteracting.current || !listRef.current || cardWidth <= 0) return;
-      const currentPage = pageRef.current;
-      // RN: native smooth scroll (≈300ms) instead of 500ms easeInOutCubic.
-      listRef.current.scrollToOffset({ offset: (currentPage + 1) * cardWidth, animated: true });
+      // A video moves on when it ends, not mid-clip.
+      if (banners[pageRef.current % realCount]?.videoUrl) return;
+      next();
     }, _rotateEvery);
     return () => clearInterval(t);
-  }, [autoScroll, realCount, cardWidth, banners]);
+  }, [autoScroll, realCount, next, banners]);
 
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -166,6 +187,8 @@ export function PromoBannerCarousel({
             decelerationRate="fast"
             disableIntervalMomentum
             initialScrollIndex={initialPageRef.current}
+            // Re-renders the slides when the page in front changes, so only its video plays.
+            extraData={`${currentIndex}-${focused}`}
             getItemLayout={(_, index) => ({ length: cardWidth, offset: cardWidth * index, index })}
             initialNumToRender={4}
             windowSize={5}
@@ -211,7 +234,14 @@ export function PromoBannerCarousel({
                           backgroundColor: palette.bg('#F1F5F9'),
                         }}
                       >
-                        {bleed && showWhole?.(banners[realIndex]) ? (
+                        {banners[realIndex].videoUrl ? (
+                          <BannerVideo
+                            banner={banners[realIndex]}
+                            playing={focused && pageIndex === pageRef.current}
+                            loop={!autoScroll || realCount <= 1}
+                            onEnd={next}
+                          />
+                        ) : bleed && showWhole?.(banners[realIndex]) ? (
                           <>
                             <Image
                               source={{
@@ -266,6 +296,59 @@ export function PromoBannerCarousel({
           />
         ))}
       </View>
+    </View>
+  );
+}
+
+/**
+ * An admin's video banner: muted, filling the slide, its poster (if any)
+ * shown until the clip starts. Plays only while it is the page in front.
+ */
+function BannerVideo({
+  banner,
+  playing,
+  loop,
+  onEnd,
+}: {
+  banner: PromoBannerModel;
+  playing: boolean;
+  loop: boolean;
+  onEnd: () => void;
+}) {
+  const [started, setStarted] = useState(false);
+  const player = useVideoPlayer(banner.videoUrl, (p) => {
+    p.muted = true;
+    p.loop = loop;
+  });
+  useEffect(() => {
+    player.loop = loop;
+  }, [player, loop]);
+  useEffect(() => {
+    if (playing) player.play();
+    else player.pause();
+  }, [player, playing]);
+  const onEndRef = useRef(onEnd);
+  onEndRef.current = onEnd;
+  useEffect(() => {
+    const a = player.addListener('playingChange', ({ isPlaying }) => isPlaying && setStarted(true));
+    const b = player.addListener('playToEnd', () => {
+      if (player.loop) return;
+      player.currentTime = 0;
+      onEndRef.current();
+    });
+    return () => {
+      a.remove();
+      b.remove();
+    };
+  }, [player]);
+  return (
+    <View style={{ flex: 1 }}>
+      <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsFullscreen={false} />
+      {!started && banner.imageUrl.length > 0 && (
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          <SmartImage url={banner.imageUrl} category={ImageCategory.restaurant} />
+        </View>
+      )}
     </View>
   );
 }

@@ -10,6 +10,7 @@ export class PromoBannerModel {
     ctaLink?: string;
     zoneId?: string;
     placement?: string;
+    videoUrl?: string;
   }) {
     this.id = p.id;
     this.imageUrl = p.imageUrl;
@@ -17,6 +18,18 @@ export class PromoBannerModel {
     this.ctaLink = p.ctaLink ?? '';
     this.zoneId = p.zoneId ?? '';
     this.placement = p.placement ?? 'home';
+    this.videoUrl = p.videoUrl ?? '';
+  }
+
+  /**
+   * The clip of an admin's video banner, empty for a picture. [imageUrl] is
+   * then its poster, or empty when the admin gave none.
+   */
+  readonly videoUrl: string;
+
+  /** Has a picture or a clip to show. */
+  get hasMedia(): boolean {
+    return this.imageUrl.length > 0 || this.videoUrl.length > 0;
   }
 
   /**
@@ -155,11 +168,19 @@ export class PromoBannerModel {
 
   static fromApi(json: Json): PromoBannerModel {
     const z = json['zoneId'];
+    // Stored as `imageUrl` on this model, unlike dishes which use `image`.
+    // resolveMedia handles both absolute URLs and upload-relative paths.
+    const image = ApiConfig.resolveMedia(asString(json['imageUrl'] ?? json['image']));
+    // A video banner uploaded without a poster sends the clip as its image too:
+    // drawn as a picture, it showed nothing at all.
+    const video =
+      `${json['mediaType'] ?? ''}`.toLowerCase() === 'video'
+        ? ApiConfig.resolveMedia(asString(json['videoUrl'])) || image
+        : '';
     return new PromoBannerModel({
       id: str(json['_id'] ?? json['id'] ?? ''),
-      // Stored as `imageUrl` on this model, unlike dishes which use `image`.
-      // resolveMedia handles both absolute URLs and upload-relative paths.
-      imageUrl: ApiConfig.resolveMedia(asString(json['imageUrl'] ?? json['image'])),
+      imageUrl: image === video ? '' : image,
+      videoUrl: video,
       title: str(json['title'] ?? ''),
       ctaLink: str(json['ctaLink'] ?? ''),
       placement: `${json['placement'] ?? 'home'}`.trim().toLowerCase(),

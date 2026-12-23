@@ -91,7 +91,7 @@ export class CatalogRemoteDataSource {
     return listOf(data['banners'])
       .filter(isMap)
       .map((b) => PromoBannerModel.fromApi(b))
-      .filter((b) => b.imageUrl.length > 0);
+      .filter((b) => b.hasMedia);
   }
 
   /**
@@ -113,7 +113,7 @@ export class CatalogRemoteDataSource {
     return listOf(data['banners'])
       .filter(isMap)
       .map((b) => PromoBannerModel.fromApi(b))
-      .filter((b) => b.imageUrl.length > 0);
+      .filter((b) => b.hasMedia);
   }
 
   /**
@@ -129,7 +129,7 @@ export class CatalogRemoteDataSource {
     return listOf(data['banners'])
       .filter(isMap)
       .map((b) => PromoBannerModel.fromApi(b))
-      .filter((b) => b.imageUrl.length > 0);
+      .filter((b) => b.hasMedia);
   }
 
   /**
@@ -150,7 +150,7 @@ export class CatalogRemoteDataSource {
     return listOf(data['banners'])
       .filter(isMap)
       .map((b) => PromoBannerModel.fromApi(b))
-      .filter((b) => b.imageUrl.length > 0);
+      .filter((b) => b.hasMedia);
   }
 
   private _deduplicateCategories(list: CategoryModel[]): CategoryModel[] {

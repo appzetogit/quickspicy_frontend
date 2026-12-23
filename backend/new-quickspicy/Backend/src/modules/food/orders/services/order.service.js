@@ -53,6 +53,8 @@ import {
   sanitizeOrderForExternal,
   sanitizeOrderForRestaurant,
   toRestaurantView,
+  withoutHandoverCode,
+  generateFourDigitDeliveryOtp,
   sanitizeOrderForDeliveryPartner,
   notifyOwnersSafely,
   notifyOwnersActionableAlert,
@@ -756,9 +758,10 @@ async function nextOrderDisplayId(at = new Date()) {
 /**
  * A retried "Place order" (a slow reply, a second tap) made a second real
  * order. The same cash or wallet order by the same customer within this many
- * seconds is the same order. 0 switches the check off.
+ * seconds is the same order. Three minutes, because the apps wait up to 30 s
+ * for a reply before the customer can even try again. 0 switches the check off.
  */
-const duplicateOrderWindowMs = () => Math.max(0, Number(process.env.ORDER_DUPLICATE_WINDOW_SECONDS ?? 30) || 0) * 1000;
+const duplicateOrderWindowMs = () => Math.max(0, Number(process.env.ORDER_DUPLICATE_WINDOW_SECONDS ?? 180) || 0) * 1000;
 
 const cartKey = (items) => items
   .map((i) => [i.itemId, i.variantId || '', i.quantity, (i.addons || []).map((a) => `${a.id || a._id || a.name}x${a.quantity || 1}`).sort().join('+')].join('|'))
@@ -792,7 +795,9 @@ async function createOrderRow(data) {
         const duplicate = await findDuplicateOrder(tx, data);
         if (duplicate) return { ...duplicate, duplicate: true };
         return tx.foodOrder.create({
-          data: { ...data, order_id: displayId, orderId: displayId },
+          // The handover code exists from the start so admin can see it; the
+          // customer gets it at pickup, when dropOtpRequired is switched on.
+          data: { ...data, order_id: displayId, orderId: displayId, deliveryOtp: generateFourDigitDeliveryOtp() },
           include: orderInclude,
         });
       });
@@ -1745,6 +1750,17 @@ async function orderCohortsOf(rows = []) {
   return out;
 }
 
+/** Zone name by order row id, for the admin screens: the order's own zone, else its restaurant's. */
+async function orderZoneNamesOf(rows = []) {
+  const zoneOf = (r) => r?.zoneId || r?.restaurant?.zoneId || null;
+  const ids = [...new Set(rows.map(zoneOf).filter(isId))];
+  const zones = ids.length
+    ? await prisma.foodZone.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+    : [];
+  const byId = new Map(zones.map((z) => [z.id, z.name]));
+  return new Map(rows.map((r) => [r.id, byId.get(zoneOf(r)) || '']));
+}
+
 export async function getOrderById(
   orderId,
   { userId, restaurantId, deliveryPartnerId, admin } = {},
@@ -1762,8 +1778,10 @@ export async function getOrderById(
 
   if (admin) {
     const out = normalizeOrderForClient(order);
+    out.deliveryOtp = row.deliveryOtp || "";
     out.transaction = await buildAdminTransactionView(order.id);
     out.orderCohort = (await orderCohortsOf([row])).get(row.id) || null;
+    out.zoneName = (await orderZoneNamesOf([row])).get(row.id);
     return out;
   }
 
@@ -1793,11 +1811,11 @@ export async function getOrderById(
     const drop = order.deliveryVerification?.dropOtp || {};
     const secret = String(order.deliveryOtp || "").trim();
     const out = normalizeOrderForClient(order);
-    delete out.deliveryOtp;
     out.deliveryVerification = {
       dropOtp: { required: Boolean(drop.required), verified: Boolean(drop.verified) },
     };
-    if (!drop.verified && secret) out.handoverOtp = secret;
+    // Required is switched on at pickup; before that the code stays hidden.
+    if (drop.required && !drop.verified && secret) out.handoverOtp = secret;
 
     // deliveryState.currentLocation comes from the order's own rider position,
     // which is only written once the rider emits an update FOR THIS ORDER — so
@@ -2045,6 +2063,7 @@ export async function resyncState(userId, role) {
     const out = normalizeOrderForClient(order);
     if (
       (order.deliveryPhase === "at_drop" || order.orderStatus === "picked_up") &&
+      order.deliveryVerification?.dropOtp?.required &&
       !order.deliveryVerification?.dropOtp?.verified &&
       order.deliveryOtp
     ) {
@@ -2399,7 +2418,7 @@ export async function updateOrderInstructions(orderId, userId, instructions) {
     data: { deliveryInstructions: String(instructions || "").trim() },
     include: orderInclude,
   });
-  return toOrder(updated);
+  return withoutHandoverCode(toOrder(updated));
 }
 
 // ----- Restaurant -----
@@ -3182,11 +3201,13 @@ export async function listOrdersAdmin(query) {
     prisma.foodOrder.count({ where }),
   ]);
 
-  const cohorts = await orderCohortsOf(rows);
+  const [cohorts, zoneNames] = await Promise.all([orderCohortsOf(rows), orderZoneNamesOf(rows)]);
   const paginated = buildPaginatedResult({
     docs: toOrders(rows).map((order, i) => ({
       ...normalizeOrderForClient(order),
       orderCohort: cohorts.get(rows[i].id) || null,
+      zoneName: zoneNames.get(rows[i].id),
+      deliveryOtp: rows[i].deliveryOtp || '',
     })),
     total,
     page,

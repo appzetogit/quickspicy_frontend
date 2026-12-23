@@ -2,7 +2,7 @@
   "expo": {
     "name": "QuickSpicy Restaurant Partner",
     "slug": "quickspicy-restaurant",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/images/logo.png",
     "scheme": "quickspicyrestaurant",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.quickspicy.restaurant",
-      "versionCode": 4,
+      "versionCode": 5,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive_icon.png",

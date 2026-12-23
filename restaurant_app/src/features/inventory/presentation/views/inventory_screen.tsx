@@ -523,6 +523,79 @@ export function InventoryScreen() {
     </Pressable>
   );
 
+  // ---- Must Try ----------------------------------------------------------
+
+  const toggleMustTry = async (item: FoodItemModel) => {
+    try {
+      await ref.read(menuControllerProvider.notifier).toggleMustTry(item.id, !item.isMustTry);
+    } catch (e) {
+      showError(e);
+    }
+  };
+
+  /**
+   * The dishes customers see in the "Must Try" strip on this restaurant's
+   * card in the app. Chosen with the star on each dish below.
+   */
+  const buildMustTrySection = (sections: MenuSectionModel[]) => {
+    const chosen = sections.flatMap((s) => s.items).filter((i) => i.isMustTry);
+    return (
+      <View
+        style={{
+          marginHorizontal: 16,
+          marginBottom: 16,
+          padding: 16,
+          backgroundColor: theme.cardColor,
+          borderRadius: 20,
+          ...cardShadow,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <Icon name="star_rounded" color="#F59E0B" size={22} />
+          <View style={{ width: 8 }} />
+          <Text style={{ ...theme.textTheme.titleMedium, flex: 1, fontWeight: "bold" }}>Must Try</Text>
+          <Text style={{ color: secondaryText(theme), fontWeight: "bold", fontSize: 12 }}>
+            {`${chosen.length} / 5`}
+          </Text>
+        </View>
+        <View style={{ height: 6 }} />
+        <Text style={{ color: secondaryText(theme), fontSize: 12.5 }}>
+          {chosen.length === 0
+            ? "Customers see these dishes on your card in the app. Tap ☆ on a dish below to add it (up to 5)."
+            : "Customers see these on your card in the app. Tap a dish here, or ☆ below, to remove it."}
+        </Text>
+        {chosen.length > 0 && (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 10, gap: 8 }}>
+            {chosen.map((item) => (
+              <Pressable
+                key={item.id}
+                onPress={() => void toggleMustTry(item)}
+                accessibilityLabel={`Remove ${item.name} from Must Try`}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 16,
+                  backgroundColor: withAlpha("#F59E0B", 0.12),
+                }}
+              >
+                <Text style={{ fontWeight: "600", fontSize: 13 }}>{item.name}</Text>
+                {!item.isAvailable || item.approvalStatus !== "approved" ? (
+                  <Text style={{ color: AppColors.warning, fontSize: 11 }}>
+                    {item.isAvailable ? "  · in review" : "  · out of stock"}
+                  </Text>
+                ) : null}
+                <View style={{ width: 4 }} />
+                <Icon name="close_rounded" size={14} color={secondaryText(theme)} />
+              </Pressable>
+            ))}
+          </View>
+        )}
+      </View>
+    );
+  };
+
   // ---- Items -------------------------------------------------------------
 
   const buildItemCard = (item: FoodItemModel) => (
@@ -587,6 +660,12 @@ export function InventoryScreen() {
               showError(e);
             }
           })}
+          {iconButton(
+            item.isMustTry ? "star_rounded" : "star_border_rounded",
+            item.isMustTry ? "#F59E0B" : secondaryText(theme),
+            () => void toggleMustTry(item),
+            item.isMustTry ? "Remove from Must Try" : "Add to Must Try",
+          )}
           {iconButton(
             "edit_outlined",
             AppColors.primary,
@@ -697,6 +776,7 @@ export function InventoryScreen() {
         let room = list.shown;
         return (
           <View>
+            {buildMustTrySection(sections)}
             {filteredSections.map((entry) => {
               if (room <= 0) return null;
               const here = room;

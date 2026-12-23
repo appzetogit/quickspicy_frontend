@@ -57,7 +57,7 @@ export default function Cancellation() {
   return (
     <AnimatedPage className="min-h-screen bg-white dark:bg-[#0a0a0a] pb-10">
       {/* Premium Sticky Header */}
-      <div className="sticky top-0 z-50 bg-white/80 dark:bg-[#0a0a0a]/80 backdrop-blur-xl border-b border-gray-100 dark:border-gray-900">
+      <div className="qs-pagebar sticky top-0 z-50 bg-white/80 dark:bg-[#0a0a0a]/80 backdrop-blur-xl border-b border-gray-100 dark:border-gray-900">
         <div className="max-w-4xl mx-auto px-4 h-16 md:h-20 flex items-center gap-4">
           <Button 
             variant="ghost" 
@@ -101,7 +101,7 @@ export default function Cancellation() {
         </motion.div>
 
         <p className="text-center mt-10 text-[10px] text-gray-400 font-black uppercase tracking-[0.2em] leading-relaxed">
-          Last updated: {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} <br />
+          {cancellationData.updatedAt && (<>Last updated: {new Date(cancellationData.updatedAt).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' })} <br /></>)}
           © {new Date().getFullYear()} Quick Spicy. All Rights Reserved.
         </p>
       </div>
