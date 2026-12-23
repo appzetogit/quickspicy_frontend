@@ -11,6 +11,7 @@ import { openPushLink as openLink } from './presentation/notifications/open_push
 import { AppColors } from './presentation/branding/app_colors';
 import { useAppTheme } from './presentation/branding/app_theme';
 import { themeColorProvider } from './presentation/branding/theme_color_provider';
+import { seasonalThemeProvider } from './presentation/branding/seasonal_theme_provider';
 import { AppNavigator } from './presentation/navigation/app_router';
 import { RouteNames } from './presentation/navigation/route_names';
 import { pushServiceProvider } from './di/push_providers';
@@ -162,6 +163,8 @@ export function FoodUserApplication() {
   });
 
   useWatch(themeColorProvider);
+  // Loads the admin's seasonal theme, which may change the colour above.
+  useWatch(seasonalThemeProvider);
   const theme = useAppTheme();
   const base = theme.isDark ? DarkTheme : DefaultTheme;
   const navTheme = {

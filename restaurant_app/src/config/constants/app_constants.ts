@@ -3,6 +3,7 @@ import type { ReactNativeFirebase } from '@react-native-firebase/app';
 
 // Dart `String.fromEnvironment('API_HOST', defaultValue: d)` → `process.env.EXPO_PUBLIC_API_HOST ?? d`.
 const _apiHost: string = process.env.EXPO_PUBLIC_API_HOST ?? 'https://api-new.quickspicy.in';
+// const _apiHost: string = process.env.EXPO_PUBLIC_API_HOST ?? 'https://api-test.quickspicy.in';
 
 export class AppConstants {
   private constructor() {}

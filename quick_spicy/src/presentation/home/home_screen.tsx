@@ -74,6 +74,8 @@ import { openCategory } from "./screens/all_categories_screen";
 import { LocationAccessPrompt } from "./widgets/location_access_prompt";
 import { AddressPickerSheet } from "../address/widgets/address_picker_sheet";
 import { PromoBannerCarousel } from "./widgets/promo_banner_carousel";
+import { ChristmasHeaderFx, SnowCap } from "./widgets/christmas_fx";
+import { seasonalThemeProvider } from "../branding/seasonal_theme_provider";
 import { notePageScroll, RestaurantCard } from "./widgets/restaurant_card";
 import { RecommendedRail } from "./widgets/recommended_rail";
 import { TopRestaurantCard } from "./widgets/top_restaurant_card";
@@ -147,6 +149,8 @@ export function HomeScreen() {
   const homeState = useWatch(homeViewModelProvider);
   const nothingServedHere = useWatch(nothingServedHereProvider);
   const promoBanners = useWatch(orderablePromoBannersProvider);
+  // The admin's seasonal theme: Christmas decorates the header and warms the page.
+  const christmas = useWatch(seasonalThemeProvider) === 'christmas';
   const offerBannerList = useWatch(offerBannersProvider.select(asDataValue));
   const cartHasItems = useWatch(cartViewModelProvider.select((s) => s.items.length > 0));
   const recommendedIds = useWatch(recommendedRestaurantIdsProvider.select(asDataValue)) ?? [];
@@ -373,7 +377,7 @@ export function HomeScreen() {
 
   const ink = isDark ? Colors.white : '#1A1A1A';
   const muted = isDark ? palette.fg('#94A3B8') : '#6B7280';
-  const pageBg = isDark ? AppColors.backgroundDark : '#FFFFFF';
+  const pageBg = isDark ? AppColors.backgroundDark : christmas ? '#FFF8EE' : '#FFFFFF';
 
   /** Brand name from the admin's business settings, for the load-failure message. */
   const brandName: string = (business?.companyName as string | undefined)?.trim() || AppConstants.appName;
@@ -508,6 +512,9 @@ export function HomeScreen() {
           locations={[0, 0.55, 1]}
           style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top + px(150) }}
         />
+        {christmas && (
+          <ChristmasHeaderFx width={screenWidth} height={headerBannerHeight} top={insets.top + px(90)} bottomInset={searchOverlap + px(8)} />
+        )}
         <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + px(14), left: 0, right: 0 }}>
           {headerTopRow}
         </View>
@@ -537,6 +544,9 @@ export function HomeScreen() {
             </Defs>
             <Path d={wavePath(screenWidth, heroMeasured)} fill="url(#wave)" />
           </Svg>
+        )}
+        {christmas && heroMeasured > 0 && (
+          <ChristmasHeaderFx width={screenWidth} height={heroMeasured} top={insets.top + px(90)} bottomInset={px(8)} />
         )}
         {headerTopRow}
       </View>
@@ -631,6 +641,7 @@ export function HomeScreen() {
           shadow(0.1, 14, 3),
         ]}
       >
+        {christmas && <SnowCap />}
         <Icon name="search_rounded" color={AppColors.primary} size={px(50)} />
         <View style={{ width: px(22) }} />
         <Text
@@ -686,6 +697,7 @@ export function HomeScreen() {
           shadow(0.1, 14, 3),
         ]}
       >
+        {christmas && <SnowCap />}
         {dietToggle("VEG", vegOnly, "#16A34A", () => setDiet("veg"))}
       </Pressable>
     </View>
@@ -791,7 +803,11 @@ export function HomeScreen() {
                 <View style={{ width: px(106), height: px(106), borderRadius: px(53), overflow: 'hidden' }}>
                   {cat == null ? (
                     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: AppColors.primary }}>
-                      <Icon name="grid_view_rounded" color={Colors.white} size={px(50)} />
+                      {christmas ? (
+                        <Text style={{ fontSize: px(56), lineHeight: px(68) }}>🎄</Text>
+                      ) : (
+                        <Icon name="grid_view_rounded" color={Colors.white} size={px(50)} />
+                      )}
                     </View>
                   ) : (
                     <SmartImage url={cat.imageUrl} category={ImageCategory.category} width={px(106)} height={px(106)} />

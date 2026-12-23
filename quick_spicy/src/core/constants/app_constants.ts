@@ -16,6 +16,7 @@ export class LocaleLanguageList {
 // Expo only inlines `process.env.EXPO_PUBLIC_*` for literal member accesses,
 // so every variable is read explicitly below.
 const _hostUrl: string = process.env.EXPO_PUBLIC_API_HOST ?? 'https://api-new.quickspicy.in';
+// const _hostUrl: string = process.env.EXPO_PUBLIC_API_HOST ?? 'https://api-test.quickspicy.in';
 // Dart `kIsWeb || Platform.isAndroid`.
 const _isWebOrAndroid = Platform.OS === 'web' || Platform.OS === 'android';
 

@@ -20,6 +20,11 @@ export class AppThemeColor {
   static readonly purple = new AppThemeColor('purple', 'Purple', '#8E44AD', '#A25FC0', '🟣');
   static readonly pink = new AppThemeColor('pink', 'Pink', '#EC4899', '#F06CAA', '🌸');
 
+  /** A colour the admin set (the Christmas theme's red). */
+  static custom(color: string): AppThemeColor {
+    return new AppThemeColor('custom', 'Custom', color, color, '🎄');
+  }
+
   static readonly values: AppThemeColor[] = [
     AppThemeColor.deepOrange,
     AppThemeColor.orange,
@@ -43,6 +48,12 @@ export class ThemeColorNotifier extends Notifier<AppThemeColor> {
   async setColor(color: AppThemeColor) {
     await AsyncStorage.setItem(ThemeColorNotifier.key, color.name);
     this.apply(color);
+  }
+
+  /** The seasonal theme's colour, or the brand orange back again. */
+  applyColor(color: string) {
+    if (color === this.state.color) return;
+    this.apply(color === AppThemeColor.deepOrange.color ? AppThemeColor.deepOrange : AppThemeColor.custom(color));
   }
 
   private apply(color: AppThemeColor) {

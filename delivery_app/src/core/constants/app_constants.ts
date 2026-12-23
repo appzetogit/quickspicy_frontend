@@ -12,6 +12,7 @@ export interface FirebaseOptions {
 // Dart `String.fromEnvironment('X', defaultValue: d)` → `process.env.EXPO_PUBLIC_X ?? d`.
 // Expo only inlines `process.env.EXPO_PUBLIC_*` for literal member accesses.
 const _apiHost: string = process.env.EXPO_PUBLIC_API_HOST ?? 'https://api-new.quickspicy.in';
+// const _apiHost: string = process.env.EXPO_PUBLIC_API_HOST ?? 'https://api-test.quickspicy.in';
 
 export class AppConstants {
   private constructor() {}

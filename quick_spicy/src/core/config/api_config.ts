@@ -166,6 +166,7 @@ export class ApiPaths {
 
   // ---- CMS / settings ----
   static readonly businessSettings = '/food/admin/business-settings/public';
+  static readonly appTheme = '/food/admin/power-scanning/public';
   static readonly featureSettings = '/food/admin/feature-settings/public';
   static readonly feeSettings = '/food/admin/fee-settings/public';
   static cmsPage(key: string): string {
