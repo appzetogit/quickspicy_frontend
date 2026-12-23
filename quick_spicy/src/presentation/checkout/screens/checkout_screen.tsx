@@ -1225,13 +1225,13 @@ export function CheckoutScreen() {
                 alignItems: 'center',
                 paddingHorizontal: 10,
                 paddingVertical: 8,
-                backgroundColor: palette.bg('#FFF7ED'),
+                backgroundColor: palette.bg(AppColors.primaryTint),
                 borderRadius: 10,
                 borderWidth: 1,
-                borderColor: withAlpha('#EA580C', 0.25),
+                borderColor: withAlpha(AppColors.primaryDeep, 0.25),
               }}
             >
-              <Icon name="local_offer_outlined" size={14} color={palette.fg('#EA580C')} />
+              <Icon name="local_offer_outlined" size={14} color={palette.fg(AppColors.primaryDeep)} />
               <View style={{ width: 8 }} />
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 11.5, fontWeight: '700', color: palette.fg('#7C2D12') }}>

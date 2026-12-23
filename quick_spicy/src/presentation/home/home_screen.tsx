@@ -490,6 +490,9 @@ export function HomeScreen() {
   const pinTravel = Math.max(1, searchY - searchOverlap - pinnedTop);
   // A fixed, tall header (68% of the width below the status bar); each banner covers it.
   const headerBannerHeight = insets.top + screenWidth * 0.68;
+  // Christmas bell: hangs just under the profile button at the end of the
+  // address row (row top insets.top + 14, button 68 wide, 28 from the edge).
+  const christmasBell = { top: insets.top + px(14 + 68 + 6), centreFromRight: px(28 + 34), size: px(80) };
 
   /**
    * 1. Header: the promotional banners fill it edge to edge, from under the
@@ -513,7 +516,7 @@ export function HomeScreen() {
           style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top + px(150) }}
         />
         {christmas && (
-          <ChristmasHeaderFx width={screenWidth} height={headerBannerHeight} top={insets.top + px(90)} bottomInset={searchOverlap + px(8)} />
+          <ChristmasHeaderFx width={screenWidth} height={headerBannerHeight} bell={christmasBell} bottomInset={searchOverlap + px(8)} />
         )}
         <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + px(14), left: 0, right: 0 }}>
           {headerTopRow}
@@ -528,7 +531,7 @@ export function HomeScreen() {
         }}
       >
         <LinearGradient
-          colors={isDark ? [AppColors.backgroundDark, AppColors.backgroundDark] : ['#FFEDE3', '#FFF8F4', '#FFFFFF']}
+          colors={isDark ? [AppColors.backgroundDark, AppColors.backgroundDark] : [AppColors.primaryTint, AppColors.primaryTint, '#FFFFFF']}
           locations={[0, 0.45, 1]}
           start={{ x: 0, y: 0 }}
           end={{ x: 0.7, y: 1 }}
@@ -546,7 +549,7 @@ export function HomeScreen() {
           </Svg>
         )}
         {christmas && heroMeasured > 0 && (
-          <ChristmasHeaderFx width={screenWidth} height={heroMeasured} top={insets.top + px(90)} bottomInset={px(8)} />
+          <ChristmasHeaderFx width={screenWidth} height={heroMeasured} bell={christmasBell} bottomInset={px(8)} />
         )}
         {headerTopRow}
       </View>
@@ -719,7 +722,7 @@ export function HomeScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Text
             numberOfLines={1}
-            style={{ flexShrink: 1, fontSize: opts.titleSize ?? px(37), lineHeight: (opts.titleSize ?? px(37)) * 1.25, fontWeight: '700', color: ink }}
+            style={{ flexShrink: 1, fontSize: opts.titleSize ?? px(37), lineHeight: (opts.titleSize ?? px(37)) * 1.25, fontWeight: '600', color: ink }}
           >
             {opts.title}
           </Text>
@@ -779,28 +782,26 @@ export function HomeScreen() {
                   }
                   openCategory(cat);
                 }}
-                style={[
-                  {
-                    width: px(126),
-                    // Room for a two-line name under the 106 image (160 clipped it).
-                    height: px(176),
-                    marginRight: px(12),
-                    paddingTop: px(10),
-                    paddingHorizontal: px(4),
-                    borderRadius: px(24),
-                    alignItems: 'center',
-                    backgroundColor: isSelected
-                      ? isDark
-                        ? AppColors.primaryTintDarkStrong
-                        : AppColors.primaryTintStrong
-                      : isDark
-                        ? AppColors.surfaceDark
-                        : Colors.white,
-                  },
-                  shadow(isSelected ? 0.04 : 0.07, 8, 2),
-                ]}
+                // No card behind the tile: a square photo and its name.
+                style={{
+                  width: px(126),
+                  // Room for a two-line name under the image.
+                  height: px(182),
+                  marginRight: px(14),
+                  alignItems: 'center',
+                }}
               >
-                <View style={{ width: px(106), height: px(106), borderRadius: px(53), overflow: 'hidden' }}>
+                <View
+                  style={{
+                    width: px(120),
+                    height: px(120),
+                    borderRadius: px(20),
+                    overflow: 'hidden',
+                    // The selected one is ringed, now that there is no tinted card.
+                    borderWidth: isSelected ? px(4) : 0,
+                    borderColor: AppColors.primary,
+                  }}
+                >
                   {cat == null ? (
                     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: AppColors.primary }}>
                       {christmas ? (
@@ -810,11 +811,14 @@ export function HomeScreen() {
                       )}
                     </View>
                   ) : (
-                    <SmartImage url={cat.imageUrl} category={ImageCategory.category} width={px(106)} height={px(106)} />
+                    <SmartImage url={cat.imageUrl} category={ImageCategory.category} width={px(120)} height={px(120)} />
                   )}
                 </View>
                 <View style={{ flex: 1, justifyContent: 'center' }}>
-                  <Text numberOfLines={2} style={{ textAlign: 'center', fontSize: px(21), fontWeight: '500', color: ink, lineHeight: px(24) }}>
+                  <Text
+                    numberOfLines={2}
+                    style={{ textAlign: 'center', fontSize: px(21), fontWeight: isSelected ? '700' : '500', color: isSelected ? AppColors.primary : ink, lineHeight: px(24) }}
+                  >
                     {cat == null ? 'All' : cat.name}
                   </Text>
                 </View>

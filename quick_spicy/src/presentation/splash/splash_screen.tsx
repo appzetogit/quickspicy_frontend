@@ -23,7 +23,9 @@ import { UpdateService } from '../../core/services/update_service';
 import { RouteNames } from '../navigation/route_names';
 import { AppColors, Colors, usePalette } from '../branding/app_colors';
 import { authViewModelProvider } from '../auth/viewmodels/auth_viewmodel';
-import { useProviderRef } from '../../core/state/riverpod';
+import { useProviderRef, useWatch } from '../../core/state/riverpod';
+import { seasonalThemeProvider } from '../branding/seasonal_theme_provider';
+import { ChristmasSplash } from '../home/widgets/christmas_fx';
 import { router } from '../../ui/router';
 import { Text } from '../../ui/Text';
 
@@ -61,6 +63,11 @@ export function SplashScreen() {
   const ref = useProviderRef();
   const mountedRef = useRef(true);
   const [logoFailed, setLogoFailed] = useState(false);
+  // The admin's Christmas theme: the splash is its video, and the app moves on
+  // when the video ends (or is tapped) instead of after the logo.
+  const christmas = useWatch(seasonalThemeProvider) === 'christmas';
+  const christmasRef = useRef(christmas);
+  christmasRef.current = christmas;
 
   const progress = useSharedValue(0); // _animationController
   const beat = useSharedValue(0); // _heartbeatController
@@ -77,13 +84,21 @@ export function SplashScreen() {
     router.go(user == null ? RouteNames.login : RouteNames.home);
   };
 
+  const introDone = useRef(false);
+  // The theme came back as default after the video took over: go on now.
+  useEffect(() => {
+    if (!christmas && introDone.current) void goNext();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [christmas]);
+
   const onIntroDone = () => {
+    introDone.current = true;
     if (mountedRef.current) {
       beating.value = true;
       beat.value = 0;
       beat.value = withRepeat(withTiming(1, { duration: 1100, easing: Easing.linear }), -1, false);
     }
-    setTimeout(() => void goNext(), 150);
+    if (!christmasRef.current) setTimeout(() => void goNext(), 150);
   };
 
   useEffect(() => {
@@ -173,6 +188,9 @@ export function SplashScreen() {
       <Animated.View style={[{ position: 'absolute', bottom: 65, left: 0, right: 0, alignItems: 'center' }, loaderStyle]}>
         <VideoStyleDotLoader />
       </Animated.View>
+
+      {/* Over everything, the loader included. */}
+      {christmas && <ChristmasSplash onDone={() => void goNext()} />}
     </View>
   );
 }

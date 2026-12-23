@@ -137,12 +137,12 @@ export function CartScreen() {
             width: 38,
             height: 38,
             borderRadius: 19,
-            backgroundColor: withAlpha(palette.bg('#E64100'), 0.12),
+            backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.12),
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <Icon name="arrow_back_rounded" color={palette.fg('#E64100')} size={20} />
+          <Icon name="arrow_back_rounded" color={palette.fg(AppColors.primary)} size={20} />
         </View>
       </Pressable>
       <View style={{ width: 12 }} />
@@ -154,7 +154,7 @@ export function CartScreen() {
         <Text numberOfLines={1} style={{ fontSize: 11.5, color: palette.fg('#64748B'), fontWeight: '500' }}>
           {`${count} item${count === 1 ? '' : 's'}${restaurantName == null ? '' : ' from '}`}
           {restaurantName != null && (
-            <Text style={{ color: palette.fg('#E64100'), fontWeight: '800' }}>{restaurantName}</Text>
+            <Text style={{ color: palette.fg(AppColors.primary), fontWeight: '800' }}>{restaurantName}</Text>
           )}
         </Text>
       </View>
@@ -180,7 +180,7 @@ export function CartScreen() {
           backgroundColor: palette.bg('#F7EBE6'),
           borderRadius: 16,
           borderWidth: 1,
-          borderColor: withAlpha(palette.line('#E64100'), 0.2),
+          borderColor: withAlpha(palette.line(AppColors.primary), 0.2),
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -189,12 +189,12 @@ export function CartScreen() {
               width: 36,
               height: 36,
               borderRadius: 18,
-              backgroundColor: withAlpha(palette.bg('#E64100'), 0.15),
+              backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.15),
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Icon name="two_wheeler_rounded" color={palette.fg('#E64100')} size={20} />
+            <Icon name="two_wheeler_rounded" color={palette.fg(AppColors.primary)} size={20} />
           </View>
           <View style={{ width: 10 }} />
           <View style={{ flex: 1 }}>
@@ -202,7 +202,7 @@ export function CartScreen() {
               {unlocked ? 'You unlocked' : `Add items worth ₹${needed.toFixed(0)} more to get`}
             </Text>
             <View style={{ height: 1 }} />
-            <Text style={{ fontSize: 12.5, fontWeight: '900', color: palette.fg('#E64100') }}>FREE DELIVERY</Text>
+            <Text style={{ fontSize: 12.5, fontWeight: '900', color: palette.fg(AppColors.primary) }}>FREE DELIVERY</Text>
           </View>
           <Text style={{ fontSize: 11.5, fontWeight: '800', color: palette.fg('#0F172A') }}>
             {unlocked ? 'Unlocked 🎉' : `₹${needed.toFixed(0)} to go`}
@@ -211,7 +211,7 @@ export function CartScreen() {
         <View style={{ height: 10 }} />
         {/* Progress Line Bar */}
         <View style={{ height: 4, borderRadius: 4, overflow: 'hidden', backgroundColor: palette.bg('#CBD5E1') }}>
-          <View style={{ height: 4, width: `${progress * 100}%`, backgroundColor: '#E64100' }} />
+          <View style={{ height: 4, width: `${progress * 100}%`, backgroundColor: AppColors.primary }} />
         </View>
       </View>
     );
@@ -228,12 +228,12 @@ export function CartScreen() {
             width: 70,
             height: 70,
             borderRadius: 35,
-            backgroundColor: withAlpha(palette.bg('#E64100'), 0.1),
+            backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.1),
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <Icon name="shopping_bag_outlined" size={32} color={palette.fg('#E64100')} />
+          <Icon name="shopping_bag_outlined" size={32} color={palette.fg(AppColors.primary)} />
         </View>
         <View style={{ height: 16 }} />
         <Text style={{ fontSize: 17, fontWeight: '800', color: palette.fg('#0F172A') }}>Your cart is empty</Text>
@@ -250,7 +250,7 @@ export function CartScreen() {
             minHeight: 56,
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: palette.bg('#E64100'),
+            backgroundColor: palette.bg(AppColors.primary),
             paddingHorizontal: 28,
             paddingVertical: 12,
             borderRadius: 12,
@@ -320,7 +320,7 @@ export function CartScreen() {
             backgroundColor: palette.bg(Colors.white),
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: hasCode && !applied ? withAlpha(palette.line('#EA580C'), 0.4) : '#E2E8F0',
+            borderColor: hasCode && !applied ? withAlpha(palette.line(AppColors.primaryDeep), 0.4) : '#E2E8F0',
           }}
         >
           <View
@@ -328,12 +328,12 @@ export function CartScreen() {
               width: 36,
               height: 36,
               borderRadius: 10,
-              backgroundColor: withAlpha(palette.bg('#E64100'), 0.12),
+              backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.12),
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Icon name="percent_rounded" color={palette.fg('#E64100')} size={18} />
+            <Icon name="percent_rounded" color={palette.fg(AppColors.primary)} size={18} />
           </View>
           <View style={{ width: 12 }} />
           <View style={{ flex: 1 }}>
@@ -345,7 +345,7 @@ export function CartScreen() {
               numberOfLines={2}
               style={{
                 fontSize: 11,
-                color: hasCode && !applied ? palette.fg('#EA580C') : palette.fg('#64748B'),
+                color: hasCode && !applied ? palette.fg(AppColors.primaryDeep) : palette.fg('#64748B'),
                 fontWeight: '500',
               }}
             >
@@ -379,12 +379,12 @@ export function CartScreen() {
                   backgroundColor: palette.bg(Colors.white),
                   borderRadius: 12,
                   borderWidth: 1.2,
-                  borderColor: palette.line('#E64100'),
+                  borderColor: palette.line(AppColors.primary),
                 }}
               >
-                <Text style={{ fontSize: 11, fontWeight: '800', color: palette.fg('#E64100') }}>View Promocodes</Text>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: palette.fg(AppColors.primary) }}>View Promocodes</Text>
                 <View style={{ width: 2 }} />
-                <Icon name="chevron_right_rounded" color={palette.fg('#E64100')} size={16} />
+                <Icon name="chevron_right_rounded" color={palette.fg(AppColors.primary)} size={16} />
               </View>
             </Pressable>
           )}
@@ -415,11 +415,11 @@ export function CartScreen() {
         <Pressable onPress={() => setBillExpanded((v) => !v)} style={{ borderRadius: 8 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={{ fontSize: 12.5, fontWeight: '900', color: palette.fg('#E64100') }}>To Pay</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: '900', color: palette.fg(AppColors.primary) }}>To Pay</Text>
               <View style={{ width: 4 }} />
-              <RotatingChevron turned={billExpanded} color={palette.fg('#E64100')} />
+              <RotatingChevron turned={billExpanded} color={palette.fg(AppColors.primary)} />
             </View>
-            <Text style={{ fontSize: 17, fontWeight: '900', color: palette.fg('#E64100') }}>
+            <Text style={{ fontSize: 17, fontWeight: '900', color: palette.fg(AppColors.primary) }}>
               {pricingPending ? '…' : amount(toPayTotal)}
             </Text>
           </View>
@@ -520,7 +520,7 @@ export function CartScreen() {
           <>
             <View style={{ height: 8 }} />
             <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-              <Icon name="error_outline_rounded" size={14} color={palette.fg('#EA580C')} />
+              <Icon name="error_outline_rounded" size={14} color={palette.fg(AppColors.primaryDeep)} />
               <View style={{ width: 6 }} />
               <View style={{ flex: 1 }}>
                 <Text
@@ -538,7 +538,7 @@ export function CartScreen() {
                 }}
               >
                 <View style={{ paddingHorizontal: 4, paddingVertical: 2 }}>
-                  <Text style={{ fontSize: 10.5, fontWeight: '900', color: palette.fg('#E64100') }}>RETRY</Text>
+                  <Text style={{ fontSize: 10.5, fontWeight: '900', color: palette.fg(AppColors.primary) }}>RETRY</Text>
                 </View>
               </Pressable>
             </View>
@@ -594,7 +594,7 @@ export function CartScreen() {
             alignItems: 'flex-start',
           }}
         >
-          <Icon name="two_wheeler_rounded" size={16} color={palette.fg('#E64100')} />
+          <Icon name="two_wheeler_rounded" size={16} color={palette.fg(AppColors.primary)} />
           <View style={{ width: 6 }} />
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 9, color: palette.fg('#64748B'), fontWeight: '600' }}>Deliver to</Text>
@@ -668,7 +668,7 @@ export function CartScreen() {
         <View
           style={{
             height: 48,
-            backgroundColor: palette.bg('#E64100'),
+            backgroundColor: palette.bg(AppColors.primary),
             borderRadius: 14,
             flexDirection: 'row',
             alignItems: 'center',
@@ -887,7 +887,7 @@ function CartItemCard({ item }: { item: CartItemModel }) {
                   backgroundColor: palette.bg(Colors.white),
                   borderRadius: 8,
                   borderWidth: 1.2,
-                  borderColor: palette.line('#E64100'),
+                  borderColor: palette.line(AppColors.primary),
                   flexDirection: 'row',
                   alignItems: 'center',
                 }}
@@ -899,10 +899,10 @@ function CartItemCard({ item }: { item: CartItemModel }) {
                   }}
                   hitSlop={{ top: 8, bottom: 8 }}
                 >
-                  <Icon name="remove" size={14} color={palette.fg('#E64100')} />
+                  <Icon name="remove" size={14} color={palette.fg(AppColors.primary)} />
                 </Pressable>
                 <View style={{ paddingHorizontal: 10 }}>
-                  <Text style={{ fontSize: 13, fontWeight: '900', color: palette.fg('#E64100') }}>{`${count}`}</Text>
+                  <Text style={{ fontSize: 13, fontWeight: '900', color: palette.fg(AppColors.primary) }}>{`${count}`}</Text>
                 </View>
                 <Pressable
                   onPress={() => {
@@ -911,7 +911,7 @@ function CartItemCard({ item }: { item: CartItemModel }) {
                   }}
                   hitSlop={{ top: 8, bottom: 8 }}
                 >
-                  <Icon name="add" size={14} color={palette.fg('#E64100')} />
+                  <Icon name="add" size={14} color={palette.fg(AppColors.primary)} />
                 </Pressable>
               </View>
             </Pressable>

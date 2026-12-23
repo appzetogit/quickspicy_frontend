@@ -129,10 +129,20 @@ export const deliveryPointProvider = Provider<LatLng | null>((ref) => {
   // after a new lookup, which moved the app there and back. With no fix at all
   // the saved address is used; null here takes the whole app off the screen.
   if (ref.watch(exploringHereProvider)) {
+    // The place found when the customer chose "Use my current location" stays
+    // the place until they choose again: following the phone moved the app
+    // (and reloaded the feed) every time the phone moved or the app reopened.
+    const pinned = ref.watch(pinnedHereProvider);
+    if (pinned != null) {
+      UserLocation.selectedAddressPoint = pinned;
+      return stableDelivery(pinned);
+    }
     const watched = ref.watch(userLatLngProvider);
     const last = UserLocation.lastKnown;
     const here = last != null ? { lat: last.latitude, lng: last.longitude } : watched;
     if (here != null) {
+      // Chosen before places were kept: keep the first one found from now on.
+      setTimeout(() => ref.read(pinnedHereProvider.notifier).setIfEmpty(here), 0);
       UserLocation.selectedAddressPoint = null;
       return stableDelivery(here);
     }
@@ -184,12 +194,43 @@ export class ExploringHere extends Notifier<boolean> {
 export const exploringHereProvider = NotifierProvider<ExploringHere, boolean>(() => new ExploringHere());
 
 /**
+ * Where the phone was when the customer last chose "Use my current location".
+ * Kept across restarts; only choosing it again moves it.
+ */
+export class PinnedHere extends Notifier<LatLng | null> {
+  private static readonly _key = 'exploring_point_v1';
+  private changes = 0;
+
+  build(): LatLng | null {
+    AsyncStorage.getItem(PinnedHere._key)
+      .then((v) => {
+        const p = v == null ? null : (JSON.parse(v) as LatLng);
+        if (this.ref.mounted && this.changes === 0 && typeof p?.lat === 'number' && typeof p?.lng === 'number') this.state = p;
+      })
+      .catch(() => {});
+    return null;
+  }
+
+  set(point: LatLng) {
+    this.changes++;
+    this.state = point;
+    void AsyncStorage.setItem(PinnedHere._key, JSON.stringify(point)).catch(() => {});
+  }
+
+  setIfEmpty(point: LatLng) {
+    if (this.state == null) this.set(point);
+  }
+}
+
+export const pinnedHereProvider = NotifierProvider<PinnedHere, LatLng | null>(() => new PinnedHere());
+
+/**
  * The street address of the phone's position while exploring, for the Home
  * header (it used to say only "Current location"). Null until resolved.
  */
 export const exploringAddressProvider = FutureProvider<string | null>(async (ref) => {
   if (!ref.watch(exploringHereProvider)) return null;
-  const point = ref.watch(userLatLngProvider);
+  const point = ref.watch(pinnedHereProvider) ?? ref.watch(userLatLngProvider);
   if (point == null) return null;
   const r = await ref.read(locationServiceProvider).reverseGeocode(point.lat, point.lng);
   const text = r.fullAddress.trim();
@@ -300,6 +341,15 @@ export class UserLocation {
         return position;
       }
 
+      return UserLocation._remember(await getCurrentPosition()).position;
+    } catch {
+      return null;
+    }
+  }
+
+  /** A fresh fix now, or null when there is none to be had. */
+  static async freshFix(): Promise<Position | null> {
+    try {
       return UserLocation._remember(await getCurrentPosition()).position;
     } catch {
       return null;

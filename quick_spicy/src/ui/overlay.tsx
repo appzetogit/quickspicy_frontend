@@ -28,6 +28,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './Text';
 import { useAppTheme } from '../presentation/branding/app_theme';
 
+import { AppColors } from '../presentation/branding/app_colors';
 type Close = (result?: any) => void;
 
 interface Entry {
@@ -390,7 +391,7 @@ function SnackBarView({ opts }: { opts: SnackBarOptions }) {
             }}
             style={{ marginLeft: 12 }}
           >
-            <Text style={{ color: opts.action.textColor ?? '#E64100', fontWeight: '600' }}>{opts.action.label}</Text>
+            <Text style={{ color: opts.action.textColor ?? AppColors.primary, fontWeight: '600' }}>{opts.action.label}</Text>
           </Pressable>
         )}
       </View>

@@ -3,6 +3,7 @@ import { ActivityIndicator, Linking, Modal, Pressable, Text, View } from 'react-
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
+import { AppColors } from '../../presentation/branding/app_colors';
 /**
  * Cashfree checkout, used when the backend picks Cashfree (admin → 3rd Party).
  *
@@ -92,7 +93,7 @@ export function CashfreeCheckoutHost() {
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12 }}>
           <Text style={{ fontSize: 16, fontWeight: '600' }}>Payment</Text>
           <Pressable onPress={() => finish('cancelled')} hitSlop={12}>
-            <Text style={{ fontSize: 15, color: '#FF7A00' }}>Close</Text>
+            <Text style={{ fontSize: 15, color: AppColors.primary }}>Close</Text>
           </Pressable>
         </View>
         {req != null && (
@@ -104,7 +105,7 @@ export function CashfreeCheckoutHost() {
             domStorageEnabled
             setSupportMultipleWindows={false}
             startInLoadingState
-            renderLoading={() => <ActivityIndicator style={{ flex: 1 }} color="#FF7A00" />}
+            renderLoading={() => <ActivityIndicator style={{ flex: 1 }} color={AppColors.primary} />}
             // UPI apps (upi://, intent://, phonepe:// …) open outside the WebView.
             onShouldStartLoadWithRequest={(r) => {
               if (/^(https?|about|data|blob):/i.test(r.url)) return true;

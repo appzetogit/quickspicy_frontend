@@ -5,6 +5,7 @@ import type { AccountRemoteDataSource } from '../../data/datasources/account_rem
 import type { OrderRemoteDataSource } from '../../data/datasources/order_remote_datasource';
 import { openCashfreeCheckout } from './cashfree_checkout';
 
+import { AppColors } from '../../presentation/branding/app_colors';
 /** react-native-razorpay ships no typings; this is the slice we use. */
 interface RazorpayCheckoutModule {
   open(options: Record<string, any>): Promise<RazorpaySuccess>;
@@ -295,7 +296,7 @@ export class PaymentGateway {
         name: AppConstants.brandName,
       };
       if (this._brandLogoUrl.length > 0) options['image'] = this._brandLogoUrl;
-      options['theme'] = { color: '#FF7A00' };
+      options['theme'] = { color: AppColors.primary };
       options['order_id'] = razorpay['orderId'];
       // Already paise from the backend — never re-multiply.
       options['amount'] = razorpay['amount'];

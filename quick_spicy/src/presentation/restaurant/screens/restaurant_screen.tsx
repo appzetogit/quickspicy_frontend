@@ -580,7 +580,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                       alignItems: 'center',
                     }}
                   >
-                    <Text style={{ fontSize: 10.5, fontWeight: '900', color: palette.fg('#E64100') }}>
+                    <Text style={{ fontSize: 10.5, fontWeight: '900', color: palette.fg(AppColors.primary) }}>
                       {ratingStr}
                     </Text>
                     {reviewsStr.length > 0 && <View style={{ width: 4 }} />}
@@ -638,7 +638,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                   <>
                     <View style={{ height: 3 }} />
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <Icon name="two_wheeler_rounded" size={14} color={palette.fg('#E64100')} />
+                      <Icon name="two_wheeler_rounded" size={14} color={palette.fg(AppColors.primary)} />
                       <View style={{ width: 4 }} />
                       <Text
                         numberOfLines={1}
@@ -646,7 +646,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                           flexShrink: 1,
                           fontSize: 10,
                           fontWeight: '900',
-                          color: palette.fg('#E64100'),
+                          color: palette.fg(AppColors.primary),
                           letterSpacing: 0.2,
                         }}
                       >
@@ -657,36 +657,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                 )}
               </View>
 
-              <View style={{ width: 6 }} />
-
-              {/* Right column: the offer badge. No diet mark on the title card. */}
-              <View style={{ alignItems: 'center' }}>
-                {/* Only a real offer; nothing at all when the restaurant runs none. */}
-                {r != null && r.offerBadges.length > 0 && (
-                  <>
-                <View
-                  style={{
-                    maxWidth: 92,
-                    paddingHorizontal: 8,
-                    paddingVertical: 8,
-                    backgroundColor: palette.bg('#F7EBE6'),
-                    borderRadius: 14,
-                    borderWidth: 1,
-                    borderColor: withAlpha('#E64100', 0.3),
-                  }}
-                >
-                  {/* Real offer badge for this restaurant (never a made-up coupon). */}
-                  <Text
-                    numberOfLines={2}
-                    style={{ textAlign: 'center', fontSize: 13, fontWeight: '900', color: palette.fg('#E64100') }}
-                  >
-                    {r!.offerBadges[0]}
-                  </Text>
-                </View>
-                <View style={{ height: 8 }} />
-                  </>
-                )}
-              </View>
+              {/* No offer badge here: it showed as an empty pill for most restaurants. */}
             </View>
 
           </View>
@@ -1030,7 +1001,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                       borderRadius: 4,
                     }}
                   >
-                    <Text style={{ fontSize: 9.5, fontWeight: '800', color: palette.fg('#E64100') }}>Bestseller</Text>
+                    <Text style={{ fontSize: 9.5, fontWeight: '800', color: palette.fg(AppColors.primary) }}>Bestseller</Text>
                   </View>
                 </>
               )}
@@ -1063,7 +1034,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
             {discount.length > 0 && (
               <>
                 <View style={{ height: 2 }} />
-                <Text style={{ fontSize: 12, fontWeight: '800', color: palette.fg('#E64100') }}>{discount}</Text>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: palette.fg(AppColors.primary) }}>{discount}</Text>
               </>
             )}
             {description.trim().length > 0 && (
@@ -1167,12 +1138,12 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
             width: 64,
             height: 64,
             borderRadius: 32,
-            backgroundColor: withAlpha(palette.bg('#E64100'), 0.1),
+            backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.1),
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <Icon name="restaurant_rounded" size={32} color={palette.fg('#E64100')} />
+          <Icon name="restaurant_rounded" size={32} color={palette.fg(AppColors.primary)} />
         </View>
         <View style={{ height: 16 }} />
         <Text style={{ textAlign: 'center', fontSize: 16, fontWeight: '800', color: palette.fg('#0F172A') }}>{title}</Text>
@@ -1187,7 +1158,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
             goBack();
           }}
           style={{
-            backgroundColor: palette.bg('#E64100'),
+            backgroundColor: palette.bg(AppColors.primary),
             paddingHorizontal: 24,
             paddingVertical: 12,
             borderRadius: 12,
@@ -1240,7 +1211,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                       borderRadius: 4,
                     }}
                   >
-                    <Text style={{ fontSize: 8, fontWeight: '800', color: palette.fg('#E64100') }}>Bestseller</Text>
+                    <Text style={{ fontSize: 8, fontWeight: '800', color: palette.fg(AppColors.primary) }}>Bestseller</Text>
                   </View>
                   <View style={{ height: 4 }} />
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -1267,15 +1238,15 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                         backgroundColor: palette.bg(Colors.white),
                         borderRadius: 8,
                         borderWidth: 1.2,
-                        borderColor: palette.line('#E64100'),
+                        borderColor: palette.line(AppColors.primary),
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
-                      <Text style={{ fontSize: 10, fontWeight: '900', color: palette.fg('#E64100') }}>ADD</Text>
+                      <Text style={{ fontSize: 10, fontWeight: '900', color: palette.fg(AppColors.primary) }}>ADD</Text>
                       <View style={{ width: 2 }} />
-                      <Icon name="add" size={12} color={palette.fg('#E64100')} />
+                      <Icon name="add" size={12} color={palette.fg(AppColors.primary)} />
                     </View>
                   </Pressable>
                 </View>
@@ -1294,7 +1265,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                 width: i === 0 ? 6 : 5,
                 height: i === 0 ? 6 : 5,
                 borderRadius: 3,
-                backgroundColor: i === 0 ? palette.bg('#E64100') : palette.bg('#CBD5E1'),
+                backgroundColor: i === 0 ? palette.bg(AppColors.primary) : palette.bg('#CBD5E1'),
               }}
             />
           ))}
@@ -1333,7 +1304,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
             <Pressable
               onPress={() => ref.invalidate(restaurantMenuProvider(rid))}
               style={{
-                backgroundColor: palette.bg('#E64100'),
+                backgroundColor: palette.bg(AppColors.primary),
                 borderRadius: 12,
                 paddingHorizontal: 24,
                 height: 40,

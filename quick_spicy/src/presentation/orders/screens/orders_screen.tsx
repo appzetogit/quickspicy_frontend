@@ -181,10 +181,10 @@ export function OrdersScreen() {
                   marginRight: 8,
                   paddingHorizontal: 14,
                   paddingVertical: 8,
-                  backgroundColor: isSelected ? palette.bg('#E64100') : palette.bg(Colors.white),
+                  backgroundColor: isSelected ? palette.bg(AppColors.primary) : palette.bg(Colors.white),
                   borderRadius: 16,
                   borderWidth: 1,
-                  borderColor: isSelected ? palette.line('#E64100') : palette.line('#E2E8F0'),
+                  borderColor: isSelected ? palette.line(AppColors.primary) : palette.line('#E2E8F0'),
                 }}
               >
                 <Text
@@ -246,12 +246,12 @@ function TopHeader({
             width: 38,
             height: 38,
             borderRadius: 19,
-            backgroundColor: withAlpha(palette.bg('#E64100'), 0.12),
+            backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.12),
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <Icon name="arrow_back_rounded" color={palette.fg('#E64100')} size={20} />
+          <Icon name="arrow_back_rounded" color={palette.fg(AppColors.primary)} size={20} />
         </View>
       </Pressable>
 
@@ -275,7 +275,7 @@ function TopHeader({
             void router.push(RouteNames.reorder);
           }}
         >
-          <Icon name="replay_rounded" color={palette.fg('#E64100')} size={22} />
+          <Icon name="replay_rounded" color={palette.fg(AppColors.primary)} size={22} />
         </Pressable>
         <View style={{ width: 12 }} />
         <Pressable
@@ -284,12 +284,12 @@ function TopHeader({
             void router.push(RouteNames.search);
           }}
         >
-          <Icon name="search_rounded" color={palette.fg('#E64100')} size={22} />
+          <Icon name="search_rounded" color={palette.fg(AppColors.primary)} size={22} />
         </Pressable>
         <View style={{ width: 12 }} />
         <Pressable onPress={onFilter}>
           <View>
-            <Icon name="tune_rounded" color={palette.fg('#E64100')} size={22} />
+            <Icon name="tune_rounded" color={palette.fg(AppColors.primary)} size={22} />
             {sheetFilterActive && (
               <View
                 style={{
@@ -466,7 +466,7 @@ function SavingsSummaryCard({ palette, totalSavings }: { palette: Palette; total
         backgroundColor: palette.bg('#F7EBE6'),
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: withAlpha(palette.line('#E64100'), 0.2),
+        borderColor: withAlpha(palette.line(AppColors.primary), 0.2),
         flexDirection: 'row',
         alignItems: 'center',
       }}
@@ -475,13 +475,13 @@ function SavingsSummaryCard({ palette, totalSavings }: { palette: Palette; total
         style={{
           width: 38,
           height: 38,
-          backgroundColor: withAlpha(palette.bg('#E64100'), 0.15),
+          backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.15),
           borderRadius: 10,
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Icon name="shopping_bag_outlined" color={palette.fg('#E64100')} size={20} />
+        <Icon name="shopping_bag_outlined" color={palette.fg(AppColors.primary)} size={20} />
       </View>
       <View style={{ width: 10 }} />
       <View style={{ flex: 1 }}>
@@ -587,7 +587,7 @@ function OrderCard({
     badgeIcon = 'cancel_rounded';
   } else {
     badgeBgColor = '#F7EBE6';
-    badgeTextColor = '#E64100';
+    badgeTextColor = AppColors.primary;
     badgeIcon = 'two_wheeler_rounded';
   }
 
@@ -735,7 +735,7 @@ function OrderCard({
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           {rating != null ? (
             <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center' }}>
-              <Icon name="star_border_rounded" size={13} color={palette.fg('#E64100')} />
+              <Icon name="star_border_rounded" size={13} color={palette.fg(AppColors.primary)} />
               <View style={{ width: 3 }} />
               <Text
                 numberOfLines={1}
@@ -744,9 +744,9 @@ function OrderCard({
                 You rated
               </Text>
               <View style={{ width: 4 }} />
-              <Icon name="star_rounded" size={12} color={palette.fg('#E64100')} />
+              <Icon name="star_rounded" size={12} color={palette.fg(AppColors.primary)} />
               <View style={{ width: 2 }} />
-              <Text style={{ fontSize: 11, fontWeight: '900', color: palette.fg('#E64100') }}>{rating}</Text>
+              <Text style={{ fontSize: 11, fontWeight: '900', color: palette.fg(AppColors.primary) }}>{rating}</Text>
             </View>
           ) : (
             // No "Rate Order" link here — the full-width prompt above already offers it.
@@ -763,16 +763,16 @@ function OrderCard({
                 backgroundColor: palette.bg(Colors.white),
                 borderRadius: 10,
                 borderWidth: 1.2,
-                borderColor: palette.line('#E64100'),
+                borderColor: palette.line(AppColors.primary),
               }}
             >
               {isReordering ? (
-                <Spinner size={13} color="#E64100" />
+                <Spinner size={13} color={AppColors.primary} />
               ) : (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Icon name="autorenew_rounded" size={13} color={palette.fg('#E64100')} />
+                  <Icon name="autorenew_rounded" size={13} color={palette.fg(AppColors.primary)} />
                   <View style={{ width: 4 }} />
-                  <Text style={{ fontSize: 11, fontWeight: '900', color: palette.fg('#E64100') }}>Reorder</Text>
+                  <Text style={{ fontSize: 11, fontWeight: '900', color: palette.fg(AppColors.primary) }}>Reorder</Text>
                 </View>
               )}
             </View>
@@ -793,7 +793,7 @@ function EndOfHistoryCard({ palette }: { palette: Palette }) {
         backgroundColor: palette.bg('#F7EBE6'),
         borderRadius: 18,
         borderWidth: 1,
-        borderColor: withAlpha(palette.line('#E64100'), 0.2),
+        borderColor: withAlpha(palette.line(AppColors.primary), 0.2),
         flexDirection: 'row',
         alignItems: 'center',
       }}
@@ -812,12 +812,12 @@ function EndOfHistoryCard({ palette }: { palette: Palette }) {
           width: 36,
           height: 36,
           borderRadius: 18,
-          backgroundColor: withAlpha(palette.bg('#E64100'), 0.15),
+          backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.15),
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Icon name="shopping_bag_outlined" color={palette.fg('#E64100')} size={18} />
+        <Icon name="shopping_bag_outlined" color={palette.fg(AppColors.primary)} size={18} />
       </View>
     </View>
   );
@@ -847,12 +847,12 @@ function SimpleEmptyState({
             width: 60,
             height: 60,
             borderRadius: 30,
-            backgroundColor: withAlpha(palette.bg('#E64100'), 0.1),
+            backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.1),
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <Icon name="receipt_long_rounded" size={28} color={palette.fg('#E64100')} />
+          <Icon name="receipt_long_rounded" size={28} color={palette.fg(AppColors.primary)} />
         </View>
         <View style={{ height: 14 }} />
         <Text style={{ textAlign: 'center', fontSize: 16, fontWeight: '800', color: palette.fg('#0F172A') }}>
@@ -876,7 +876,7 @@ function SimpleEmptyState({
                 minHeight: 56,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: palette.bg('#E64100'),
+                backgroundColor: palette.bg(AppColors.primary),
                 paddingHorizontal: 24,
                 paddingVertical: 12,
                 borderRadius: 12,
@@ -910,8 +910,8 @@ function FilterSheet({ draft, palette }: { draft: { period: string; oldestFirst:
           borderRadius: 8,
           borderWidth: 1,
           justifyContent: 'center',
-          backgroundColor: selected ? palette.bg('#E64100') : palette.bg(Colors.white),
-          borderColor: selected ? palette.line('#E64100') : palette.line('#E2E8F0'),
+          backgroundColor: selected ? palette.bg(AppColors.primary) : palette.bg(Colors.white),
+          borderColor: selected ? palette.line(AppColors.primary) : palette.line('#E2E8F0'),
         }}
       >
         <Text style={{ fontSize: 14, fontWeight: '700', color: selected ? Colors.white : palette.fg('#475569') }}>
@@ -965,7 +965,7 @@ function FilterSheet({ draft, palette }: { draft: { period: string; oldestFirst:
             flex: 1,
             height: 46,
             borderRadius: 24,
-            backgroundColor: palette.bg('#E64100'),
+            backgroundColor: palette.bg(AppColors.primary),
             alignItems: 'center',
             justifyContent: 'center',
           }}

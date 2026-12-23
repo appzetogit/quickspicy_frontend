@@ -645,11 +645,11 @@ function CouponTicketCard({
                       alignSelf: 'flex-start',
                       paddingHorizontal: 6,
                       paddingVertical: 2,
-                      backgroundColor: palette.bg('#FFEDD5'),
+                      backgroundColor: palette.bg(AppColors.primaryTintStrong),
                       borderRadius: 4,
                     }}
                   >
-                    <Text numberOfLines={1} style={{ fontSize: 9.5, fontWeight: '800', color: palette.fg('#EA580C') }}>
+                    <Text numberOfLines={1} style={{ fontSize: 9.5, fontWeight: '800', color: palette.fg(AppColors.primaryDeep) }}>
                       {reason}
                     </Text>
                   </View>

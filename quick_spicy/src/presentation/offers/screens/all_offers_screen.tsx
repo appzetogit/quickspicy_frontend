@@ -208,7 +208,7 @@ export function AllOffersScreen() {
     const bank = o['paymentMethod'] != null || o['bank'] != null;
     return {
       tag: bank ? 'BANK OFFER' : 'SPECIAL',
-      tagColor: bank ? '#EA580C' : '#16A34A',
+      tagColor: bank ? AppColors.primaryDeep : '#16A34A',
       tagBg: bank ? '#FFEDD5' : '#DCFCE7',
       title: offerHeadline(o),
       subtitle1: '',
@@ -307,7 +307,7 @@ export function AllOffersScreen() {
                     <Icon
                       name="info_outline_rounded"
                       size={14}
-                      color={card.reason != null ? palette.fg('#EA580C') : isDark ? '#64748B' : '#94A3B8'}
+                      color={card.reason != null ? palette.fg(AppColors.primaryDeep) : isDark ? '#64748B' : '#94A3B8'}
                     />
                   </Pressable>
                 </View>
@@ -464,7 +464,7 @@ export function AllOffersScreen() {
                 {c.reason != null ? (
                   <>
                     <View style={{ height: 1 }} />
-                    <Text numberOfLines={1} style={{ fontSize: 9.5, color: palette.fg('#EA580C'), fontWeight: '700' }}>
+                    <Text numberOfLines={1} style={{ fontSize: 9.5, color: palette.fg(AppColors.primaryDeep), fontWeight: '700' }}>
                       {c.reason}
                     </Text>
                   </>
@@ -510,7 +510,7 @@ export function AllOffersScreen() {
                   <Icon
                     name="keyboard_arrow_down_rounded"
                     size={13}
-                    color={c.reason != null ? palette.fg('#EA580C') : isDark ? '#64748B' : '#94A3B8'}
+                    color={c.reason != null ? palette.fg(AppColors.primaryDeep) : isDark ? '#64748B' : '#94A3B8'}
                   />
                 </Pressable>
               </View>

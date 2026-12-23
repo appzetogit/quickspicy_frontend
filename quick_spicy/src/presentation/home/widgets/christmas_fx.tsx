@@ -6,8 +6,30 @@
  * Everything animates on the native thread and ignores touches.
  */
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
+import { Animated, Easing, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { LinearGradient as Fade } from 'expo-linear-gradient';
+import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from 'react-native-svg';
+import { Audio } from 'expo-av';
+
+let bellRung = false;
+
+/**
+ * Rings the bell once per app launch: seconds 3 to 8 of the sound. Only called
+ * while the admin has the Christmas theme on.
+ */
+export async function ringBellOnce() {
+  if (bellRung) return;
+  bellRung = true;
+  try {
+    const { sound } = await Audio.Sound.createAsync(require('../../../../assets/audio/bell.mp3'), {
+      shouldPlay: true,
+      positionMillis: 3000,
+    });
+    setTimeout(() => void sound.stopAsync().then(() => sound.unloadAsync()).catch(() => undefined), 5000);
+  } catch {
+    // No sound is fine: the theme still shows.
+  }
+}
 
 /** One value looping 0 → 1 for ever, starting after `delay`. */
 function useLoop(duration: number, delay: number, pingPong = false) {
@@ -50,7 +72,16 @@ function Flake({ i, width, height }: { i: number; width: number; height: number 
         ],
       }}
     >
-      <Text style={{ fontSize: size, lineHeight: size * 1.15, color: '#FFFFFF' }}>❄</Text>
+      {/* Drawn, not the ❄ character: Android shows that as a blue emoji. */}
+      <Svg width={size} height={size} viewBox="0 0 24 24">
+        <Path
+          d="M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10M9.5 3.5L12 6l2.5-2.5M9.5 20.5L12 18l2.5 2.5M4 10.2l3.4.9-.9 3.4M20 13.8l-3.4-.9.9-3.4M4 13.8l3.4-.9-.9-3.4M20 10.2l-3.4.9.9 3.4"
+          stroke="#FFFFFF"
+          strokeWidth={2}
+          strokeLinecap="round"
+          fill="none"
+        />
+      </Svg>
     </Animated.View>
   );
 }
@@ -125,11 +156,22 @@ function Holly({ size, flip }: { size: number; flip?: boolean }) {
 }
 
 /**
- * Covers the home header: snow and lights over the whole of it, the bell at
- * the top right, holly low in both corners. `bottomInset` keeps the holly
- * clear of the search bar that overlaps the header's bottom edge.
+ * Covers the home header: snow and lights over the whole of it, the bell
+ * hanging at `bell` (its top-centre point, from the header's top and right
+ * edges), holly low in both corners. `bottomInset` keeps the holly clear of
+ * the search bar that overlaps the header's bottom edge.
  */
-export function ChristmasHeaderFx({ width, height, top, bottomInset }: { width: number; height: number; top: number; bottomInset: number }) {
+export function ChristmasHeaderFx({
+  width,
+  height,
+  bell,
+  bottomInset,
+}: {
+  width: number;
+  height: number;
+  bell: { top: number; centreFromRight: number; size: number };
+  bottomInset: number;
+}) {
   const flakes = useMemo(() => Array.from({ length: 16 }, (_, i) => i), []);
   const lights = useMemo(() => Array.from({ length: 12 }, (_, i) => i), []);
   if (width <= 0 || height <= 0) return null;
@@ -142,8 +184,8 @@ export function ChristmasHeaderFx({ width, height, top, bottomInset }: { width: 
       {flakes.map((i) => (
         <Flake key={`f${i}`} i={i} width={width} height={height} />
       ))}
-      <View style={{ position: 'absolute', top: top + width * 0.12, right: width * 0.06 }}>
-        <Bell size={Math.round(width * 0.11)} />
+      <View style={{ position: 'absolute', top: bell.top, right: bell.centreFromRight - bell.size / 2 }}>
+        <Bell size={bell.size} />
       </View>
       <View style={{ position: 'absolute', left: -holly * 0.12, bottom: bottomInset }}>
         <Holly size={holly} />
@@ -168,3 +210,348 @@ export function SnowCap({ inset = 4, height = 11 }: { inset?: number; height?: n
     </View>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Christmas splash
+// ---------------------------------------------------------------------------
+
+/** Wrapping paper: front, side (shade), top (light); ribbon and its shade. */
+const WRAPS: [string, string, string, string, string][] = [
+  ['#C8202F', '#8F1320', '#E04A57', '#E8BD5C', '#B98A2E'],
+  ['#1F6B3A', '#124526', '#2F8A50', '#E8BD5C', '#B98A2E'],
+  ['#EAD6A6', '#C3A86F', '#F5E8C8', '#C8202F', '#8F1320'],
+  ['#C8202F', '#8F1320', '#E04A57', '#F5ECD6', '#CBBE9F'],
+  ['#DCE0E6', '#A9AFB8', '#F1F3F6', '#C9962B', '#9A7020'],
+  ['#1F6B3A', '#124526', '#2F8A50', '#C8202F', '#8F1320'],
+];
+
+// A box seen from the front-right and a little above, on a 100x100 canvas.
+// Top face P(u, v): u across the front, v back into the box.
+const P = (u: number, v: number) => [8 + 56 * u + 28 * v, 40 - 14 * v] as const;
+// The lid's top, a little wider than the box so its lip overhangs.
+const L = (u: number, v: number) => [6 + 60 * u + 28 * v, 40 - 14 * v] as const;
+// Right side Q(v, h): v back into the box, h down from the top edge.
+const Q = (v: number, h: number) => [64 + 28 * v, 40 - 14 * v + 56 * h] as const;
+const poly = (...pts: (readonly [number, number])[]) => `M${pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L')} Z`;
+const shift = (pts: (readonly [number, number])[], dy: number) => pts.map(([x, y]) => [x, y + dy] as const);
+
+const BAND = [0.43, 0.57] as const;
+
+/** The bow: two loops, two tails and a knot, sitting at the top's centre. */
+function Bow({ ribbon, shade, dy = 0 }: { ribbon: string; shade: string; dy?: number }) {
+  const [cx, cy0] = L(0.5, 0.5);
+  const cy = cy0 + dy;
+  return (
+    <>
+      <Path d={`M${cx} ${cy} C${cx - 6} ${cy + 6} ${cx - 10} ${cy + 12} ${cx - 8} ${cy + 18} L${cx - 3} ${cy + 14} Z`} fill={shade} />
+      <Path d={`M${cx} ${cy} C${cx + 6} ${cy + 6} ${cx + 10} ${cy + 12} ${cx + 9} ${cy + 18} L${cx + 4} ${cy + 14} Z`} fill={shade} />
+      <Path d={`M${cx} ${cy} C${cx - 10} ${cy - 22} ${cx - 30} ${cy - 14} ${cx - 20} ${cy - 2} C${cx - 14} ${cy + 4} ${cx - 6} ${cy + 2} ${cx} ${cy} Z`} fill={ribbon} />
+      <Path d={`M${cx} ${cy} C${cx + 10} ${cy - 22} ${cx + 30} ${cy - 14} ${cx + 20} ${cy - 2} C${cx + 14} ${cy + 4} ${cx + 6} ${cy + 2} ${cx} ${cy} Z`} fill={ribbon} />
+      <Path d={`M${cx - 2} ${cy - 2} C${cx - 9} ${cy - 13} ${cx - 20} ${cy - 11} ${cx - 17} ${cy - 4}`} stroke={shade} strokeWidth={1.6} fill="none" />
+      <Path d={`M${cx + 2} ${cy - 2} C${cx + 9} ${cy - 13} ${cx + 20} ${cy - 11} ${cx + 17} ${cy - 4}`} stroke={shade} strokeWidth={1.6} fill="none" />
+      <Ellipse cx={cx} cy={cy} rx={4.5} ry={3.8} fill={ribbon} />
+      <Ellipse cx={cx - 1.2} cy={cy - 1.2} rx={1.8} ry={1.3} fill="#FFFFFF" opacity={0.55} />
+    </>
+  );
+}
+
+/** The top face with its crossed ribbon, raised by `dy` (for a lifted lid). */
+function TopFace({ wrap, dy = 0 }: { wrap: number; dy?: number }) {
+  const [, , top, ribbon] = WRAPS[wrap % WRAPS.length];
+  return (
+    <>
+      <Path d={poly(...shift([L(0, 0), L(1, 0), L(1, 1), L(0, 1)], dy))} fill={top} />
+      <Path d={poly(...shift([L(BAND[0], 0), L(BAND[1], 0), L(BAND[1], 1), L(BAND[0], 1)], dy))} fill={ribbon} />
+      <Path d={poly(...shift([L(0, 0.4), L(1, 0.4), L(1, 0.6), L(0, 0.6)], dy))} fill={ribbon} />
+    </>
+  );
+}
+
+/**
+ * A wrapped present in 3D: lit front, shaded side, light top, ribbon round all
+ * three and a bow. `open` draws it with the lid off and the inside showing.
+ */
+function Present({ size, wrap, open }: { size: number; wrap: number; id?: string; open?: boolean }) {
+  const [front, side, , ribbon, shade] = WRAPS[wrap % WRAPS.length];
+  const fx0 = P(BAND[0], 0)[0];
+  const fx1 = P(BAND[1], 0)[0];
+  return (
+    <Svg width={size} height={size} viewBox="0 -8 100 108">
+      {/* Body */}
+      <Path d={poly(P(0, 0), P(1, 0), Q(0, 1), [8, 96])} fill={front} />
+      <Path d={poly(Q(0, 0), Q(1, 0), Q(1, 1), Q(0, 1))} fill={side} />
+      {/* A soft sheen down the front, and a dark line where front meets side. */}
+      <Path d={poly([12, 40], [22, 40], [22, 96], [12, 96])} fill="#FFFFFF" opacity={0.12} />
+      <Path d={poly(Q(0, 0), [65.2, 40], [65.2, 96], Q(0, 1))} fill="#000000" opacity={0.15} />
+      {/* Ribbon down the front and the side. */}
+      <Path d={poly([fx0, 40], [fx1, 40], [fx1, 96], [fx0, 96])} fill={ribbon} />
+      <Path d={poly(Q(0.4, 0), Q(0.6, 0), Q(0.6, 1), Q(0.4, 1))} fill={shade} />
+      {open ? (
+        // The inside: the far walls in shadow, and gold light at the rim.
+        <>
+          <Path d={poly(P(0, 0), P(1, 0), P(1, 1), P(0, 1))} fill={side} />
+          <Path d={poly(P(0, 1), P(1, 1), [92, 40], [36, 40])} fill="#000000" opacity={0.35} />
+          <Path d={poly(P(0, 0), P(1, 0), P(1, 1), P(0, 1))} fill="#FFD873" opacity={0.35} />
+        </>
+      ) : (
+        <>
+          {/* The lid's lip: a slightly wider band at the top of the box. */}
+          <Path d={poly([6, 40], [66, 40], [66, 50], [6, 50])} fill={front} />
+          <Path d={poly([66, 40], [94, 26], [94, 36], [66, 50])} fill={side} />
+          <Path d={poly([6, 48.5], [66, 48.5], [94, 34.5], [94, 36], [66, 50], [6, 50])} fill="#000000" opacity={0.16} />
+          <Path d={poly([fx0, 40], [fx1, 40], [fx1, 50], [fx0, 50])} fill={ribbon} />
+          <TopFace wrap={wrap} />
+          <Bow ribbon={ribbon} shade={shade} />
+        </>
+      )}
+    </Svg>
+  );
+}
+
+/** The big present's lid, on the same canvas as [Present], for when it flies off. */
+function Lid({ size }: { size: number }) {
+  const [front, side, , ribbon, shade] = WRAPS[0];
+  const fx0 = P(BAND[0], 0)[0];
+  const fx1 = P(BAND[1], 0)[0];
+  return (
+    <Svg width={size} height={size} viewBox="0 -8 100 108">
+      <Path d={poly([6, 40], [66, 40], [66, 50], [6, 50])} fill={front} />
+      <Path d={poly([66, 40], [94, 26], [94, 36], [66, 50])} fill={side} />
+      <Path d={poly([fx0, 40], [fx1, 40], [fx1, 50], [fx0, 50])} fill={ribbon} />
+      <TopFace wrap={0} />
+      <Bow ribbon={ribbon} shade={shade} />
+    </Svg>
+  );
+}
+
+/** A gold line-drawn Christmas tree with a star. */
+function GoldTree({ size }: { size: number }) {
+  return (
+    <Svg width={size} height={size * 1.1} viewBox="0 0 100 110">
+      <Path d="M50 4 L53 12 L62 12 L55 17 L58 26 L50 20 L42 26 L45 17 L38 12 L47 12 Z" fill="#D4A645" />
+      <Path
+        d="M50 28 L32 52 H42 L24 76 H38 L16 100 H84 L62 76 H76 L58 52 H68 Z"
+        stroke="#C9962B"
+        strokeWidth={3.5}
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <Path d="M38 60 C48 66 58 62 64 56 M30 86 C46 92 62 88 72 80" stroke="#C9962B" strokeWidth={2.5} fill="none" strokeLinecap="round" />
+      <Circle cx="46" cy="46" r="3" fill="#C21F32" />
+      <Circle cx="58" cy="70" r="3" fill="#C21F32" />
+      <Circle cx="40" cy="80" r="3" fill="#C9962B" />
+      <Circle cx="62" cy="92" r="3" fill="#C21F32" />
+      <Path d="M44 100 H56 V108 H44 Z" fill="#C9962B" />
+    </Svg>
+  );
+}
+
+/** Where each present of the pile comes to rest, bottom row first. */
+function pileSlots(width: number, height: number) {
+  const slots: { x: number; y: number; size: number; delay: number }[] = [];
+  const rows = [7, 6, 6, 5];
+  let base = height;
+  rows.forEach((count, row) => {
+    const size = width / (count - 1.6);
+    const step = width / count;
+    for (let c = 0; c < count; c++) {
+      const i = slots.length;
+      const s = size * (0.85 + rand(i, 31) * 0.25);
+      slots.push({
+        x: c * step + (step - s) / 2 + (rand(i, 32) - 0.5) * step * 0.35 + (row % 2) * step * 0.2,
+        y: base - s * (0.92 + rand(i, 33) * 0.1),
+        size: s,
+        delay: row * 420 + rand(i, 34) * 500,
+      });
+    }
+    base -= size * 0.62;
+  });
+  return slots;
+}
+
+function PileGift({ slot, i }: { slot: { x: number; y: number; size: number; delay: number }; i: number }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const anim = Animated.timing(v, { toValue: 1, duration: 1150, delay: slot.delay, easing: Easing.bounce, useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
+  }, [v, slot.delay]);
+  const tilt = (rand(i, 35) - 0.5) * 24;
+  return (
+    <Animated.View
+      style={{
+        position: 'absolute',
+        left: slot.x,
+        top: 0,
+        transform: [
+          { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [-slot.size * 1.5, slot.y] }) },
+          { rotate: v.interpolate({ inputRange: [0, 1], outputRange: [`${tilt * 4}deg`, `${tilt}deg`] }) },
+        ],
+      }}
+    >
+      <Present size={slot.size} wrap={i} />
+    </Animated.View>
+  );
+}
+
+/** A gold fleck of confetti that twinkles where it is. */
+function Sparkle({ i, width, height }: { i: number; width: number; height: number }) {
+  const v = useLoop(700 + rand(i, 41) * 900, rand(i, 42) * 1200, true);
+  const size = 3 + rand(i, 43) * 5;
+  return (
+    <Animated.View
+      style={{
+        position: 'absolute',
+        left: rand(i, 44) * width,
+        top: rand(i, 45) * height * 0.55,
+        width: size,
+        height: size,
+        borderRadius: rand(i, 46) > 0.5 ? size / 2 : 1,
+        backgroundColor: rand(i, 47) > 0.3 ? '#D4A645' : '#F2D58A',
+        opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.15, 1] }),
+        transform: [{ rotate: `${rand(i, 48) * 90}deg` }, { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.2] }) }],
+      }}
+    />
+  );
+}
+
+/** How long the Christmas splash runs before the app moves on. */
+const SPLASH_MS = 5400;
+
+/**
+ * The Christmas splash, drawn: presents tumble down and pile up, then a big
+ * red present drops in, its lid flies off in a burst of gold light, and a gold
+ * tree with "Merry Christmas" rises out of it. `onDone` at the end, or on tap.
+ */
+export function ChristmasSplash({ onDone }: { onDone: () => void }) {
+  const { width, height } = useWindowDimensions();
+  const finish = useRef(onDone);
+  finish.current = onDone;
+  const finished = useRef(false);
+  const done = useRef(() => {
+    if (finished.current) return;
+    finished.current = true;
+    finish.current();
+  });
+  const slots = useMemo(() => pileSlots(width, height), [width, height]);
+  // The bell rings with the splash.
+  useEffect(() => {
+    void ringBellOnce();
+  }, []);
+  const sparkles = useMemo(() => Array.from({ length: 26 }, (_, i) => i), []);
+
+  const drop = useRef(new Animated.Value(0)).current; // big present falls in
+  const pop = useRef(new Animated.Value(0)).current; // lid off, glow
+  const rise = useRef(new Animated.Value(0)).current; // tree and words
+  useEffect(() => {
+    const anim = Animated.sequence([
+      Animated.delay(2300),
+      Animated.spring(drop, { toValue: 1, friction: 5, tension: 45, useNativeDriver: true }),
+      Animated.timing(pop, { toValue: 1, duration: 450, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.spring(rise, { toValue: 1, friction: 6, tension: 50, useNativeDriver: true }),
+    ]);
+    anim.start();
+    const t = setTimeout(() => done.current(), SPLASH_MS);
+    return () => {
+      anim.stop();
+      clearTimeout(t);
+    };
+  }, [drop, pop, rise]);
+
+  const big = Math.round(width * 0.44);
+  // Sits on top of the pile, as if it landed there.
+  const bigTop = Math.min(...slots.map((sl) => sl.y)) - big * 0.72;
+  return (
+    <Pressable onPress={() => done.current()} style={StyleSheet.absoluteFill}>
+      <Fade colors={['#FFFFFF', '#F3EFE8', '#ECE6DC']} style={StyleSheet.absoluteFill} />
+      {sparkles.map((i) => (
+        <Sparkle key={i} i={i} width={width} height={height} />
+      ))}
+
+      {/* Light from inside the opened present. */}
+      <Animated.View
+        style={{
+          position: 'absolute',
+          left: width / 2 - big,
+          top: bigTop - big * 0.7,
+          width: big * 2,
+          height: big * 2,
+          opacity: pop.interpolate({ inputRange: [0, 1], outputRange: [0, 0.9] }),
+          transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }) }],
+        }}
+      >
+        <Svg width="100%" height="100%" viewBox="0 0 100 100">
+          <Defs>
+            <LinearGradient id="glow" x1="0.5" y1="1" x2="0.5" y2="0">
+              <Stop offset="0" stopColor="#FFD873" stopOpacity={0.9} />
+              <Stop offset="1" stopColor="#FFF3C4" stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          <Path d="M38 62 L10 0 H90 L62 62 Z" fill="url(#glow)" />
+          <Ellipse cx="50" cy="62" rx="18" ry="6" fill="#FFE29A" opacity={0.9} />
+        </Svg>
+      </Animated.View>
+
+      {/* Gold tree and greeting, rising out of the present. */}
+      <Animated.View
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: height * 0.13,
+          alignItems: 'center',
+          opacity: rise,
+          transform: [
+            { translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [bigTop - height * 0.13, 0] }) },
+            { scale: rise.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }) },
+          ],
+        }}
+      >
+        <GoldTree size={width * 0.36} />
+        <Animated.Text style={[styles.words, { fontSize: width * 0.105 }]}>Merry</Animated.Text>
+        <Animated.Text style={[styles.words, { fontSize: width * 0.105, marginTop: -width * 0.03 }]}>Christmas</Animated.Text>
+      </Animated.View>
+
+      {slots.map((slot, i) => (
+        <PileGift key={i} slot={slot} i={i} />
+      ))}
+
+      {/* The big present: drops in, then its lid flies off. */}
+      <Animated.View
+        style={{
+          position: 'absolute',
+          left: width / 2 - big / 2,
+          top: 0,
+          transform: [{ translateY: drop.interpolate({ inputRange: [0, 1], outputRange: [-big * 1.3, bigTop] }) }],
+        }}
+      >
+        <Present size={big} wrap={0} open />
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            opacity: pop.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 1, 0] }),
+            transform: [
+              { translateY: pop.interpolate({ inputRange: [0, 1], outputRange: [big * 0.0, -big * 0.9] }) },
+              { translateX: pop.interpolate({ inputRange: [0, 1], outputRange: [0, big * 0.35] }) },
+              { rotate: pop.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '28deg'] }) },
+            ],
+          }}
+        >
+          <Lid size={big} />
+        </Animated.View>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  words: {
+    fontFamily: 'Poppins_700Bold',
+    color: '#C9962B',
+    textShadowColor: 'rgba(120,80,0,0.25)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
+  },
+});

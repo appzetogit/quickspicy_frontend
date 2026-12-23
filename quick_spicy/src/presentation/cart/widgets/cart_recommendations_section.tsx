@@ -125,7 +125,7 @@ function RecommendationsBody({
           {/* Header Row: Sparkle Icon + Title "You might also like" & "View All >" */}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Icon name="auto_awesome_rounded" size={16} color={palette.fg('#E64100')} />
+              <Icon name="auto_awesome_rounded" size={16} color={palette.fg(AppColors.primary)} />
               <View style={{ width: 6 }} />
               <Text style={{ fontSize: 14.5, fontWeight: '900', color: palette.fg('#0F172A') }}>
                 You might also like
@@ -144,9 +144,9 @@ function RecommendationsBody({
               }}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: palette.fg('#E64100') }}>View All</Text>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: palette.fg(AppColors.primary) }}>View All</Text>
                 <View style={{ width: 2 }} />
-                <Icon name="chevron_right_rounded" size={16} color={palette.fg('#E64100')} />
+                <Icon name="chevron_right_rounded" size={16} color={palette.fg(AppColors.primary)} />
               </View>
             </Pressable>
           </View>
@@ -258,12 +258,12 @@ function RecommendationCardItem({ food, isDark }: { food: FoodModel; isDark: boo
                   backgroundColor: palette.bg(Colors.white),
                   borderRadius: 6,
                   borderWidth: 1.1,
-                  borderColor: palette.line('#E64100'),
+                  borderColor: palette.line(AppColors.primary),
                 }}
               >
-                <Text style={{ fontSize: 8.5, fontWeight: '900', color: palette.fg('#E64100') }}>ADD</Text>
+                <Text style={{ fontSize: 8.5, fontWeight: '900', color: palette.fg(AppColors.primary) }}>ADD</Text>
                 <View style={{ width: 1 }} />
-                <Icon name="add" size={9} color={palette.fg('#E64100')} />
+                <Icon name="add" size={9} color={palette.fg(AppColors.primary)} />
               </View>
             </Pressable>
           </View>

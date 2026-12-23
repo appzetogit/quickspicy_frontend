@@ -8,6 +8,7 @@ import { catalogRemoteDataSourceProvider } from '../../../di/catalog_providers';
 import { Colors, usePalette } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
 
+import { AppColors } from '../../branding/app_colors';
 /**
  * Live offers from `GET /food/restaurant/offers`.
  *
@@ -107,7 +108,7 @@ function OfferDetailsSheet({ headline, code, conditions }: { headline: string; c
       {code.length > 0 && (
         <>
           <View style={{ height: 2 }} />
-          <Text style={{ fontSize: 12.5, fontWeight: '700', color: palette.fg('#E64100'), letterSpacing: 0.5 }}>{code}</Text>
+          <Text style={{ fontSize: 12.5, fontWeight: '700', color: palette.fg(AppColors.primary), letterSpacing: 0.5 }}>{code}</Text>
         </>
       )}
       <View style={{ height: 18 }} />
@@ -131,7 +132,7 @@ function OfferDetailsSheet({ headline, code, conditions }: { headline: string; c
 function DetailRow({ isDark, icon, text }: { isDark: boolean; icon: string; text: string }) {
   return (
     <View style={{ paddingBottom: 10, flexDirection: 'row', alignItems: 'flex-start' }}>
-      <Icon name={icon} size={16} color="#E64100" />
+      <Icon name={icon} size={16} color={AppColors.primary} />
       <View style={{ width: 8 }} />
       <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '600', color: isDark ? Colors.white : '#0F172A' }}>{text}</Text>
     </View>

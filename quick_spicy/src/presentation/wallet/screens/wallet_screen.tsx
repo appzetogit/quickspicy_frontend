@@ -452,7 +452,7 @@ export function WalletScreen() {
             alignItems: 'flex-start',
             padding: 10,
             borderRadius: 12,
-            backgroundColor: palette.bg('#FFF7ED'),
+            backgroundColor: palette.bg(AppColors.primaryTint),
           }}
         >
           <Icon name="info_outline_rounded" size={16} color={AppColors.primary} />

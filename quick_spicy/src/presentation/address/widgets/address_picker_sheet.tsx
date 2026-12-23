@@ -15,7 +15,7 @@ import { RouteNames } from '../../navigation/route_names';
 import { addressViewModelProvider } from '../viewmodels/address_viewmodel';
 import { authViewModelProvider } from '../../auth/viewmodels/auth_viewmodel';
 import { LocationPermissionBanner, requestLocationAccess } from '../../home/widgets/location_access_prompt';
-import { UserLocation, exploringHereProvider, userLocationProvider } from '../../home/viewmodels/user_location_provider';
+import { UserLocation, exploringHereProvider, pinnedHereProvider, sameLatLng, userLocationProvider } from '../../home/viewmodels/user_location_provider';
 
 /// Switches which saved address the order goes to.
 ///
@@ -105,9 +105,19 @@ function AddressPickerBody({ close }: { close: (then?: () => unknown) => void })
       );
       return;
     }
+    const point = { lat: here.latitude, lng: here.longitude };
     close(() => {
+      // Kept as the place until the customer picks again.
+      ref.read(pinnedHereProvider.notifier).set(point);
       ref.read(exploringHereProvider.notifier).set(true);
       ref.invalidate(userLocationProvider);
+      // The first answer can be an old fix from elsewhere; the fresh one, when
+      // it lands, replaces it unless the customer has picked again meanwhile.
+      void UserLocation.freshFix().then((p) => {
+        if (p != null && sameLatLng(ref.read(pinnedHereProvider), point) && ref.read(exploringHereProvider)) {
+          ref.read(pinnedHereProvider.notifier).set({ lat: p.latitude, lng: p.longitude });
+        }
+      });
     });
   };
 
