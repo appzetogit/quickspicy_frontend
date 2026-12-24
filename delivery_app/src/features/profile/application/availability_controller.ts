@@ -2,7 +2,7 @@ import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 
 import { Notifier, NotifierProvider, type StreamSubscription } from '../../../core/state/riverpod';
-import { Result, AppError, CashLimitError, NetworkError } from '../../../core/error/result';
+import { Result, AppError, CashLimitError, NetworkError, PhotoRequiredError } from '../../../core/error/result';
 import { locationServiceProvider, type Position } from '../../../core/services/location_service';
 import { RiderOnlineService } from '../../../core/services/rider_online_service';
 import { socketServiceProvider, offerLog } from '../../../core/services/socket_service';
@@ -10,7 +10,9 @@ import { AuthAuthenticated } from '../../auth/application/auth_state';
 import { authControllerProvider } from '../../auth/application/auth_controller';
 import { ordersControllerProvider } from '../../orders/application/orders_controller';
 import { OrdersLoaded } from '../../orders/application/orders_state';
-import { ProfileRepository, profileRepositoryProvider } from '../data/profile_repository';
+import { ProfileRepository, profileRepositoryProvider, type DutyPhotoStatus } from '../data/profile_repository';
+import { askDutyPhoto } from '../presentation/widgets/duty_photo_dialog';
+import { showSnackBar } from '../../../ui/overlay';
 
 /** geolocator's Position from an expo-location fix (same mapping as LocationService). */
 function toPosition(l: Location.LocationObject): Position {
@@ -124,7 +126,43 @@ export class AvailabilityController extends Notifier<boolean> {
     }
   }
 
+  /** Today's photo, or null when the server did not say in time. */
+  private async _photoStatus(): Promise<DutyPhotoStatus | null> {
+    const call = this._repository.getDutyPhotoStatus().then((r) =>
+      r.when<DutyPhotoStatus | null>({ success: (status) => status, failure: () => null }),
+    );
+    return withTimeout(call, 5000);
+  }
+
+  /** Asks for the photo. False only when it is mandatory and was not taken. */
+  private _takePhoto(required: boolean): Promise<boolean> {
+    return askDutyPhoto({
+      required,
+      upload: async (photo) => {
+        const at = this.ref.read(locationServiceProvider).lastPosition;
+        const result = await this._repository.uploadDutyPhoto(photo, at == null ? null : { lat: at.latitude, lng: at.longitude });
+        const failed = result.when({ success: () => false, failure: () => true });
+        // Its reply was lost but the photo arrived, or the admin has just
+        // turned photos off: either way nothing more is asked of the rider.
+        if (failed && (await this._photoStatus())?.askNow === false) return Result.success(undefined);
+        return result;
+      },
+    });
+  }
+
   async goOnline(): Promise<Result<void, AppError>> {
+    // No answer is not a way round it: the server refuses to go online itself.
+    const photo = await this._photoStatus();
+    if (photo?.askNow && !(await this._takePhoto(photo.required))) {
+      return Result.failure(new PhotoRequiredError('Take your photo to go online.'));
+    }
+    const result = await this._goOnline();
+    const refused = result.when<AppError | null>({ success: () => null, failure: (e) => e });
+    if (!(refused instanceof PhotoRequiredError)) return result;
+    return (await this._takePhoto(true)) ? this._goOnline() : result;
+  }
+
+  private async _goOnline(): Promise<Result<void, AppError>> {
     const locationService = this.ref.read(locationServiceProvider);
     const hasPermission = await locationService.ensurePermissions();
     if (!hasPermission) {
@@ -284,6 +322,14 @@ export class AvailabilityController extends Notifier<boolean> {
           this.ref.read(ordersControllerProvider.notifier).stopPolling();
           this.state = false;
           this.ref.read(cashLimitBlockProvider.notifier).show(e);
+        }
+        // The server had already closed this shift and will not open another
+        // without today's photo. A trip in hand keeps refreshing.
+        if (e instanceof PhotoRequiredError) {
+          this._stopTracking();
+          this.ref.read(ordersControllerProvider.notifier).startTripPolling();
+          this.state = false;
+          showSnackBar({ message: 'You are offline. Go online again to take today’s photo.' });
         }
       },
     });

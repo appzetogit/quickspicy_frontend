@@ -116,4 +116,7 @@ export class CashLimitError extends AppError {
   }
 }
 
+/** Today's photo is mandatory and has not been taken, so the server keeps the rider offline. */
+export class PhotoRequiredError extends AppError {}
+
 export class UnknownError extends AppError {}

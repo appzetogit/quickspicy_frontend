@@ -13,6 +13,10 @@ const isMap = (v: unknown): v is Json => v != null && typeof v === 'object' && !
 
 /** The rider's position sent with a "Reached" tap. */
 export type LiveAt = { lat: number; lng: number };
+
+/** How close (metres) unlocks each "Reached" button: the admin's setting, sent with the active trips. */
+export const reachMeters = { restaurant: 50, customer: 50 };
+
 export class OrdersRepository {
   constructor(private readonly dio: AxiosInstance) {}
 
@@ -53,6 +57,9 @@ export class OrdersRepository {
       const res = await this.dio.get(ApiEndpoints.ordersActive);
       const data = res.data['data'] as Json | null | undefined;
       const list = data?.['orders'] as unknown[] | null | undefined;
+      const reach = isMap(data?.['reach']) ? data['reach'] : {};
+      reachMeters.restaurant = Number(reach['restaurantMeters']) || reachMeters.restaurant;
+      reachMeters.customer = Number(reach['customerMeters']) || reachMeters.customer;
       const orders = (list ?? []).filter(isMap).map((j) => DeliveryOrder.fromJson(j));
       return Result.success(orders);
     } catch (e) {
@@ -86,7 +93,7 @@ export class OrdersRepository {
     return this.patchOrder(ApiEndpoints.orderReject(orderId));
   }
 
-  /** [at]: the rider's live GPS, which the server checks is within 50 m. */
+  /** [at]: the rider's live GPS, which the server checks against [reachMeters]. */
   reachedPickup(orderId: string, at?: LiveAt | null): Promise<Result<DeliveryOrder, AppError>> {
     return this.patchOrder(ApiEndpoints.orderReachedPickup(orderId), { data: at ?? null });
   }

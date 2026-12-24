@@ -49,6 +49,7 @@ import { ChatUnreadBadge, chatUnreadProvider } from '../../../chat/presentation/
 import { chatRepositoryProvider } from '../../../chat/data/chat_repository';
 import { approxDriveMins, formatClock, formatEtaMins, type DeliveryOrder } from '../../data/models/delivery_order';
 import { ordersRepositoryProvider, type LiveAt } from '../../data/orders_repository';
+import { reachMeters } from '../../data/orders_repository';
 import { CollectPaymentSheet } from '../widgets/collect_payment_sheet';
 import { showOrderProductsSheet } from '../widgets/order_products_sheet';
 import { ReassignRequestSheet, reassignRequestedOrdersProvider } from '../widgets/reassign_request_sheet';
@@ -229,8 +230,6 @@ function orderDayLabel(date: Date | null | undefined): string {
 
 type TripAction = { label: string; icon: string; action: () => Promise<void> };
 
-/** "Reached restaurant" / "Reached customer" unlock only this close (metres), as the server requires. */
-const REACH_RADIUS_M = 50;
 /** A position older than this no longer says where the rider is. */
 const REACH_FIX_MAX_AGE_MS = 45_000;
 /** How often to ask for a new position while the rider stands still. */
@@ -355,7 +354,7 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
 
   /**
    * Why "Reached" is locked on this leg, or null when the rider may tap it.
-   * It unlocks only within REACH_RADIUS_M of the restaurant / customer by the
+   * It unlocks only within [reachMeters] of the restaurant / customer by the
    * live GPS, and the server checks the same position again. A place with no
    * pin is not checked by the server either, so it is not locked here.
    */
@@ -368,7 +367,8 @@ function ActiveTripScaffold({ nav }: { nav: ActiveTripNavigatorState }) {
     if (pos == null || Date.now() - (pos.receivedAt ?? 0) > REACH_FIX_MAX_AGE_MS) return 'Waiting for your GPS location…';
     if (pos.mocked) return FAKE_GPS_MESSAGE;
     const m = distanceBetween(pos.latitude, pos.longitude, dest.lat, dest.lng);
-    return m > REACH_RADIUS_M ? `You are ${Math.round(m)} m away · unlocks within ${REACH_RADIUS_M} m` : null;
+    const limit = phase === 'en_route_to_pickup' ? reachMeters.restaurant : reachMeters.customer;
+    return m > limit ? `You are ${Math.round(m)} m away · unlocks within ${limit} m` : null;
   };
 
   /**

@@ -25,6 +25,8 @@ export class ApiEndpoints {
 
   // Availability
   static readonly availability = '/food/delivery/availability';
+  // GET: is today's photo needed. POST (multipart `photo`): send it.
+  static readonly dutyPhoto = '/food/delivery/duty-photo';
   // The rider's own zones and cohort, with boundaries, for the Home map.
   static readonly serviceArea = '/food/delivery/service-area';
 

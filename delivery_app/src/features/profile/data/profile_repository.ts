@@ -1,10 +1,13 @@
 import axios, { type AxiosInstance } from 'axios';
 
 import { Provider } from '../../../core/state/riverpod';
-import { Result, AppError, CashLimitError, NetworkError } from '../../../core/error/result';
+import { Result, AppError, CashLimitError, NetworkError, PhotoRequiredError } from '../../../core/error/result';
 import { ApiEndpoints } from '../../../core/network/api_endpoints';
 import { dioProvider } from '../../../core/network/dio_client';
 import { DeliveryPartner } from '../../auth/data/models/delivery_partner';
+
+/** [askNow]: today's photo is still missing. [required]: and there is no going online without it. */
+export type DutyPhotoStatus = { askNow: boolean; required: boolean };
 
 export class ProfileRepository {
   constructor(private readonly _dio: AxiosInstance) {}
@@ -148,6 +151,39 @@ export class ProfileRepository {
     return this._send(path, data);
   }
 
+  /** Whether today's live photo is needed before going online. */
+  async getDutyPhotoStatus(): Promise<Result<DutyPhotoStatus, AppError>> {
+    try {
+      const data = (await this._dio.get(ApiEndpoints.dutyPhoto)).data['data'] ?? {};
+      return Result.success({ askNow: data['askNow'] === true, required: data['required'] === true });
+    } catch (e) {
+      return Result.failure(this._mapError(e));
+    }
+  }
+
+  async uploadDutyPhoto(
+    photo: { uri: string; mimeType?: string | null },
+    at: { lat: number; lng: number } | null,
+  ): Promise<Result<void, AppError>> {
+    try {
+      const type = photo.mimeType === 'image/png' || photo.mimeType === 'image/webp' ? photo.mimeType : 'image/jpeg';
+      const form = new FormData();
+      form.append('photo', { uri: photo.uri, name: `duty.${type.split('/')[1]}`, type } as any);
+      if (at != null) {
+        form.append('lat', String(at.lat));
+        form.append('lng', String(at.lng));
+      }
+      // A photo on a slow connection needs longer than an ordinary call.
+      await this._dio.post(ApiEndpoints.dutyPhoto, form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 90000,
+      });
+      return Result.success(undefined);
+    } catch (e) {
+      return Result.failure(this._mapError(e));
+    }
+  }
+
   private async _send(
     path: string,
     data: Record<string, any>,
@@ -182,6 +218,9 @@ export class ProfileRepository {
         limit: n(d['limit']),
         minimumDeposit: n(d['minimumDeposit']),
       });
+    }
+    if (isMap && responseData['code'] === 'RIDER_PHOTO_REQUIRED') {
+      return new PhotoRequiredError(`${responseData['message'] ?? 'Take your photo to go online.'}`);
     }
     const message = isMap
       ? ((typeof responseData['message'] === 'string' ? responseData['message'] : null) ??
