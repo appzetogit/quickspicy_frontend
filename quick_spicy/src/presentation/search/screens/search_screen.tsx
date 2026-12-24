@@ -1,3 +1,4 @@
+import { rupees } from '../../../core/utils/money';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Keyboard,
@@ -999,7 +1000,7 @@ export function SearchScreen({ initialQuery }: SearchScreenProps) {
                           color: isDark ? Colors.white : AppColors.textPrimaryLight,
                         }}
                       >
-                        {`${matchedDishes[0].name} • ₹${matchedDishes[0].price.toFixed(0)}`}
+                        {`${matchedDishes[0].name} • ${rupees(matchedDishes[0].price)}`}
                       </Text>
                     </View>
                     <Pressable

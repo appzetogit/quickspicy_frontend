@@ -1,3 +1,4 @@
+import { rupees } from '../../../core/utils/money';
 import React from 'react';
 import { View } from 'react-native';
 
@@ -39,7 +40,7 @@ export function CartAddonLines({
             {`+ ${l.name} × ${l.qty}`}
           </Text>
           <Text style={{ fontSize, color, fontWeight: '600', marginLeft: 8 }}>
-            {l.amount > 0 ? `₹${l.amount.toFixed(0)}` : 'Free'}
+            {l.amount > 0 ? rupees(l.amount) : 'Free'}
           </Text>
         </View>
       ))}

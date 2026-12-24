@@ -1,3 +1,4 @@
+import { rupees } from '../../../core/utils/money';
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -211,7 +212,7 @@ function RepeatCustomisationSheet({ food, line, close }: { food: FoodModel; line
       <Text style={{ fontSize: 18, fontWeight: '800', color: ink, marginTop: 2 }}>Repeat last used customisation?</Text>
       {detail.length > 0 && (
         <Text numberOfLines={2} style={{ fontSize: 13, color: muted, marginTop: 6 }}>
-          {`${detail} • ₹${line.unitPrice.toFixed(0)}`}
+          {`${detail} • ${rupees(line.unitPrice)}`}
         </Text>
       )}
       <View style={{ flexDirection: 'row', columnGap: 12, marginTop: 20 }}>

@@ -1,3 +1,4 @@
+import { rupees } from '../../../core/utils/money';
 import React from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 
@@ -232,7 +233,7 @@ function RecommendationCardItem({ food, isDark }: { food: FoodModel; isDark: boo
 
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text style={{ fontSize: 11.5, fontWeight: '900', color: isDark ? Colors.white : palette.fg('#0F172A') }}>
-              {`₹${food.price.toFixed(0)}`}
+              {rupees(food.price)}
             </Text>
 
             {/* ADD + Button */}

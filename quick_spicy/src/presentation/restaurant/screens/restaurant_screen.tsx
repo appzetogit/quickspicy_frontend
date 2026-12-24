@@ -1,3 +1,4 @@
+import { rupees } from '../../../core/utils/money';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated as RNAnimated,
@@ -1086,8 +1087,8 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
             name: f.name,
             description: f.description,
             // The price of a dish with sizes is its cheapest size, so say so.
-            price: f.variants.length > 1 ? `₹${f.price.toFixed(0)} onwards` : `₹${f.price.toFixed(0)}`,
-            oldPrice: f.originalPrice != null ? `₹${f.originalPrice.toFixed(0)}` : '',
+            price: f.variants.length > 1 ? `${rupees(f.price)} onwards` : rupees(f.price),
+            oldPrice: f.originalPrice != null ? rupees(f.originalPrice) : '',
             discount:
               f.originalPrice != null && f.originalPrice > f.price
                 ? `${Math.round(((f.originalPrice - f.price) / f.originalPrice) * 100)}% OFF`
@@ -1216,13 +1217,13 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                   <View style={{ height: 4 }} />
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Text style={{ fontSize: 12, fontWeight: '900', color: palette.fg('#0F172A') }}>
-                      {`₹${f.price.toFixed(0)}`}
+                      {rupees(f.price)}
                     </Text>
                     {f.originalPrice != null && (
                       <>
                         <View style={{ width: 4 }} />
                         <Text style={{ fontSize: 10, color: palette.fg('#94A3B8'), textDecorationLine: 'line-through' }}>
-                          {`₹${f.originalPrice.toFixed(0)}`}
+                          {rupees(f.originalPrice)}
                         </Text>
                       </>
                     )}

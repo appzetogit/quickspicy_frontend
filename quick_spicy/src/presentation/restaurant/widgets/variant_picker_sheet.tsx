@@ -1,3 +1,4 @@
+import { rupees } from '../../../core/utils/money';
 import React, { useState } from 'react';
 import { Keyboard, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -117,12 +118,12 @@ export function VariantPickerSheet({ food }: VariantPickerSheetProps) {
           {v.hasDiscount && (
             <>
               <Text style={{ fontSize: 12, color: secondaryColor, textDecorationLine: 'line-through' }}>
-                {`₹${v.otherPrice!.toFixed(0)}`}
+                {rupees(v.otherPrice!)}
               </Text>
               <View style={{ width: 6 }} />
             </>
           )}
-          <Text style={{ fontSize: 14, fontWeight: '700', color: textColor }}>{`₹${v.price.toFixed(0)}`}</Text>
+          <Text style={{ fontSize: 14, fontWeight: '700', color: textColor }}>{rupees(v.price)}</Text>
         </View>
       </Pressable>
     );
@@ -156,7 +157,7 @@ export function VariantPickerSheet({ food }: VariantPickerSheetProps) {
               </Text>
             )}
           </View>
-          <Text style={{ fontSize: 14, fontWeight: '700', color: textColor }}>{`+₹${a.price.toFixed(0)}`}</Text>
+          <Text style={{ fontSize: 14, fontWeight: '700', color: textColor }}>{`+${rupees(a.price)}`}</Text>
         </View>
       </Pressable>
     );
@@ -229,7 +230,7 @@ export function VariantPickerSheet({ food }: VariantPickerSheetProps) {
             opacity: pressed ? 0.9 : 1,
           })}
         >
-          <Text style={{ color: Colors.white, fontSize: 15, fontWeight: '700' }}>{`Add item • ₹${total.toFixed(0)}`}</Text>
+          <Text style={{ color: Colors.white, fontSize: 15, fontWeight: '700' }}>{`Add item • ${rupees(total)}`}</Text>
         </Pressable>
       </View>
     </View>

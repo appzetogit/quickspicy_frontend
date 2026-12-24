@@ -431,7 +431,7 @@ export function CartScreen() {
             <View style={{ height: 8 }} />
             <View style={styles.rowBetween}>
               <Text style={billLabel}>Item Total</Text>
-              <Text style={billValue}>{`₹${itemTotal.toFixed(0)}`}</Text>
+              <Text style={billValue}>{rupees(itemTotal)}</Text>
             </View>
             {cart.items.map((it) => (
               <CartAddonLines key={it.id} item={it} color={palette.fg('#64748B')} indent={8} fontSize={10.5} />
@@ -778,7 +778,7 @@ function CartItemCard({ item }: { item: CartItemModel }) {
   const subtitle = subtitleParts.length > 0 ? subtitleParts.join(' • ') : food.description;
 
   const title = food.name;
-  const price = `₹${item.totalPrice.toFixed(0)}`;
+  const price = rupees(item.totalPrice);
   const isVeg = food.isVeg;
   const isBestseller = food.isPopular;
   const count = item.quantity;

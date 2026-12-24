@@ -1,3 +1,4 @@
+import { rupees } from '../../../core/utils/money';
 import React, { useRef, useState } from 'react';
 import {
   Animated as RNAnimated,
@@ -639,7 +640,7 @@ export function Store99Screen({ maxPrice }: Store99ScreenProps) {
           {dish.originalPrice != null && (
             <>
               <Text style={{ fontSize: sp(11), color: secondaryColor, textDecorationLine: 'line-through' }}>
-                {`₹${dish.originalPrice.toFixed(0)}`}
+                {rupees(dish.originalPrice)}
               </Text>
               <View style={{ width: w(6) }} />
             </>
@@ -763,7 +764,7 @@ export function Store99Screen({ maxPrice }: Store99ScreenProps) {
             <View>
               {dish.originalPrice != null && (
                 <Text style={{ fontSize: sp(11), color: secondaryColor, textDecorationLine: 'line-through' }}>
-                  {`₹${dish.originalPrice.toFixed(0)}`}
+                  {rupees(dish.originalPrice)}
                 </Text>
               )}
               {priceTag(Math.trunc(dish.price), 12)}

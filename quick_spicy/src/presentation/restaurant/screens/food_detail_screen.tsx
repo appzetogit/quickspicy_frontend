@@ -1,3 +1,4 @@
+import { rupees } from '../../../core/utils/money';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, View, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -407,7 +408,7 @@ export function FoodDetailScreen({ food }: FoodDetailScreenProps) {
         </Text>
         <View style={{ width: 16 }} />
         <View style={{ alignItems: 'flex-end' }}>
-          <Text style={{ fontSize: 26, fontWeight: '700', color: AppColors.primary }}>{`₹${food.price.toFixed(0)}`}</Text>
+          <Text style={{ fontSize: 26, fontWeight: '700', color: AppColors.primary }}>{rupees(food.price)}</Text>
           {food.originalPrice != null && (
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Text
@@ -418,7 +419,7 @@ export function FoodDetailScreen({ food }: FoodDetailScreenProps) {
                   textDecorationLine: 'line-through',
                 }}
               >
-                {`₹${food.originalPrice.toFixed(0)}`}
+                {rupees(food.originalPrice)}
               </Text>
               <View style={{ width: 6 }} />
               <View
@@ -566,7 +567,7 @@ export function FoodDetailScreen({ food }: FoodDetailScreenProps) {
                 <View style={{ width: 8 }} />
                 <View style={{ justifyContent: 'center' }}>
                   <Text style={{ fontSize: 12, fontWeight: '600', color: textColor }}>{addon.name}</Text>
-                  <Text style={{ fontSize: 11, color: palette.fg('#757575') }}>{`+ ₹${addon.price.toFixed(0)}`}</Text>
+                  <Text style={{ fontSize: 11, color: palette.fg('#757575') }}>{`+ ${rupees(addon.price)}`}</Text>
                 </View>
                 <View style={{ width: 12 }} />
                 <Icon
@@ -737,7 +738,7 @@ export function FoodDetailScreen({ food }: FoodDetailScreenProps) {
             <Icon name="shopping_cart_outlined" color={Colors.white} size={20} />
             <View style={{ width: 8 }} />
             <Text style={{ color: Colors.white, fontSize: 16, fontWeight: '700' }}>
-              {`Add to Cart • ₹${(unitPrice * effectiveQuantity).toFixed(0)}`}
+              {`Add to Cart • ${rupees(unitPrice * effectiveQuantity)}`}
             </Text>
           </Pressable>
         </Animated.View>

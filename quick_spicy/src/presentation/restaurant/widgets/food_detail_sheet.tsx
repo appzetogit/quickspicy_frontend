@@ -1,3 +1,4 @@
+import { rupees } from '../../../core/utils/money';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -230,12 +231,12 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
         </>
       )}
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Text style={{ fontSize: 18, fontWeight: '900', color: ink }}>{`₹${_itemPrice.toFixed(0)}`}</Text>
+        <Text style={{ fontSize: 18, fontWeight: '900', color: ink }}>{rupees(_itemPrice)}</Text>
         {food?.originalPrice != null && (
           <>
             <View style={{ width: 6 }} />
             <Text style={{ fontSize: 13, color: palette.fg('#94A3B8'), textDecorationLine: 'line-through' }}>
-              {`₹${food.originalPrice.toFixed(0)}`}
+              {rupees(food.originalPrice)}
             </Text>
           </>
         )}
@@ -315,12 +316,12 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
               {v.hasDiscount && (
                 <>
                   <Text style={{ fontSize: 12, color: palette.fg('#94A3B8'), textDecorationLine: 'line-through' }}>
-                    {`₹${v.otherPrice!.toFixed(0)}`}
+                    {rupees(v.otherPrice!)}
                   </Text>
                   <View style={{ width: 6 }} />
                 </>
               )}
-              <Text style={{ fontSize: 14, fontWeight: '800', color: ink }}>{`₹${v.price.toFixed(0)}`}</Text>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: ink }}>{rupees(v.price)}</Text>
             </View>
           </Pressable>
         );
@@ -436,7 +437,7 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
               key: a.id,
               title: a.name,
               subtitle: a.description.length > 0 ? a.description : null,
-              price: `₹${a.price.toFixed(0)}`,
+              price: rupees(a.price),
               count,
               onIncrement: () => {
                 if (a.groupName.length === 0) {
@@ -553,7 +554,7 @@ function FoodDetailSheetBody({ food, onAdded }: { food: FoodModel | null; onAdde
           <View style={{ width: 8 }} />
           <View style={{ width: 1, height: 14, backgroundColor: withAlpha(palette.bg(Colors.white), 0.4) }} />
           <View style={{ width: 8 }} />
-          <Text style={{ fontSize: 14, fontWeight: '900', color: Colors.white }}>{`₹${_finalTotal.toFixed(0)}`}</Text>
+          <Text style={{ fontSize: 14, fontWeight: '900', color: Colors.white }}>{rupees(_finalTotal)}</Text>
         </View>
       </Pressable>
     </View>

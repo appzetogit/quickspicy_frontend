@@ -1,3 +1,4 @@
+import { rupees } from '../../../core/utils/money';
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from '../../../ui/Text';
@@ -108,7 +109,7 @@ export function FeaturedDishCard({
 
             {/* Price */}
             <Text style={{ fontSize: 12.5, fontWeight: '800', color: Colors.white }}>
-              {`₹${food.price.toFixed(0)}`}
+              {rupees(food.price)}
             </Text>
 
             {/* Original Price */}
@@ -122,7 +123,7 @@ export function FeaturedDishCard({
                   marginLeft: 5,
                 }}
               >
-                {`₹${food.originalPrice.toFixed(0)}`}
+                {rupees(food.originalPrice)}
               </Text>
             )}
           </View>
