@@ -1128,7 +1128,7 @@ export function CheckoutScreen() {
     }
 
     const itemTotal = p.subtotal;
-    const deliveryFee = p.deliveryFee;
+    const deliveryFee = p.deliveryFeeBeforeOffers;
     const packagingFee = p.packagingFee;
     const total = p.total;
 
@@ -1193,12 +1193,12 @@ export function CheckoutScreen() {
                 {billRow('Tip for delivery partner', p.tip)}
               </>
             )}
-            {p.discount > 0 && (
-              <>
+            {p.offerRows.map((row) => (
+              <React.Fragment key={row.label}>
                 <View style={{ height: 6 }} />
-                {billRow('Discount', -p.discount, { highlight: true })}
-              </>
-            )}
+                {billRow(row.label, -row.amount, { highlight: true })}
+              </React.Fragment>
+            ))}
             <View style={{ height: 10 }} />
 
             {/* Dashed horizontal line separator */}

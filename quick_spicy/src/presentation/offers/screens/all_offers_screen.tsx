@@ -1,8 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { useScrollToTop } from '@react-navigation/native';
+import { useFocusEffect, useScrollToTop } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Line, Path } from 'react-native-svg';
 import { SkeletonBanner } from '../../common_widgets/skeleton_loading';
@@ -23,6 +23,8 @@ import { FreeDeliveryProgressCard } from '../../common_widgets/free_delivery_pro
 import { homeViewModelProvider } from '../../home/viewmodels/home_viewmodel';
 import { RouteNames } from '../../navigation/route_names';
 import { offerConditions, offerHeadline, offersProvider, showOfferDetailsSheet } from '../viewmodels/offers_viewmodel';
+import { orderRewardsProvider } from '../viewmodels/order_rewards_viewmodel';
+import { OrderRewardsSection } from '../widgets/order_rewards_section';
 
 const CATEGORY_NAMES = ['All Offers', 'Bank Offers', 'Free Delivery', 'New User', 'Top Brands', 'Combo Offers'];
 
@@ -42,7 +44,12 @@ export function AllOffersScreen() {
   const cart = useWatch(cartViewModelProvider);
   const checkout = useWatch(checkoutViewModelProvider);
   const offersAsync = useWatch(offersProvider);
-  const allOffers: Record<string, any>[] = offersAsync.value ?? [];
+  const rewards = useWatch(orderRewardsProvider).value ?? [];
+  // The tab stays loaded: a reward used on an order since then must not still read "Available".
+  useFocusEffect(useCallback(() => ref.invalidate(orderRewardsProvider), [ref]));
+  // An unlocked reward has its own section; it is not listed twice.
+  const rewardCodes = new Set(rewards.map((r) => r.couponCode));
+  const allOffers: Record<string, any>[] = (offersAsync.value ?? []).filter((o) => !rewardCodes.has(String(o['couponCode'] ?? '')));
 
   /**
    * Whether an offer belongs in the chosen coupon category. The admin's own
@@ -95,10 +102,6 @@ export function AllOffersScreen() {
     return null;
   };
 
-  /** The server's refusal wording for the code just applied, shown exactly. */
-  const rejectionMessage = (code: string) =>
-    ref.read(checkoutViewModelProvider).couponError ?? `Code ${code} is not valid for this order`;
-
   /**
    * Applies a code against the real order and reports only what the server
    * actually granted — same path as the coupon sheet.
@@ -110,13 +113,10 @@ export function AllOffersScreen() {
       AppSnackbar.error(`Add items to your cart before applying ${code}`);
       return;
     }
-    await ref.read(checkoutViewModelProvider.notifier).applyCoupon(code);
-    const pricing = ref.read(checkoutViewModelProvider).pricing;
-    if (pricing?.hasCouponApplied ?? false) {
-      AppSnackbar.success(`Code ${code} applied — saved ₹${pricing!.discount.toFixed(0)}!`);
-    } else {
-      AppSnackbar.error(rejectionMessage(code));
-    }
+    const { ok, message } = await ref.read(checkoutViewModelProvider.notifier).applyCoupon(code);
+    if (message.length === 0) return;
+    if (ok) AppSnackbar.success(message);
+    else AppSnackbar.error(message);
   };
 
   const muted = isDark ? palette.fg('#94A3B8') : palette.fg('#64748B');
@@ -217,7 +217,7 @@ export function AllOffersScreen() {
       bgColor: bank ? '#FFF7ED' : '#F0FDF4',
       validity: validityLabel(o),
       raw: o,
-      reason: checkout.couponCode === code ? checkout.couponError : null,
+      reason: checkout.couponErrorFor(code),
     };
   });
 
@@ -395,7 +395,7 @@ export function AllOffersScreen() {
   const listCoupons = allOffers.filter(inCategory).map((o, i) => {
     const [leftColor, tagBg, lightBg, darkBg] = themes[i % themes.length];
     const dv = typeof o['discountValue'] === 'number' ? (o['discountValue'] as number).toFixed(0) : '';
-    const leftTitle = dv.length === 0 ? 'OFFER' : o['discountType'] === 'percentage' ? `${dv}%\nOFF` : `₹${dv}\nOFF`;
+    const leftTitle = o['discountType'] === 'free_delivery' ? 'FREE\nDEL.' : dv.length === 0 ? 'OFFER' : o['discountType'] === 'percentage' ? `${dv}%\nOFF` : `₹${dv}\nOFF`;
     const code = String(o['couponCode'] ?? '');
     return {
       leftTitle,
@@ -410,7 +410,7 @@ export function AllOffersScreen() {
       code,
       validity: validityLabel(o),
       raw: o,
-      reason: checkout.couponCode === code ? checkout.couponError : null,
+      reason: checkout.couponErrorFor(code),
     };
   });
 
@@ -581,6 +581,7 @@ export function AllOffersScreen() {
         <AppRefreshIndicator
           onRefresh={async () => {
             ref.invalidate(offersProvider);
+            ref.invalidate(orderRewardsProvider);
             await ref.read(offersProvider.future);
           }}
         >
@@ -588,8 +589,17 @@ export function AllOffersScreen() {
             <View style={{ height: 12 }} />
             {/* 2. Free Delivery Progress Card */}
             {freeDeliveryCard}
+            {rewards.length > 0 && (
+              <View style={{ marginTop: 20 }}>
+                <OrderRewardsSection
+                  rewards={rewards}
+                  appliedCodes={(checkout.pricing?.appliedCoupons ?? []).map((c) => c.code)}
+                  onApply={(code) => void applyOfferCode(code)}
+                />
+              </View>
+            )}
             {noOffers ? (
-              emptyState
+              rewards.length === 0 ? emptyState : null
             ) : (
               <>
                 <View style={{ height: 20 }} />

@@ -1,8 +1,10 @@
 import { FutureProvider, Notifier, NotifierProvider } from '../../../core/state/riverpod';
+import { rupees } from '../../../core/utils/money';
+import { orderPlacedSound } from '../../../core/utils/order_placed_sound';
 import { Failure, NetworkFailure, ServerFailure, TimeoutFailure } from '../../../core/error/failures';
 import type { CartItemModel } from '../../../data/models/cart_item_model';
 import type { OrderModel } from '../../../data/models/order_model';
-import type { DeliveryFeeBand, OrderCalculation, OrderPricing } from '../../../data/models/order_pricing';
+import { MAX_OFFERS, type DeliveryFeeBand, type OrderCalculation, type OrderPricing } from '../../../data/models/order_pricing';
 import type { TipConfig } from '../../../data/models/tip_config';
 import { orderRemoteDataSourceProvider } from '../../../di/order_providers';
 import { paymentGatewayProvider } from '../../../di/payment_providers';
@@ -16,14 +18,20 @@ import { activeOrderViewModelProvider } from '../../orders/viewmodels/active_ord
 
 export type Recipient = { name: string; phone: string };
 
+/** What came of applying a code. An empty message means there is nothing to say. */
+export type CouponResult = { ok: boolean; message: string };
+
+/** The codes that were on the bill gave way to the one being tried. */
+const replacedOthers = (others: string[], now: string[]) => others.some((c) => !now.includes(c));
+
 export class CheckoutState {
   readonly calculation: OrderCalculation | null;
   readonly isCalculating: boolean;
   readonly error: string | null;
 
-  /// Coupon the user typed. Echoed back by the server even when rejected, so
-  /// [OrderPricing.hasCouponApplied] is what decides whether it actually landed.
-  readonly couponCode: string | null;
+  /// Codes the customer attached, two at most. One can be attached without
+  /// being on the bill: [OrderPricing.appliedOffer] says whether it landed.
+  readonly couponCodes: string[];
   readonly deliveryMode: string;
   readonly addressId: string | null;
   readonly priceChangesAccepted: boolean;
@@ -36,7 +44,7 @@ export class CheckoutState {
       calculation?: OrderCalculation | null;
       isCalculating?: boolean;
       error?: string | null;
-      couponCode?: string | null;
+      couponCodes?: string[];
       deliveryMode?: string;
       addressId?: string | null;
       priceChangesAccepted?: boolean;
@@ -46,7 +54,7 @@ export class CheckoutState {
     this.calculation = p.calculation ?? null;
     this.isCalculating = p.isCalculating ?? false;
     this.error = p.error ?? null;
-    this.couponCode = p.couponCode ?? null;
+    this.couponCodes = p.couponCodes ?? [];
     this.deliveryMode = p.deliveryMode ?? 'basic';
     this.addressId = p.addressId ?? null;
     this.priceChangesAccepted = p.priceChangesAccepted ?? false;
@@ -62,23 +70,15 @@ export class CheckoutState {
     return (this.calculation?.hasPriceChanges ?? false) && !this.priceChangesAccepted;
   }
 
-  get couponRejected(): boolean {
-    return (this.couponCode != null && this.couponCode.length > 0) && !(this.pricing?.hasCouponApplied ?? false);
-  }
-
-  /// Why the attached coupon isn't applying, in the server's own words.
+  /// Why an attached code isn't applying, in the server's own words.
   ///
   /// The code stays attached when it stops qualifying — removing a dish should
   /// show "Add ₹149 more to use this coupon" under the code, not silently drop
   /// it, so it re-applies on the next preview once the cart qualifies again.
-  get couponError(): string | null {
-    return this.pricing?.couponErrorMessage ?? null;
-  }
-
-  /// True when the coupon only needs a bigger cart. Worth surfacing next to the
-  /// total, where the shortfall is something the customer can act on.
-  get couponNeedsMoreItems(): boolean {
-    return this.pricing?.couponErrorCode === 'min-order';
+  /// The other offer is judged on its own and stays on the bill.
+  couponErrorFor(code: string): string | null {
+    if (!this.couponCodes.includes(code)) return null;
+    return this.pricing?.couponErrors.find((e) => e.couponCode === code)?.message ?? null;
   }
 
   copyWith(
@@ -86,13 +86,12 @@ export class CheckoutState {
       calculation?: OrderCalculation | null;
       isCalculating?: boolean;
       error?: string | null;
-      couponCode?: string | null;
+      couponCodes?: string[];
       deliveryMode?: string;
       addressId?: string | null;
       priceChangesAccepted?: boolean;
       tipAmount?: number;
       clearError?: boolean;
-      clearCoupon?: boolean;
       clearCalculation?: boolean;
     } = {},
   ): CheckoutState {
@@ -100,7 +99,7 @@ export class CheckoutState {
       calculation: p.clearCalculation ? null : (p.calculation ?? this.calculation),
       isCalculating: p.isCalculating ?? this.isCalculating,
       error: p.clearError ? null : (p.error ?? this.error),
-      couponCode: p.clearCoupon ? null : (p.couponCode ?? this.couponCode),
+      couponCodes: p.couponCodes ?? this.couponCodes,
       deliveryMode: p.deliveryMode ?? this.deliveryMode,
       addressId: p.addressId ?? this.addressId,
       priceChangesAccepted: p.priceChangesAccepted ?? this.priceChangesAccepted,
@@ -145,6 +144,7 @@ function samePoint(a: { lat: number; lng: number } | null | undefined, b: { lat:
 /// address or delivery mode changes.
 export class CheckoutViewModel extends Notifier<CheckoutState> {
   private calcSeq = 0;
+  private applying = false;
   private quotedRestaurantId: string | null = null;
   private soon: ReturnType<typeof setTimeout> | null = null;
 
@@ -194,21 +194,65 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
     await this.recalculate();
   }
 
-  async applyCoupon(code: string): Promise<void> {
-    this.state = this.state.copyWith({ couponCode: code.trim().toUpperCase() });
-    await this.recalculate();
-    console.log(
-      `[COUPON] code=${this.state.couponCode} ` +
-        `applied=${this.state.pricing?.hasCouponApplied ?? null} ` +
-        `discount=${this.state.pricing?.discount ?? null} ` +
-        `total=${this.state.pricing?.total ?? null}`,
-    );
+  /// Adds an offer beside the one already on the bill, two at most, and
+  /// reports what the server actually granted. An offer that cannot be combined
+  /// takes the other's place. A refused code is dropped, unless it only needs a
+  /// bigger cart: that one stays attached and applies once the cart qualifies.
+  async applyCoupon(raw: string): Promise<CouponResult> {
+    const code = raw.trim().toUpperCase();
+    if (code.length === 0 || this.applying) return { ok: false, message: '' };
+    const applied = (this.state.pricing?.appliedCoupons ?? []).map((c) => c.code);
+    if (applied.includes(code)) return { ok: false, message: `${code} is already applied` };
+    if (applied.length >= MAX_OFFERS) {
+      return { ok: false, message: 'Two offers are already applied. Remove one to use another.' };
+    }
+
+    const before = this.state.couponCodes;
+    let others = before.filter((c) => c !== code);
+    // A code still waiting for a bigger cart gives up its place first.
+    if (others.length >= MAX_OFFERS) others = others.filter((c) => applied.includes(c));
+
+    this.applying = true;
+    try {
+      await this.priceWith([...others, code]);
+      let refusal = this.state.pricing?.couponErrors.find((e) => e.couponCode === code) ?? null;
+      let replaced = false;
+      if (refusal?.code === 'not-combinable') {
+        const kept = refusal;
+        await this.priceWith([code]);
+        replaced = this.state.pricing?.appliedOffer(code) != null;
+        if (!replaced) refusal = this.state.pricing?.couponErrors.find((e) => e.couponCode === code) ?? kept;
+      }
+
+      const offer = this.state.pricing?.appliedOffer(code) ?? null;
+      if (offer != null) {
+        const saved = offer.discount + offer.deliveryDiscount;
+        return {
+          ok: true,
+          message: replaced
+            ? `${code} applied. It cannot be combined with ${applied.join(', ')}.`
+            : `Code ${code} applied — saved ${rupees(saved)}!`,
+        };
+      }
+      const message = refusal?.message ?? this.state.error ?? `Code ${code} is not valid for this order`;
+      if (refusal?.code !== 'min-order' || replacedOthers(others, this.state.couponCodes)) await this.priceWith(before);
+      return { ok: false, message };
+    } finally {
+      this.applying = false;
+    }
   }
 
-  async removeCoupon(): Promise<void> {
-    this.state = this.state.copyWith({ clearCoupon: true });
+  async removeCoupon(code: string): Promise<void> {
+    this.state = this.state.copyWith({ couponCodes: this.state.couponCodes.filter((c) => c !== code) });
     await this.recalculate();
-    console.log(`[COUPON] removed, total=${this.state.pricing?.total ?? null}`);
+  }
+
+  /// The bill with exactly these codes. Waits for a newer request, too: the
+  /// cart changing meanwhile re-asks with the same codes.
+  private async priceWith(couponCodes: string[]): Promise<void> {
+    this.state = this.state.copyWith({ couponCodes });
+    await this.recalculate();
+    for (let i = 0; i < 100 && this.state.isCalculating; i++) await new Promise((r) => setTimeout(r, 100));
   }
 
   /// Sets (or clears, at 0) the tip for this order. Never summed
@@ -275,7 +319,7 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
         deliveryAddressId: addressId,
         deliveryPoint: exploring ? this.ref.read(deliveryPointProvider) : null,
         zoneId: this.ref.read(currentZoneIdProvider),
-        couponCode: this.state.couponCode,
+        couponCodes: this.state.couponCodes,
         deliveryMode: this.state.deliveryMode,
         tipAmount: this.state.tipAmount > 0 ? this.state.tipAmount : null,
       });
@@ -466,6 +510,7 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
 
     // For non-gateway payment methods (Cash on Delivery & Minto Wallet)
     if (paymentMethod === 'cash' || paymentMethod === 'wallet') {
+      orderPlacedSound.placed(orderId);
       this.finishOrder();
       void this.ref.read(activeOrderViewModelProvider.notifier).fetchActiveOrder({ isRefresh: true });
       return new PaymentFlowResult({
@@ -494,6 +539,8 @@ export class CheckoutViewModel extends Notifier<CheckoutState> {
 
     const settled = payment.isSuccess || payment.outcome === PaymentOutcome.pending;
     if (settled) {
+      if (payment.isSuccess) orderPlacedSound.placed(orderId);
+      else orderPlacedSound.awaitPayment(orderId);
       this.finishOrder();
       void this.ref.read(activeOrderViewModelProvider.notifier).fetchActiveOrder({ isRefresh: true });
     } else if (payment.outcome === PaymentOutcome.cancelled && orderId.length > 0) {

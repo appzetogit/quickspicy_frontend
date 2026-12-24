@@ -1,6 +1,7 @@
 import { ApiConfig, ApiPaths } from '../../core/config/api_config';
 import { ApiClient } from '../../core/network/api_client';
 import type { TokenStorage } from '../../core/storage/token_storage';
+import { orderRewardFromApi, type OrderReward } from '../models/order_reward';
 import type { UserModel } from '../models/user_model';
 import {
   AppNotification,
@@ -25,6 +26,19 @@ export class AccountRemoteDataSource {
     private readonly _client: ApiClient,
     private readonly _tokens: TokenStorage,
   ) {}
+
+  // -------------------------------------------------------- order rewards
+
+  async getOrderRewards(): Promise<{ rewards: OrderReward[]; popup: OrderReward | null }> {
+    const data = await this._client.get<Record<string, any>>(ApiPaths.orderRewards);
+    const rewards = (Array.isArray(data['rewards']) ? data['rewards'] : []).filter(isMap).map(orderRewardFromApi);
+    return { rewards, popup: isMap(data['popup']) ? orderRewardFromApi(data['popup']) : null };
+  }
+
+  /** The popup was closed; the server keeps it from coming back on any phone. */
+  async markOrderRewardSeen(id: string): Promise<void> {
+    await this._client.post<Record<string, any>>(`${ApiPaths.orderRewards}/${id}/seen`, { body: {} });
+  }
 
   // --------------------------------------------------------------- wallet
 

@@ -11,7 +11,9 @@ import { Haptics } from '../../../core/utils/haptics';
 import { dialIndian, indianPhone } from '../../../core/utils/indian_phone';
 import { AppColors, Colors, usePalette, withAlpha } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
+import { authViewModelProvider } from '../../auth/viewmodels/auth_viewmodel';
 import { ChatArgs } from '../../chat/screens/chat_screen';
+import { confirmDeleteAccount } from '../../profile/widgets/delete_account';
 import { EmptyStateWidget } from '../../common_widgets/empty_state_widget';
 import { RouteNames } from '../../navigation/route_names';
 import { businessSettingsProvider } from '../viewmodels/business_settings_provider';
@@ -61,6 +63,7 @@ export function CmsPageScreen({ pageKey, fallbackTitle }: CmsPageScreenProps) {
               ))}
             </>
           )}
+          <DeleteAccountRow />
         </ScrollView>
       );
     }
@@ -134,6 +137,41 @@ export function CmsPageScreen({ pageKey, fallbackTitle }: CmsPageScreenProps) {
       </View>
       <View style={{ flex: 1, paddingBottom: insets.bottom }}>{body()}</View>
     </View>
+  );
+}
+
+/** Last on Help & Support. Hidden when signed out: there is no account to delete. */
+function DeleteAccountRow() {
+  const signedIn = useWatch(authViewModelProvider).value != null;
+  const [deleting, setDeleting] = useState(false);
+  if (!signedIn) return null;
+  const red = '#EF4444';
+  return (
+    <Pressable
+      disabled={deleting}
+      onPress={async () => {
+        setDeleting(true);
+        // The page behind belongs to the account that is gone.
+        if (await confirmDeleteAccount()) router.go(RouteNames.login);
+        else setDeleting(false);
+      }}
+      style={({ pressed }) => ({
+        marginTop: h(24),
+        height: 48,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: withAlpha(red, 0.25),
+        backgroundColor: withAlpha(red, pressed ? 0.14 : 0.07),
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: deleting ? 0.6 : 1,
+      })}
+    >
+      <Icon name="delete_outline_rounded" size={18} color={red} />
+      <View style={{ width: 8 }} />
+      <Text style={{ fontSize: 14, lineHeight: 18, fontWeight: '600', color: red }}>Delete Account</Text>
+    </Pressable>
   );
 }
 

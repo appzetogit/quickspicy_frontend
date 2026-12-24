@@ -50,6 +50,8 @@ export class ApiPaths {
   static readonly addresses = '/food/user/addresses';
   static readonly cart = '/food/user/cart';
   static readonly wallet = '/food/user/wallet';
+  /** Coupons unlocked by earlier orders, and the one to announce. */
+  static readonly orderRewards = '/food/user/order-rewards';
   static readonly cashbackHistory = '/food/user/cashback';
   static readonly refundHistory = '/food/user/refunds';
   static readonly cashbackSettings = '/food/admin/cashback-settings/public';

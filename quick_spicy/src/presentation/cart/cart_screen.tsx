@@ -96,11 +96,10 @@ export function CartScreen() {
   /// never a guess.
   const amount = (v: number | null | undefined) => (v == null ? '—' : rupees(v));
 
-  const deliveryFee = pricing?.deliveryFee ?? null;
+  const deliveryFee = pricing?.deliveryFeeBeforeOffers ?? null;
   const packagingFee = pricing?.packagingFee ?? null;
   const platformFee = pricing?.platformFee ?? null;
   const tax = pricing?.tax ?? null;
-  const discount = pricing?.discount ?? null;
   const toPayTotal = pricing?.total ?? null;
 
   /// Why the bill could not be worked out, in the server's words.
@@ -281,113 +280,112 @@ export function CartScreen() {
   // ---------------------------------------------------------------------------
   // 5. Promo Code Banner Box
   //
-  // Reflects the attached code rather than always inviting one: an applied
-  // code shows its saving, a refused one shows the server's reason and stays
-  // attached, so it re-applies by itself once the cart qualifies again.
+  // A row per attached code: an applied one shows its saving, a refused one
+  // shows the server's reason and stays attached, so it re-applies by itself
+  // once the cart qualifies again. Each is removed on its own.
   // ---------------------------------------------------------------------------
   const buildPromoCodeBox = () => {
-    const code = checkout.couponCode;
     const p = checkout.pricing;
-    const applied = p?.hasCouponApplied ?? false;
-    const error = checkout.couponError;
-    const hasCode = code != null && code.length > 0;
-
-    let title: string;
-    let subtitle: string;
-    if (!hasCode) {
-      title = 'Have a promo code?';
-      subtitle = 'Apply code & save more';
-    } else if (applied) {
-      title = `${code} applied`;
-      subtitle = `You saved ₹${(p?.discount ?? 0).toFixed(0)}`;
-    } else {
-      title = `${code} not applied`;
-      subtitle = error ?? 'This code is not valid for this order';
-    }
-
-    return (
-      <Pressable
-        onPress={() => {
-          Haptics.light();
-          void CouponSheet.show();
-        }}
-      >
+    const codes = checkout.couponCodes;
+    const openSheet = () => {
+      Haptics.light();
+      void CouponSheet.show();
+    };
+    const viewButton = (
+      <Pressable onPress={openSheet}>
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            backgroundColor: palette.bg(Colors.white),
+            borderRadius: 12,
+            borderWidth: 1.2,
+            borderColor: palette.line(AppColors.primary),
+          }}
+        >
+          <Text style={{ fontSize: 11, fontWeight: '800', color: palette.fg(AppColors.primary) }}>View Promocodes</Text>
+          <View style={{ width: 2 }} />
+          <Icon name="chevron_right_rounded" color={palette.fg(AppColors.primary)} size={16} />
+        </View>
+      </Pressable>
+    );
+    const row = (key: string, title: string, subtitle: string, warn: boolean, action: React.ReactNode) => (
+      <View key={key} style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: 10,
+            backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.12),
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Icon name="percent_rounded" color={palette.fg(AppColors.primary)} size={18} />
+        </View>
+        <View style={{ width: 12 }} />
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={2} style={{ fontSize: 13.5, fontWeight: '800', color: palette.fg('#0F172A') }}>
+            {title}
+          </Text>
+          <View style={{ height: 2 }} />
+          <Text
+            numberOfLines={2}
+            style={{ fontSize: 11, color: palette.fg(warn ? AppColors.primaryDeep : '#64748B'), fontWeight: '500' }}
+          >
+            {subtitle}
+          </Text>
+        </View>
+        {action}
+      </View>
+    );
+
+    const waiting = codes.some((code) => p?.appliedOffer(code) == null);
+    // Offered only when it can work: never beside an offer that stands alone.
+    const addMore = codes.length > 0 && !waiting && (p?.canAddOffer ?? false);
+    return (
+      <Pressable onPress={openSheet}>
+        <View
+          style={{
             padding: 12,
+            rowGap: 12,
             backgroundColor: palette.bg(Colors.white),
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: hasCode && !applied ? withAlpha(palette.line(AppColors.primaryDeep), 0.4) : '#E2E8F0',
+            borderColor: waiting ? withAlpha(palette.line(AppColors.primaryDeep), 0.4) : '#E2E8F0',
           }}
         >
-          <View
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              backgroundColor: withAlpha(palette.bg(AppColors.primary), 0.12),
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Icon name="percent_rounded" color={palette.fg(AppColors.primary)} size={18} />
-          </View>
-          <View style={{ width: 12 }} />
-          <View style={{ flex: 1 }}>
-            <Text numberOfLines={2} style={{ fontSize: 13.5, fontWeight: '800', color: palette.fg('#0F172A') }}>
-              {title}
-            </Text>
-            <View style={{ height: 2 }} />
-            <Text
-              numberOfLines={2}
-              style={{
-                fontSize: 11,
-                color: hasCode && !applied ? palette.fg(AppColors.primaryDeep) : palette.fg('#64748B'),
-                fontWeight: '500',
-              }}
-            >
-              {subtitle}
-            </Text>
-          </View>
-          {hasCode ? (
-            <Pressable
-              onPress={() => {
-                Haptics.light();
-                void ref.read(checkoutViewModelProvider.notifier).removeCoupon();
-              }}
-            >
-              <View style={{ paddingHorizontal: 8, paddingVertical: 6 }}>
-                <Text style={{ fontSize: 10.5, fontWeight: '900', color: palette.fg('#EF4444') }}>REMOVE</Text>
-              </View>
-            </Pressable>
-          ) : (
-            <Pressable
-              onPress={() => {
-                Haptics.light();
-                void CouponSheet.show();
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  backgroundColor: palette.bg(Colors.white),
-                  borderRadius: 12,
-                  borderWidth: 1.2,
-                  borderColor: palette.line(AppColors.primary),
+          {codes.length === 0 && row('none', 'Have a promo code?', 'Apply code & save more', false, viewButton)}
+          {codes.map((code) => {
+            const offer = p?.appliedOffer(code) ?? null;
+            const subtitle =
+              offer != null
+                ? `You saved ${rupees(offer.discount + offer.deliveryDiscount)}${offer.deliveryDiscount > 0 ? ' on delivery' : ''}`
+                : checkout.isCalculating
+                  ? 'Checking…'
+                  : (checkout.couponErrorFor(code) ?? 'This code is not valid for this order');
+            const title = offer != null ? `${code} applied` : checkout.isCalculating ? code : `${code} not applied`;
+            return row(
+              code,
+              title,
+              subtitle,
+              offer == null,
+              <Pressable
+                hitSlop={6}
+                onPress={() => {
+                  Haptics.light();
+                  void ref.read(checkoutViewModelProvider.notifier).removeCoupon(code);
                 }}
               >
-                <Text style={{ fontSize: 11, fontWeight: '800', color: palette.fg(AppColors.primary) }}>View Promocodes</Text>
-                <View style={{ width: 2 }} />
-                <Icon name="chevron_right_rounded" color={palette.fg(AppColors.primary)} size={16} />
-              </View>
-            </Pressable>
-          )}
+                <View style={{ paddingHorizontal: 8, paddingVertical: 6 }}>
+                  <Text style={{ fontSize: 10.5, fontWeight: '900', color: palette.fg('#EF4444') }}>REMOVE</Text>
+                </View>
+              </Pressable>,
+            );
+          })}
+          {addMore && row('more', 'Add one more offer', 'You can use two offers on this order', false, viewButton)}
         </View>
       </Pressable>
     );
@@ -500,17 +498,15 @@ export function CartScreen() {
                 </View>
               </>
             )}
-            {(discount ?? 0) > 0 && (
-              <>
+            {(pricing?.offerRows ?? []).map((row) => (
+              <React.Fragment key={row.label}>
                 <View style={{ height: 3 }} />
                 <View style={styles.rowBetween}>
-                  <Text style={billLabel}>Discount</Text>
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: palette.fg('#16A34A') }}>
-                    {`-${amount(discount)}`}
-                  </Text>
+                  <Text style={billLabel}>{row.label}</Text>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: palette.fg('#16A34A') }}>{`-${amount(row.amount)}`}</Text>
                 </View>
-              </>
-            )}
+              </React.Fragment>
+            ))}
           </>
         )}
 

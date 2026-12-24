@@ -47,7 +47,6 @@ import { cartViewModelProvider } from "../cart/viewmodels/cart_viewmodel";
 import { VoiceSearchDialog } from "../search/widgets/voice_search_dialog";
 import { authViewModelProvider } from "../auth/viewmodels/auth_viewmodel";
 import { businessSettingsProvider } from "../cms/viewmodels/business_settings_provider";
-import { notificationInboxProvider } from "../notifications/viewmodels/notification_inbox_viewmodel";
 import {
   dealBannersProvider,
   heroBannersProvider,
@@ -155,7 +154,6 @@ export function HomeScreen() {
   const cartHasItems = useWatch(cartViewModelProvider.select((s) => s.items.length > 0));
   const recommendedIds = useWatch(recommendedRestaurantIdsProvider.select(asDataValue)) ?? [];
   const business = useWatch(businessSettingsProvider).value as Record<string, any> | undefined;
-  const unreadCount = useWatch(notificationInboxProvider.select((s) => s.unreadCount));
   // Veg mode: the listing API has no veg parameter, so pure-veg is filtered here.
   const vegOnly = useWatch(vegFilterProvider);
   // Non-Veg chip: restaurants that serve non-veg. Veg mode wins if both are on.
@@ -434,36 +432,6 @@ export function HomeScreen() {
 
         <View style={{ flex: 1, minWidth: px(20) }} />
 
-        <Pressable
-          hitSlop={10}
-          onPress={() => {
-            Haptics.light();
-            void router.push(RouteNames.notifications);
-          }}
-          style={[
-            { width: px(68), height: px(68), borderRadius: px(34), alignItems: 'center', justifyContent: 'center' },
-            { backgroundColor: isDark ? AppColors.surfaceDark : Colors.white },
-            shadow(0.15, 8, 2),
-          ]}
-        >
-          <Icon name="notifications_none_rounded" color={ink} size={px(38)} />
-          {unreadCount > 0 && (
-            <View
-              style={{
-                position: 'absolute',
-                top: px(12),
-                right: px(13),
-                width: px(14),
-                height: px(14),
-                borderRadius: px(7),
-                backgroundColor: '#EF4444',
-                borderWidth: 1,
-                borderColor: isDark ? AppColors.surfaceDark : Colors.white,
-              }}
-            />
-          )}
-        </Pressable>
-        <View style={{ width: px(18) }} />
         <Pressable
           hitSlop={10}
           onPress={() => goTab(RouteNames.profile)}
@@ -1323,14 +1291,4 @@ const _textShadow = { textShadowColor: 'rgba(0,0,0,0.55)', textShadowOffset: { w
 
 const styles = StyleSheet.create({
   roundButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  unreadDot: {
-    position: 'absolute',
-    top: 8,
-    right: 9,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#EF4444',
-    borderWidth: 1.5,
-  },
 });

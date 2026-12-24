@@ -68,7 +68,7 @@ export class PushDeepLink {
    * Where a tap (tray push or inbox row) lands — never nowhere (QA #135).
    * Chat is opened by the caller (it needs ChatArgs). Wallet/refund → wallet,
    * referral → referral, order event → tracking, a linked page → that page,
-   * offer/coupon → offers, anything else → the notifications list.
+   * offer/coupon → offers, anything else → home (the notifications list is hidden).
    * May return an http(s) URL from an admin campaign link.
    */
   get route(): string {
@@ -76,11 +76,13 @@ export class PushDeepLink {
     const id = this.trackableOrderId;
     if (t.includes('wallet') || t.includes('refund') || t.includes('cashback')) return RouteNames.wallet;
     if (t.includes('referral') || t.includes('refer_')) return RouteNames.referral;
+    // An unlocked reward: named order_* but about a coupon, not an order.
+    if (t === 'order_offer_unlocked') return RouteNames.allOffers;
     if (this.isOrderEvent && id != null && id.length > 0) return `/orders/track/${id}`;
     const linked = PushDeepLink.appRoute(this.link);
     if (linked != null) return linked;
     if (t.includes('offer') || t.includes('coupon') || t.includes('promo')) return RouteNames.allOffers;
-    return RouteNames.notifications;
+    return RouteNames.home;
   }
 
   /** A server link (`/food/user/orders/<id>`, `/food/user/wallet`, a campaign) as an app route. */

@@ -381,7 +381,7 @@ function OrdersBody({
   }
 
   // Compute total savings from coupons & rewards across all orders
-  const totalSavings = state.orders.reduce((sum, o) => sum + o.couponDiscount + o.rewardDiscount, 0.0);
+  const totalSavings = state.orders.reduce((sum, o) => sum + o.couponDiscount + o.deliveryDiscount + o.rewardDiscount, 0.0);
 
   // Group orders by day label (Today, Yesterday, 26 May 2025, etc.)
   const groups = new Map<string, OrderModel[]>();

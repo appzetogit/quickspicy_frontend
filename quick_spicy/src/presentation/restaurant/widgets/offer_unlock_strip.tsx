@@ -58,7 +58,7 @@ export interface OfferUnlockStripProps {
  * the View Cart button on a restaurant page.
  *
  * Every line is the server's own wording: [offerHeadline] for the headline and
- * [offerConditions] for the rules, or the live `couponError` once the customer
+ * [offerConditions] for the rules, or the live `couponErrorFor` once the customer
  * has actually applied that code. Nothing about eligibility is worked out here.
  * Renders nothing when the restaurant has no live offers.
  */
@@ -117,8 +117,7 @@ export function OfferUnlockStrip({ restaurantId }: OfferUnlockStripProps) {
   // The cart's own coupon error wins when this is the code they applied:
   // it is the server's live verdict ("Add ₹149 more to use this coupon"),
   // where `conditions` only states the rule in the abstract.
-  const isAppliedCode = code.length > 0 && checkout.couponCode === code;
-  const liveError = isAppliedCode ? checkout.couponError : null;
+  const liveError = checkout.couponErrorFor(code);
 
   const headline = `Unlock ${offerHeadline(offer)}`;
   const hint = liveError ?? offerConditions(offer);

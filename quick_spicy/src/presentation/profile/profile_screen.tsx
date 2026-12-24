@@ -4,7 +4,7 @@ import { AppRefreshIndicator } from '../common_widgets/app_refresh_indicator';
 import { themeProvider, type ThemeMode } from '../branding/theme_provider';
 import { hiddenRestaurantsProvider } from '../restaurant/viewmodels/hidden_restaurants';
 import { HiddenRestaurantsSheet } from '../restaurant/widgets/hidden_restaurants_sheet';
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import {
   Keyboard,
   Pressable,
@@ -13,7 +13,6 @@ import {
   ScrollView,
   View,
   useWindowDimensions,
-  type TextInput as RNTextInput,
   type ViewStyle,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -32,10 +31,10 @@ import { addressViewModelProvider } from '../address/viewmodels/address_viewmode
 import { WalletStatus } from '../wallet/viewmodels/wallet_state';
 import { walletViewModelProvider } from '../wallet/viewmodels/wallet_viewmodel';
 import { RouteNames } from '../navigation/route_names';
-import { Text, TextInput } from '../../ui/Text';
+import { Text } from '../../ui/Text';
 import { Icon } from '../../ui/Icon';
 import { router } from '../../ui/router';
-import { showDialog, showModalBottomSheet } from '../../ui/overlay';
+import { showModalBottomSheet } from '../../ui/overlay';
 import { useProviderRef, useWatch } from '../../core/state/riverpod';
 import { vegFilterProvider } from '../home/viewmodels/veg_filter_provider';
 import { offersProvider } from '../offers/viewmodels/offers_viewmodel';
@@ -123,13 +122,6 @@ export function ProfileScreen() {
         <Text style={{ fontSize: 24, lineHeight: 30, fontWeight: '700', color: ink }}>My Profile</Text>
         <Text style={{ fontSize: 13, lineHeight: 18, color: slate, marginTop: 2 }}>Manage your account, orders & preferences</Text>
       </View>
-      <Pressable
-        onPress={go(RouteNames.notifications)}
-        accessibilityLabel="Notifications"
-        style={[{ width: 44, height: 44, borderRadius: 14, backgroundColor: cardBg, alignItems: 'center', justifyContent: 'center' }, boxShadow(0.06, 8, 2)]}
-      >
-        <Icon name="notifications_none_rounded" size={22} color={ink} />
-      </Pressable>
     </View>
   );
 
@@ -280,7 +272,6 @@ export function ProfileScreen() {
 
   const hiddenCount = Object.keys(hidden).length;
   const rows: Array<{ icon: string; title: string; subtitle: string; onTap?: () => void; right?: React.ReactNode }> = [
-    { icon: 'notifications_none_rounded', title: 'Notifications & Alerts', subtitle: 'Order updates & offers', onTap: go(RouteNames.notifications) },
     {
       icon: 'eco_rounded',
       title: 'Veg Mode',
@@ -386,22 +377,7 @@ export function ProfileScreen() {
     </Pressable>
   );
 
-  // ---- Delete / Log out ----------------------------------------------------------------
-  /// The server keeps past orders for billing but the account can never sign
-  /// in again; the number can be used to sign up fresh.
-  const confirmDeleteAccount = async () => {
-    Haptics.medium();
-    const confirmed = await showDialog<boolean>({
-      useDefaultContainer: false,
-      builder: (close) => <DeleteAccountDialog close={close} />,
-    });
-    if (confirmed !== true) return;
-    Keyboard.dismiss();
-    const vm = ref.read(authViewModelProvider.notifier);
-    const ok = await vm.deleteAccount();
-    if (ok) AppSnackbar.info('Your account has been deleted');
-    else AppSnackbar.error(vm.lastError ?? 'Could not delete the account. Please try again.');
-  };
+  // ---- Log out ----------------------------------------------------------------
   const logout = async () => {
     Keyboard.dismiss();
     const confirmed = await showConfirmDialog({
@@ -465,7 +441,6 @@ export function ProfileScreen() {
             {quickActions}
             {help}
             <View style={{ flexDirection: 'row', columnGap: 12 }}>
-              {bottomButton('delete_outline_rounded', 'Delete Account', '#EF4444', () => void confirmDeleteAccount())}
               {bottomButton('logout_rounded', 'Log Out', primary, () => void logout())}
             </View>
           </ScrollView>
@@ -841,97 +816,6 @@ function SavedAddressesSheet({ close }: { close: () => void }) {
         <View style={{ width: 8 }} />
         <Text style={{ color: Colors.white, fontWeight: '800', fontSize: 14 }}>Add New Address</Text>
       </Pressable>
-    </View>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Delete confirmation
-// ---------------------------------------------------------------------------
-
-/// The type-DELETE confirmation, as its own component so the field's state
-/// lives and dies with the dialog.
-function DeleteAccountDialog({ close }: { close: (result?: any) => void }) {
-  const theme = useAppTheme();
-  const palette = usePalette();
-  const { height } = useWindowDimensions();
-  const [typed, setTyped] = useState('');
-  const inputRef = useRef<RNTextInput>(null);
-  const [focused, setFocused] = useState(false);
-  const canDelete = typed.trim().toUpperCase() === 'DELETE';
-
-  useEffect(() => {
-    const t = setTimeout(() => inputRef.current?.focus(), 50);
-    return () => clearTimeout(t);
-  }, []);
-
-  const onSurface = theme.colorScheme.onSurface;
-  const bodyColor = theme.isDark ? '#CAC4D0' : '#49454F';
-
-  return (
-    <View
-      style={{
-        backgroundColor: theme.isDark ? '#2B2930' : '#FFFFFF',
-        borderRadius: 16,
-        marginHorizontal: 40,
-        minWidth: 280,
-        maxHeight: height * 0.8,
-        elevation: 6,
-        overflow: 'hidden',
-      }}
-    >
-      {/* The autofocused field opens the keyboard, which leaves the dialog
-          shorter than its own content — so it scrolls. */}
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 24 }}>
-        <Text style={{ fontSize: 24, fontWeight: '800', color: onSurface }}>Delete your account?</Text>
-        <View style={{ height: 16 }} />
-        <Text style={{ fontSize: 14, color: bodyColor }}>
-          Your profile, addresses and saved details will be removed and you will be signed out everywhere. Past orders
-          stay in our records for billing. You can sign up again later with the same number.
-        </Text>
-        <View style={{ height: 12 }} />
-        <Text style={{ fontSize: 14, color: bodyColor }}>Type DELETE to confirm</Text>
-        <View style={{ height: 6 }} />
-        <TextInput
-          ref={inputRef}
-          value={typed}
-          onChangeText={setTyped}
-          autoCapitalize="characters"
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          placeholder="DELETE"
-          style={{
-            fontSize: 16,
-            color: onSurface,
-            paddingHorizontal: 12,
-            paddingVertical: 16,
-            borderRadius: 4,
-            borderWidth: focused ? 2 : 1,
-            borderColor: focused ? theme.colorScheme.primary : theme.colorScheme.outline,
-          }}
-        />
-        <View style={{ height: 24 }} />
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' }}>
-          <Pressable onPress={() => close(false)} style={{ paddingHorizontal: 12, height: 40, justifyContent: 'center' }}>
-            <Text style={{ fontSize: 14, fontWeight: '500', color: theme.colorScheme.primary }}>Cancel</Text>
-          </Pressable>
-          <View style={{ width: 8 }} />
-          <Pressable
-            onPress={canDelete ? () => close(true) : undefined}
-            disabled={!canDelete}
-            style={{
-              backgroundColor: canDelete ? palette.bg('#EF4444') : withAlpha(onSurface, 0.12),
-              borderRadius: 20,
-              paddingHorizontal: 24,
-              height: 40,
-              justifyContent: 'center',
-              elevation: canDelete ? 1 : 0,
-            }}
-          >
-            <Text style={{ fontSize: 14, fontWeight: '500', color: Colors.white }}>Delete</Text>
-          </Pressable>
-        </View>
-      </ScrollView>
     </View>
   );
 }

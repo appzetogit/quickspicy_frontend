@@ -23,6 +23,7 @@ import { read, useListen, useWatch } from './core/state/riverpod';
 import { OverlayHost, showDialog } from './ui/overlay';
 import { CashfreeCheckoutHost } from './platform/payment/cashfree_checkout';
 import { Text } from './ui/Text';
+import { OrderRewardWatcher } from './presentation/offers/widgets/order_reward_popup';
 import { navigationRef, router, _onNavigationStateChange } from './ui/router';
 
 function showPermissionExplanationDialog() {
@@ -184,6 +185,7 @@ export function FoodUserApplication() {
         >
           <AppNavigator />
         </NavigationContainer>
+        <OrderRewardWatcher />
         <OverlayHost />
         <CashfreeCheckoutHost />
       </SafeAreaProvider>

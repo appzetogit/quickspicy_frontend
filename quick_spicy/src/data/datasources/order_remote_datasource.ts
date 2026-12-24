@@ -105,7 +105,7 @@ export class OrderRemoteDataSource {
     deliveryAddressId,
     deliveryPoint,
     zoneId,
-    couponCode,
+    couponCodes = [],
     deliveryMode = 'basic',
     scheduledAt,
     tipAmount,
@@ -115,7 +115,7 @@ export class OrderRemoteDataSource {
     deliveryAddressId?: string | null;
     deliveryPoint?: { lat: number; lng: number } | null;
     zoneId?: string | null;
-    couponCode?: string | null;
+    couponCodes?: string[];
     deliveryMode?: string;
     scheduledAt?: Date | null;
     tipAmount?: number | null;
@@ -136,7 +136,7 @@ export class OrderRemoteDataSource {
       };
     }
     if (zoneId != null) payload['zoneId'] = zoneId;
-    if (couponCode != null) payload['couponCode'] = couponCode;
+    if (couponCodes.length > 0) payload['couponCodes'] = couponCodes;
     payload['deliveryMode'] = deliveryMode;
     if (scheduledAt != null) payload['scheduledAt'] = scheduledAt.toISOString();
     if (tipAmount != null) payload['tipAmount'] = tipAmount;

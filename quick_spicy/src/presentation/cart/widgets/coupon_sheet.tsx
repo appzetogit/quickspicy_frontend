@@ -5,6 +5,7 @@ import Svg, { Line, Path } from 'react-native-svg';
 
 import { offerConditions, offerHeadline, offersProvider, showOfferDetailsSheet } from '../../offers/viewmodels/offers_viewmodel';
 import { Haptics } from '../../../core/utils/haptics';
+import { rupees } from '../../../core/utils/money';
 import { AppColors, Colors, usePalette, withAlpha } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
 import { checkoutViewModelProvider } from '../../checkout/viewmodels/checkout_viewmodel';
@@ -91,26 +92,17 @@ function CouponSheetBody() {
   const coupons = couponsFrom(rawOffers.map((e) => ({ ...e })));
 
   /// Applies the code against the real order and only reports success once the
-  /// server has actually granted a discount.
-  ///
-  /// A refused code stays attached rather than being dropped: the sheet then
-  /// shows the server's reason under it, and it applies by itself on the next
-  /// preview once the cart qualifies again.
+  /// server has actually granted it.
   const applyCoupon = async (code: string) => {
     Haptics.medium();
-    await ref.read(checkoutViewModelProvider.notifier).applyCoupon(code);
-
-    const state = ref.read(checkoutViewModelProvider);
-    const pricing = state.pricing;
-    if (pricing?.hasCouponApplied ?? false) {
-      AppSnackbar.success(`Coupon "${code}" applied — saved ₹${pricing!.discount.toFixed(0)}!`);
+    const { ok, message } = await ref.read(checkoutViewModelProvider.notifier).applyCoupon(code);
+    if (message.length === 0) return;
+    if (ok) {
+      AppSnackbar.success(message);
       pop();
     } else {
       // The server writes these for customers; show it exactly.
-      AppSnackbar.error(state.couponError ?? `Coupon "${code}" is not valid for this order`);
-      // Only a code that needs a bigger cart is worth keeping; an unknown or
-      // expired one would otherwise sit on checkout as a stale error.
-      if (!state.couponNeedsMoreItems) await ref.read(checkoutViewModelProvider.notifier).removeCoupon();
+      AppSnackbar.error(message);
     }
   };
 
@@ -192,37 +184,37 @@ function CouponSheetBody() {
     </View>
   );
 
-  // ---- 2. Applied Code Banner — only once the server granted a discount ----
-  const appliedPricing = checkout.pricing;
-  const appliedCodeBanner =
-    checkout.couponCode == null || !(appliedPricing?.hasCouponApplied ?? false) ? null : (
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingHorizontal: 14,
-          paddingVertical: 12,
-          backgroundColor: cardBg,
-          borderRadius: 10,
-          borderWidth: 1,
-          borderColor: primaryTeal,
-        }}
-      >
-        <Icon name="local_offer_outlined" color={primaryTeal} size={16} />
-        <View style={{ width: 10 }} />
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 11.5, color: ink, fontWeight: '500' }}>
-            {'Code '}
-            <Text style={{ fontWeight: '900', color: primaryTeal }}>{checkout.couponCode}</Text>
-            {' applied — you saved '}
-            <Text style={{ fontWeight: '900', color: primaryTeal }}>{`₹${appliedPricing!.discount.toFixed(0)}`}</Text>
-          </Text>
-        </View>
-        <Pressable onPress={() => void ref.read(checkoutViewModelProvider.notifier).removeCoupon()}>
-          <Text style={{ fontSize: 10, fontWeight: '900', color: primaryTeal, letterSpacing: 0.5 }}>REMOVE</Text>
-        </Pressable>
+  // ---- 2. Applied codes, one row each ---------------------------------------
+  const appliedCodeBanner = (checkout.pricing?.appliedCoupons ?? []).map((offer) => (
+    <View
+      key={offer.code}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 8,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        backgroundColor: cardBg,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: primaryTeal,
+      }}
+    >
+      <Icon name="local_offer_outlined" color={primaryTeal} size={16} />
+      <View style={{ width: 10 }} />
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 11.5, color: ink, fontWeight: '500' }}>
+          {'Code '}
+          <Text style={{ fontWeight: '900', color: primaryTeal }}>{offer.code}</Text>
+          {' applied — you saved '}
+          <Text style={{ fontWeight: '900', color: primaryTeal }}>{rupees(offer.discount + offer.deliveryDiscount)}</Text>
+        </Text>
       </View>
-    );
+      <Pressable hitSlop={8} onPress={() => void ref.read(checkoutViewModelProvider.notifier).removeCoupon(offer.code)}>
+        <Text style={{ fontSize: 10, fontWeight: '900', color: primaryTeal, letterSpacing: 0.5 }}>REMOVE</Text>
+      </Pressable>
+    </View>
+  ));
 
   // ---- 3. Best Offers for You Section & Ticket Cards ------------------------
   const bestOffersSection = (
@@ -233,7 +225,7 @@ function CouponSheetBody() {
         <Text style={{ fontSize: 12.5, fontWeight: '600', color: muted }}>No offers available right now</Text>
       )}
       {coupons.map((c) => {
-        const isSelected = checkout.couponCode === c.code;
+        const isSelected = checkout.couponCodes.includes(c.code);
         return (
           <CouponTicketCard
             key={c.code}
@@ -245,9 +237,9 @@ function CouponSheetBody() {
             isDark={isDark}
             primaryTeal={primaryTeal}
             raw={c.raw}
-            // Only the attached code has a live verdict from the server; the
+            // Only an attached code has a live verdict from the server; the
             // rest just show their conditions.
-            reason={isSelected ? checkout.couponError : null}
+            reason={checkout.couponErrorFor(c.code)}
             onApply={() => void applyCoupon(c.code)}
           />
         );
@@ -346,7 +338,7 @@ function CouponSheetBody() {
         <Text style={{ fontSize: 13, fontWeight: '900', color: ink }}>How it works?</Text>
         <View style={{ height: 2 }} />
         <Text style={{ fontSize: 11, color: muted, lineHeight: 11 * 1.3, fontWeight: '500' }}>
-          Choose a code, apply it at checkout and the discount will be applied to your order.
+          Choose a code and apply it to your order. You can use up to two offers together, except the ones that work only on their own.
         </Text>
       </View>
       <View style={{ width: 8 }} />

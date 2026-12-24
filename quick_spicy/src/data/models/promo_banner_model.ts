@@ -82,7 +82,6 @@ export class PromoBannerModel {
     '/refer-earn',
     '/restaurant-detail',
     '/food-detail',
-    '/notifications',
     '/buy-again',
   ]);
 

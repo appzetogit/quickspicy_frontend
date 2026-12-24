@@ -2,6 +2,7 @@ import { rupees } from '../../../core/utils/money';
 import React from 'react';
 import { View } from 'react-native';
 import type { OrderModel } from '../../../data/models/order_model';
+import { offerRows } from '../../../data/models/order_pricing';
 import { Text } from '../../../ui/Text';
 import { AppColors, withAlpha } from '../../branding/app_colors';
 import { useAppTheme } from '../../branding/app_theme';
@@ -23,7 +24,8 @@ export function PriceDetailsCard({ order }: { order: OrderModel }) {
 
   // walletUsed is deliberately excluded: paying from the wallet is a payment
   // METHOD, not a reduction in what the order cost.
-  const totalDiscounts = order.couponDiscount + order.rewardDiscount;
+  const discounts = offerRows(order.appliedOffers, order.couponDiscount + order.rewardDiscount);
+  const deliveryCharge = order.deliveryCharge + order.deliveryDiscount;
 
   const paymentMethodText =
     order.paymentMethod.length > 0 ? `Paid Via ${order.paymentMethod.toUpperCase()}` : 'Paid Via Online';
@@ -111,19 +113,20 @@ export function PriceDetailsCard({ order }: { order: OrderModel }) {
         />
       )}
 
-      {totalDiscounts > 0 && (
+      {discounts.map((row) => (
         <BillRow
-          label="Discount Applied"
-          value={`-${rupees(totalDiscounts)}`}
+          key={row.label}
+          label={row.label}
+          value={`-${rupees(row.amount)}`}
           valColor={greenColor}
           labelColor={greenColor}
         />
-      )}
+      ))}
 
-      {order.deliveryCharge > 0 ? (
+      {deliveryCharge > 0 ? (
         <BillRow
           label="Delivery Fee"
-          value={`${rupees(order.deliveryCharge)}`}
+          value={`${rupees(deliveryCharge)}`}
           valColor={primaryTextColor}
           labelColor={secondaryTextColor}
         />

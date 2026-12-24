@@ -3,6 +3,7 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, View, useWindowDimen
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
+import { orderPlacedSound } from '../../../core/utils/order_placed_sound';
 import { useListen, useProviderRef, useWatch } from '../../../core/state/riverpod';
 import { dialIndian } from '../../../core/utils/indian_phone';
 import { Haptics } from '../../../core/utils/haptics';
@@ -156,6 +157,10 @@ export function OrderTrackingScreen({ orderId, isNewOrder = false }: OrderTracki
       if (mounted.current) router.go(`/orders/delivered/${orderId}`);
     });
   }, [order, orderId]);
+
+  // An order placed while its payment was still being confirmed.
+  const trackedStatus = order?.orderStatus ?? '';
+  useEffect(() => orderPlacedSound.onStatus(orderId, trackedStatus), [orderId, trackedStatus]);
 
   // The poll behind this screen notices a cancellation even when the socket
   // is down, so this is what actually gets the customer off a tracking screen
@@ -1300,7 +1305,7 @@ function OrderHelpSheet({ order, orderId, close }: { order: OrderModel | null; o
 /** 9. Savings Highlight Banner Card */
 function SavingsCard({ order, palette }: { order: OrderModel | null; palette: Palette }) {
   if (order == null) return null;
-  const savings = order.couponDiscount + order.walletUsed + order.rewardDiscount;
+  const savings = order.couponDiscount + order.deliveryDiscount + order.walletUsed + order.rewardDiscount;
   if (savings <= 0) return null;
 
   return (

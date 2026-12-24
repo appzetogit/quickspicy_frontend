@@ -1,3 +1,4 @@
+import { parseAppliedCoupons, type AppliedCoupon } from './order_pricing';
 import { ApiConfig } from '../../core/config/api_config';
 import { asBool, asList, asString, isMap, str, tryParseDate, tryParseDouble, type Json } from './json_utils';
 
@@ -349,6 +350,8 @@ export interface OrderModelParams {
   gstRate?: number;
   deliveryFeeGstRate?: number;
   couponDiscount?: number;
+  /** Each offer used, so the bill can name them. */
+  appliedOffers?: AppliedCoupon[];
   walletUsed?: number;
   rewardDiscount?: number;
   driverTip?: number;
@@ -437,6 +440,7 @@ export class OrderModel {
   readonly gstRate: number;
   readonly deliveryFeeGstRate: number;
   readonly couponDiscount: number;
+  readonly appliedOffers: AppliedCoupon[];
   readonly walletUsed: number;
   readonly rewardDiscount: number;
   readonly driverTip: number;
@@ -520,6 +524,7 @@ export class OrderModel {
     this.gstRate = p.gstRate ?? 0;
     this.deliveryFeeGstRate = p.deliveryFeeGstRate ?? 0;
     this.couponDiscount = p.couponDiscount ?? 0;
+    this.appliedOffers = p.appliedOffers ?? [];
     this.walletUsed = p.walletUsed ?? 0;
     this.rewardDiscount = p.rewardDiscount ?? 0;
     this.driverTip = p.driverTip ?? 0;
@@ -615,6 +620,11 @@ export class OrderModel {
    */
   get effectiveItemTotal(): number {
     return this.itemTotal > 0 ? this.itemTotal : this.items.reduce((sum, item) => sum + item.lineTotal, 0);
+  }
+
+  /** Off the delivery fee by free-delivery offers; [deliveryCharge] is after it. */
+  get deliveryDiscount(): number {
+    return this.appliedOffers.reduce((sum, o) => sum + o.deliveryDiscount, 0);
   }
 
   get isActive(): boolean {
@@ -1027,6 +1037,7 @@ export class OrderModel {
       gstRate: _money(pricing['gstRate']),
       deliveryFeeGstRate: _money(pricing['deliveryFeeGstRate']),
       couponDiscount: _money(pricing['discount'] ?? pricing['couponDiscount']),
+      appliedOffers: parseAppliedCoupons(pricing['appliedOffers']),
       walletUsed: _money(pricing['walletUsed'] ?? pricing['walletDiscount']),
       rewardDiscount: _money(pricing['rewardDiscount']),
       driverTip: _money(pricing['tip'] ?? pricing['driverTip'] ?? pricing['deliveryTip'] ?? json['tipAmount']),

@@ -1,5 +1,19 @@
 import { asList, isMap, str, tryParseDouble, type Json } from './json_utils';
 
+/** One offer the server put on the bill. */
+export interface AppliedCoupon {
+  code: string;
+  /** Off the food. */
+  discount: number;
+  /** Off the delivery fee (free delivery). */
+  deliveryDiscount: number;
+  /** Works only on its own. */
+  exclusive: boolean;
+}
+
+/** The server's limit on offers per order. */
+export const MAX_OFFERS = 2;
+
 export interface OrderPricingParams {
   subtotal: number;
   tax: number;
@@ -19,6 +33,8 @@ export interface OrderPricingParams {
   appliedCoupon?: Json | null;
   couponErrorCode?: string | null;
   couponErrorMessage?: string | null;
+  appliedCoupons?: AppliedCoupon[];
+  couponErrors?: { couponCode: string; code: string; message: string }[];
   roadDistanceKm?: number | null;
   raw?: Json;
 }
@@ -69,6 +85,11 @@ export class OrderPricing {
    */
   readonly couponErrorMessage: string | null;
 
+  /** Every offer on this bill, in the order they were added. */
+  readonly appliedCoupons: AppliedCoupon[];
+  /** Why each refused code is not on the bill. */
+  readonly couponErrors: { couponCode: string; code: string; message: string }[];
+
   readonly roadDistanceKm: number | null;
 
   /** Verbatim server payload, echoed into order creation unchanged. */
@@ -93,6 +114,8 @@ export class OrderPricing {
     this.appliedCoupon = p.appliedCoupon ?? null;
     this.couponErrorCode = p.couponErrorCode ?? null;
     this.couponErrorMessage = p.couponErrorMessage ?? null;
+    this.appliedCoupons = p.appliedCoupons ?? [];
+    this.couponErrors = p.couponErrors ?? [];
     this.roadDistanceKm = p.roadDistanceKm ?? null;
     this.raw = p.raw ?? {};
   }
@@ -130,6 +153,25 @@ export class OrderPricing {
     return this.appliedCoupon != null;
   }
 
+  appliedOffer(code: string): AppliedCoupon | null {
+    return this.appliedCoupons.find((c) => c.code === code) ?? null;
+  }
+
+  /** The delivery fee before free-delivery offers, so its row and theirs add up. */
+  get deliveryFeeBeforeOffers(): number {
+    return this.deliveryFee + this.appliedCoupons.reduce((sum, c) => sum + c.deliveryDiscount, 0);
+  }
+
+  /** The bill's offer rows: one per offer, or one plain "Discount" when the server names none. */
+  get offerRows(): { label: string; amount: number }[] {
+    return offerRows(this.appliedCoupons, this.discount);
+  }
+
+  /** Room for another offer beside the ones applied. */
+  get canAddOffer(): boolean {
+    return this.appliedCoupons.length < MAX_OFFERS && !this.appliedCoupons.some((c) => c.exclusive);
+  }
+
   /**
    * A code is attached but the server refused it. The code stays on the order
    * so the customer can act on [couponErrorMessage] and re-qualify.
@@ -141,7 +183,7 @@ export class OrderPricing {
   /**
    * The pricing object to echo into `POST /food/orders`.
    *
-   * `couponCode` is stripped unless the last preview actually applied it: the
+   * `couponCodes` already lists only the applied ones. `couponCode` is stripped unless the last preview actually applied it: the
    * server re-prices on submit, and a code it already refused would refuse the
    * whole order rather than just being ignored.
    */
@@ -192,12 +234,45 @@ export class OrderPricing {
       appliedCoupon: appliedCoupon,
       couponErrorCode: couponError?.['code'] != null ? str(couponError['code']) : null,
       couponErrorMessage: couponError?.['message'] != null ? str(couponError['message']) : null,
+      appliedCoupons: parseAppliedCoupons(
+        Array.isArray(json['appliedCoupons']) ? json['appliedCoupons'] : appliedCoupon != null ? [appliedCoupon] : [],
+      ),
+      couponErrors: (asList(json['couponErrors']) ?? [])
+        .filter(isMap)
+        .map((e) => ({ couponCode: str(e['couponCode'] ?? ''), code: str(e['code'] ?? ''), message: str(e['message'] ?? '') })),
       // 0 means the server could not route it, not that the restaurant is
       // next door — treat it as unknown rather than print "0.0 km".
       roadDistanceKm: km != null && km > 0 ? km : null,
       raw: json,
     });
   }
+}
+
+/** `appliedCoupons` of a bill, or `appliedOffers` of a placed order. */
+export function parseAppliedCoupons(raw: unknown): AppliedCoupon[] {
+  return (asList(raw) ?? [])
+    .filter(isMap)
+    .map((c) => ({
+      code: str(c['code'] ?? ''),
+      discount: OrderPricing._d(c['discount']),
+      deliveryDiscount: OrderPricing._d(c['deliveryDiscount']),
+      exclusive: c['exclusive'] === true,
+    }))
+    .filter((c) => c.code.length > 0);
+}
+
+/**
+ * One row per offer. Anything in [discount] the offers do not account for
+ * still gets a row, so the bill always adds up.
+ */
+export function offerRows(offers: AppliedCoupon[], discount: number): { label: string; amount: number }[] {
+  const rows = offers.flatMap((c) => [
+    ...(c.discount > 0 ? [{ label: `Discount (${c.code})`, amount: c.discount }] : []),
+    ...(c.deliveryDiscount > 0 ? [{ label: `Free Delivery (${c.code})`, amount: c.deliveryDiscount }] : []),
+  ]);
+  const rest = Math.round((discount - offers.reduce((sum, c) => sum + c.discount, 0)) * 100) / 100;
+  if (rest > 0) rows.push({ label: 'Discount', amount: rest });
+  return rows;
 }
 
 /**

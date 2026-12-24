@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useProviderRef, useWatch } from '../../../core/state/riverpod';
 import { Haptics } from '../../../core/utils/haptics';
 import type { OrderModel } from '../../../data/models/order_model';
+import { offerRows } from '../../../data/models/order_pricing';
 import { Icon } from '../../../ui/Icon';
 import { usePopScope } from '../../../ui/pop_scope';
 import { router } from '../../../ui/router';
@@ -577,14 +578,15 @@ function ItemsCard({ order }: { order: OrderModel }) {
       {billRow('Item Total', fmt(itemTotalVal), textColor, secondary)}
       {order.addonTotal > 0 && billRow('Add-ons', fmt(order.addonTotal), textColor, secondary)}
       {order.packingCharge > 0 && billRow('Packing Charges', fmt(order.packingCharge), textColor, secondary)}
-      {order.deliveryCharge > 0 && billRow('Delivery Fee', fmt(order.deliveryCharge), textColor, secondary)}
+      {order.deliveryCharge + order.deliveryDiscount > 0 && billRow('Delivery Fee', fmt(order.deliveryCharge + order.deliveryDiscount), textColor, secondary)}
       {order.platformFee > 0 && billRow('Platform Fee', fmt(order.platformFee), textColor, secondary)}
       {order.itemTax > 0 && billRow(order.gstRate > 0 ? `GST (${rateLabel(order.gstRate)}%)` : 'GST', fmt(order.itemTax), textColor, secondary)}
       {order.deliveryFeeGst > 0 &&
         billRow(order.deliveryFeeGstRate > 0 ? `Taxes (${rateLabel(order.deliveryFeeGstRate)}%)` : 'Taxes', fmt(order.deliveryFeeGst), textColor, secondary)}
       {order.rewardDiscount > 0 && billRow('Discount', `-${fmt(order.rewardDiscount)}`, AppColors.success, secondary)}
-      {order.couponDiscount > 0 &&
-        billRow('Coupon Discount', `-${fmt(order.couponDiscount)}`, AppColors.success, secondary)}
+      {offerRows(order.appliedOffers, order.couponDiscount).map((row) => (
+        <React.Fragment key={row.label}>{billRow(row.label, `-${fmt(row.amount)}`, AppColors.success, secondary)}</React.Fragment>
+      ))}
       {order.walletUsed > 0 && billRow('Wallet Discount', `-${fmt(order.walletUsed)}`, AppColors.success, secondary)}
       {order.driverTip > 0 && billRow('Tip', fmt(order.driverTip), textColor, secondary)}
       {divider}
