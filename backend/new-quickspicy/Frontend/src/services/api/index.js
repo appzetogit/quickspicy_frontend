@@ -670,6 +670,8 @@ export const adminAPI = {
       params,
       contextModule: "admin",
     }),
+  getBroadcastAudience: () =>
+    apiClient.get("/food/admin/notifications/broadcast/audience", { contextModule: "admin" }),
   deleteBroadcastNotification: (id) =>
     apiClient.delete(`/food/admin/notifications/broadcast/${String(id)}`, {
       contextModule: "admin",
@@ -807,6 +809,9 @@ export const adminAPI = {
   /** Foods (admin) - separate collection */
   getFoods: (params = {}) =>
     apiClient.get("/food/admin/foods", { params, contextModule: "admin" }),
+  /** Category names dishes are filed under, with counts ({ restaurantId } or comma separated { restaurantIds }, optional). */
+  getFoodCategoryNames: (params = {}) =>
+    apiClient.get("/food/admin/foods/category-names", { params, contextModule: "admin" }),
   createFood: (body) =>
     apiClient.post("/food/admin/foods", body ?? {}, { contextModule: "admin" }),
   updateFood: (id, body) =>
@@ -1377,6 +1382,9 @@ export const adminAPI = {
   /** One row per IST day: { range, rows, totals }. params: fromDate, toDate (YYYY-MM-DD), zoneId */
   getEodReport: (params = {}) =>
     apiClient.get("/food/admin/reports/eod", { params, contextModule: "admin" }),
+  /** Every delivered and cancelled order of the days, with who gets what. */
+  getRestaurantEodReport: (params = {}) =>
+    apiClient.get("/food/admin/reports/restaurant-eod", { params, contextModule: "admin" }),
   /** { summary, creditsBySource, customers, pagination }. params: fromDate, toDate, search, sort */
   getCustomerWalletReport: (params = {}) =>
     apiClient.get("/food/admin/reports/customer-wallet", { params, contextModule: "admin" }),
@@ -1560,7 +1568,10 @@ export const adminAPI = {
     apiClient.get(`/food/admin/restaurants/${String(id)}/item-commissions`, {
       contextModule: "admin",
     }),
-  /** Set one dish rate. Pass { clear: true } to drop it back to the restaurant rate. */
+  /** Give every dish without a rate this one. */
+  fillItemCommissions: (id, body) =>
+    apiClient.post(`/food/admin/restaurants/${String(id)}/item-commissions/fill`, body, { contextModule: "admin" }),
+  /** Set one dish rate. Pass { clear: true } to remove it. */
   upsertItemCommission: (id, itemId, body) =>
     apiClient.patch(
       `/food/admin/restaurants/${String(id)}/item-commissions/${String(itemId)}`,
@@ -1568,6 +1579,9 @@ export const adminAPI = {
       { contextModule: "admin" },
     ),
   /** A rider's shift history: when they went online and offline. */
+  /** A rider's going-online photo, as a file: it has no public link. */
+  getRiderDutyPhoto: (photoId) =>
+    apiClient.get(`/food/admin/delivery/duty-photos/${String(photoId)}`, { contextModule: "admin", responseType: "blob" }),
   getDeliveryPartnerSessions: (id, params = {}) =>
     apiClient.get(`/food/admin/delivery/${String(id)}/sessions`, {
       params: { limit: 50, ...params },
@@ -1982,6 +1996,9 @@ export const restaurantAPI = {
   updateMyOffer: (id, body) => apiClient.put(`/food/restaurant/my-offers/${id}`, body, { contextModule: "restaurant" }),
   /** Public Offers for users (global/selected restaurant) */
   getPublicOffers: (params = {}) => apiClient.get("/food/restaurant/offers", { params }),
+  /** Second- and third-order offers this customer unlocked, and the popup to show. */
+  getOrderRewards: () => apiClient.get("/food/user/order-rewards", { contextModule: "user" }),
+  markOrderRewardSeen: (id) => apiClient.post(`/food/user/order-rewards/${String(id)}/seen`, {}, { contextModule: "user" }),
   /** Backward-compat helper used by Cart: returns coupons array for an item by adapting public offers */
   getCouponsByItemIdPublic: (restaurantId, _itemId, subtotal) =>
     apiClient.get("/food/restaurant/offers", { params: { restaurantId, subtotal } }).then((res) => {

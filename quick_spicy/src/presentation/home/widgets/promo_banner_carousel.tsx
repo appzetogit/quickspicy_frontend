@@ -114,11 +114,18 @@ export function PromoBannerCarousel({
 
   const cardWidth = availableWidth * viewportFraction;
 
+  // Moves one page on. Mid-swipe it tries again shortly instead of dropping
+  // the turn: a dropped turn after a video's end used to stall the strip.
   const next = useCallback(() => {
-    if (userInteracting.current || !listRef.current || cardWidth <= 0) return;
-    // RN: native smooth scroll (≈300ms) instead of 500ms easeInOutCubic.
+    if (!listRef.current || cardWidth <= 0) return;
+    if (userInteracting.current) {
+      setTimeout(() => nextRef.current(), 1000);
+      return;
+    }
     listRef.current.scrollToOffset({ offset: (pageRef.current + 1) * cardWidth, animated: true });
   }, [cardWidth]);
+  const nextRef = useRef(next);
+  nextRef.current = next;
 
   // Video plays only while this page is in front: not under another screen.
   const navigation = useContext(NavigationContext);
@@ -133,18 +140,15 @@ export function PromoBannerCarousel({
     };
   }, [navigation]);
 
-  // _startTimer runs on init and on every didUpdateWidget (i.e. every rebuild
-  // of the parent with new props).
+  // One timer per page shown, so a re-render of the home screen cannot keep
+  // restarting it. A picture moves on after [_rotateEvery]; a video moves on
+  // when it has played to the end (see BannerVideo's onEnd).
+  const currentIsVideo = realCount > 0 && !!banners[currentIndex % realCount]?.videoUrl;
   useEffect(() => {
-    if (!autoScroll) return;
-    if (realCount <= 1) return;
-    const t = setInterval(() => {
-      // A video moves on when it ends, not mid-clip.
-      if (banners[pageRef.current % realCount]?.videoUrl) return;
-      next();
-    }, _rotateEvery);
-    return () => clearInterval(t);
-  }, [autoScroll, realCount, next, banners]);
+    if (!autoScroll || realCount <= 1 || !focused || currentIsVideo) return;
+    const t = setTimeout(() => nextRef.current(), _rotateEvery);
+    return () => clearTimeout(t);
+  }, [autoScroll, realCount, focused, currentIsVideo, currentIndex, cardWidth]);
 
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -329,16 +333,36 @@ function BannerVideo({
   }, [player, playing]);
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
+  const ended = useRef(false);
   useEffect(() => {
-    const a = player.addListener('playingChange', ({ isPlaying }) => isPlaying && setStarted(true));
-    const b = player.addListener('playToEnd', () => {
-      if (player.loop) return;
+    if (playing) ended.current = false;
+  }, [playing]);
+  useEffect(() => {
+    // Reported once per play-through. timeUpdate is a back-up for players
+    // that stop on the last frame without sending playToEnd.
+    const finish = () => {
+      if (player.loop || ended.current) return;
+      ended.current = true;
+      player.pause();
       player.currentTime = 0;
       onEndRef.current();
+    };
+    player.timeUpdateEventInterval = 0.5;
+    const a = player.addListener('playingChange', ({ isPlaying }) => isPlaying && setStarted(true));
+    const b = player.addListener('playToEnd', finish);
+    const c = player.addListener('timeUpdate', ({ currentTime }) => {
+      const d = player.duration;
+      if (d > 1 && currentTime >= d - 0.35) finish();
+    });
+    // A clip that cannot load must not hold the strip on its page.
+    const e = player.addListener('statusChange', ({ status }) => {
+      if (status === 'error') setTimeout(finish, 3000);
     });
     return () => {
       a.remove();
       b.remove();
+      c.remove();
+      e.remove();
     };
   }, [player]);
   return (

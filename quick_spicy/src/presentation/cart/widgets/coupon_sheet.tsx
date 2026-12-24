@@ -3,7 +3,8 @@ import { Dimensions, Keyboard, Platform, Pressable, ScrollView, View } from 'rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Line, Path } from 'react-native-svg';
 
-import { offerConditions, offerHeadline, offersProvider, showOfferDetailsSheet } from '../../offers/viewmodels/offers_viewmodel';
+import { offerConditions, offerHeadline, offersProvider, restaurantOffersProvider, showOfferDetailsSheet } from '../../offers/viewmodels/offers_viewmodel';
+import { cartViewModelProvider } from '../viewmodels/cart_viewmodel';
 import { Haptics } from '../../../core/utils/haptics';
 import { rupees } from '../../../core/utils/money';
 import { AppColors, Colors, usePalette, withAlpha } from '../../branding/app_colors';
@@ -87,7 +88,10 @@ function CouponSheetBody() {
   const hasInputText = promo.trim().length > 0;
 
   const checkout = useWatch(checkoutViewModelProvider);
-  const offersAsync = useWatch(offersProvider);
+  // Asked for the cart's restaurant: the server then knows the zone, and
+  // lists zone- or restaurant-limited codes that a bare request leaves out.
+  const cartRestaurantId = useWatch(cartViewModelProvider).items[0]?.food.restaurantId ?? '';
+  const offersAsync = useWatch(cartRestaurantId ? restaurantOffersProvider(cartRestaurantId) : offersProvider);
   const rawOffers: Record<string, any>[] = offersAsync.value ?? [];
   const coupons = couponsFrom(rawOffers.map((e) => ({ ...e })));
 

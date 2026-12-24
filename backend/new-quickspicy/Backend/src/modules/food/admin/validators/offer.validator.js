@@ -7,6 +7,8 @@ import {
     normalizeDiscountType,
     parseClock,
 } from '../../shared/offerRules.js';
+import { categoryKey } from '../../shared/categoryName.util.js';
+import { normalizeBroadcastImage } from '../services/notificationBroadcast.service.js';
 
 /** The app's "Top Coupon Categories" chips filter on this. */
 export const OFFER_CATEGORIES = ['bank', 'free_delivery', 'new_user', 'top_brands', 'combo'];
@@ -23,10 +25,10 @@ export const normalizeOfferCategory = (value) => {
 
 const createOfferSchema = z.object({
     couponCode: z.string().min(1, 'Coupon code is required'),
-    discountType: z.enum(['percentage', 'flat_price'], {
-        error: 'Discount type must be percentage or flat',
+    discountType: z.enum(['percentage', 'flat_price', 'free_delivery'], {
+        error: 'Discount type must be percentage, flat or free delivery',
     }).default('percentage'),
-    discountValue: z.number({ error: (iss) => (iss.code === 'invalid_type' && iss.input !== undefined ? 'Enter a discount value' : undefined) }).positive('Discount value must be greater than 0'),
+    discountValue: z.number({ error: (iss) => (iss.code === 'invalid_type' && iss.input !== undefined ? 'Enter a discount value' : undefined) }).min(0, 'Discount value must be greater than 0'),
     customerScope: z.enum(['all', 'first_time', 'specific'], {
         error: 'Invalid customer scope',
     }).default('all'),
@@ -51,6 +53,24 @@ const createOfferSchema = z.object({
     cityIds: z.array(z.string()).optional(),
 });
 
+/** A quantity limit from the form: a whole number from 1, null for no limit. */
+const quantityLimit = (value, label) => {
+    if (value === undefined) return undefined;
+    if (value === null || value === '') return null;
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > 1000) throw new ValidationError(`${label} must be a whole number of at least 1`);
+    return n;
+};
+
+/** Category names from the form, one per category whatever the case or spacing. */
+const categoryNameList = (value) => {
+    if (value === undefined) return undefined;
+    if (value !== null && !Array.isArray(value)) throw new ValidationError('Categories must be a list');
+    const byKey = new Map((value || []).map((name) => [categoryKey(name), String(name ?? '').trim()]));
+    byKey.delete('');
+    return [...byKey.values()];
+};
+
 /** An id list from the form: strings, de-duplicated; a non-id is refused. */
 const idList = (value, label) => {
     if (value === undefined || value === null || value === '') return [];
@@ -58,6 +78,35 @@ const idList = (value, label) => {
     const ids = [...new Set(value.map((id) => String(id || '').trim()).filter(Boolean))];
     if (ids.some((id) => !isId(id))) throw new ValidationError(`Choose valid ${label.toLowerCase()}`);
     return ids;
+};
+
+const shortText = (value, max, label) => {
+    const text = String(value ?? '').trim();
+    if (text.length > max) throw new ValidationError(`${label} can be at most ${max} characters`);
+    return text || null;
+};
+
+/**
+ * The first / second / third order settings. Not sent at all (an older page) =
+ * keep what is saved. The stage decides who may use it, so the customer rules
+ * of an ordinary coupon are cleared, and each customer gets it once.
+ */
+const orderStageFields = (body) => {
+    if (body?.orderStage === undefined) return {};
+    const stage = body.orderStage === null || body.orderStage === '' ? null : Number(body.orderStage);
+    if (stage !== null && ![1, 2, 3].includes(stage)) throw new ValidationError('Order stage must be the first, second or third order');
+    const unlocks = stage > 1;
+    const days = unlocks ? quantityLimit(body.unlockValidDays ?? null, 'Valid for (days)') : null;
+    if (days > 365) throw new ValidationError('Valid for (days) can be at most 365');
+    return {
+        orderStage: stage,
+        unlockValidDays: days,
+        countRefundedOrders: unlocks && body.countRefundedOrders === true,
+        unlockTitle: unlocks ? shortText(body.unlockTitle, 120, 'Message title') : null,
+        unlockMessage: unlocks ? shortText(body.unlockMessage, 500, 'Message') : null,
+        unlockImage: unlocks ? normalizeBroadcastImage(body.unlockImage) || null : null,
+        ...(stage ? { customerScope: 'all', customerIds: [], isFirstOrderOnly: false, newToRestaurantOnly: false, perUserLimit: 1 } : {}),
+    };
 };
 
 const IST = '+05:30';
@@ -78,7 +127,7 @@ const parseBound = (value, edge) => {
 
 const optionalNumber = (v) => (v === undefined || v === null || v === '' ? undefined : Number(v));
 
-export const validateCreateOfferDto = (body) => {
+export const validateCreateOfferDto = (body, { capRequired = false } = {}) => {
     const hasTime = (v) => typeof v === 'string' && v.trim() !== '';
     const normalized = {
         ...body,
@@ -87,7 +136,7 @@ export const validateCreateOfferDto = (body) => {
         // form used to reach Prisma unchanged, which rejected it: no flat or
         // first-order coupon could ever be created, by admin or restaurant.
         discountType: body?.discountType === undefined ? undefined : (normalizeDiscountType(body.discountType) ?? body.discountType),
-        discountValue: Number(body?.discountValue),
+        discountValue: normalizeDiscountType(body?.discountType) === 'free_delivery' ? 0 : Number(body?.discountValue),
         customerScope: body?.customerScope === undefined ? undefined : (normalizeCustomerScope(body.customerScope) ?? body.customerScope),
         restaurantScope: body?.restaurantScope,
         restaurantId: body?.restaurantId ? String(body.restaurantId) : undefined,
@@ -118,6 +167,11 @@ export const validateCreateOfferDto = (body) => {
     }
     const data = result.data;
 
+    const freeDelivery = data.discountType === 'free_delivery';
+    if (!freeDelivery && !(data.discountValue > 0)) throw new ValidationError('Discount value must be greater than 0');
+    // The delivery fee is Quick Spicy's, so only Quick Spicy can give it away.
+    if (freeDelivery && capRequired) throw new ValidationError('Free delivery coupons are created by the admin');
+
     if (!/^[A-Z0-9]{3,20}$/i.test(data.couponCode)) {
         // The code is typed by customers on a phone keyboard: letters and digits
         // only, so there is no "SAVE-20" versus "SAVE20" to get wrong.
@@ -147,14 +201,19 @@ export const validateCreateOfferDto = (body) => {
 
     const minOrderValue = data.minOrderValue ?? 0;
     let maxDiscount;
-    if (data.discountType === 'percentage') {
+    if (freeDelivery) {
+        maxDiscount = data.maxDiscount > 0 ? data.maxDiscount : undefined;
+    } else if (data.discountType === 'percentage') {
         if (data.discountValue > 100) {
             throw new ValidationError('A percentage discount cannot be more than 100%');
         }
         // Zero used to be accepted here, and checkout reads a zero cap as no
         // cap at all -- "50% off, max ₹0" meant half off without limit.
-        if (!(data.maxDiscount > 0)) {
-            throw new ValidationError('Set a maximum discount for a percentage coupon');
+        // Left empty is a choice the admin may make: no limit.
+        if (data.maxDiscount === undefined ? capRequired : !(data.maxDiscount > 0)) {
+            throw new ValidationError(capRequired
+                ? 'Set a maximum discount for a percentage coupon'
+                : 'Max discount must be more than 0, or left empty for no limit');
         }
         maxDiscount = data.maxDiscount;
     } else {
@@ -195,8 +254,8 @@ export const validateCreateOfferDto = (body) => {
             ...(data.restaurantId ? [data.restaurantId] : [])
         ])]
         : [];
-    const adminBearPercentage = data.adminBearPercentage ?? 100;
-    const restaurantBearPercentage = data.restaurantBearPercentage ?? 0;
+    const adminBearPercentage = freeDelivery ? 100 : data.adminBearPercentage ?? 100;
+    const restaurantBearPercentage = freeDelivery ? 0 : data.restaurantBearPercentage ?? 0;
     if (Math.round((adminBearPercentage + restaurantBearPercentage) * 100) / 100 !== 100) {
         throw new ValidationError('Admin bear and restaurant bear must total 100%');
     }
@@ -232,10 +291,19 @@ export const validateCreateOfferDto = (body) => {
         activeFromTime: from || null,
         activeToTime: to || null,
         newToRestaurantOnly: data.newToRestaurantOnly === true,
-        category: normalizeOfferCategory(body?.category),
+        category: normalizeOfferCategory(body?.category) ?? (freeDelivery ? 'free_delivery' : null),
+        // Undefined from a page that does not know the setting: an edit keeps it.
+        isExclusive: typeof body?.isExclusive === 'boolean' ? body.isExclusive : undefined,
         // Empty = every zone and city.
         zoneIds: idList(body?.zoneIds, 'Zones'),
         cityIds: idList(body?.cityIds, 'Cities'),
+        // Undefined when the form did not send them, so an edit from an older
+        // page keeps what is saved.
+        maxDiscountedQuantity: quantityLimit(body?.maxDiscountedQuantity, 'Max items per order'),
+        maxQuantityPerDish: quantityLimit(body?.maxQuantityPerDish, 'Max of the same dish'),
+        itemIds: body?.itemIds === undefined ? undefined : idList(body.itemIds, 'Dishes'),
+        categoryNames: categoryNameList(body?.categoryNames),
+        ...orderStageFields(body),
     };
 };
 

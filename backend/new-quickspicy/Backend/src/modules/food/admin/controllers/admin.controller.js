@@ -3,6 +3,7 @@ import { getOutletTimingsForRestaurant, upsertOutletTimingsForRestaurant } from 
 import { listRestaurantVideos, uploadRestaurantVideos, deleteRestaurantVideo } from '../../restaurant/services/restaurantBanner.service.js';
 import { isId } from '../../../../utils/helpers.js';
 import * as adminService from '../services/admin.service.js';
+import { readRiderDutyPhoto } from '../../delivery/services/riderDutyPhoto.service.js';
 import * as featureSettingsService from '../services/featureSettings.service.js';
 import { validateCategoryListQuery, validateCategoryRejectDto, validateCategoryUpsertDto } from '../validators/category.validator.js';
 import { normalizeOfferCategory, validateCreateOfferDto, validateUpdateOfferCartVisibilityDto } from '../validators/offer.validator.js';
@@ -12,7 +13,7 @@ import { validateDeliveryCommissionRuleDto, validateOptionalStatusDto, validateR
 import { validateFeeSettingsUpsertDto } from '../validators/feeSettings.validator.js';
 import { validateDeliveryEmergencyHelpUpsertDto } from '../validators/deliveryEmergencyHelp.validator.js';
 import { validateReferralSettingsUpsertDto } from '../validators/referralSettings.validator.js';
-import { ADMIN_ACTIONS, ADMIN_PERMISSION_SECTIONS, sanitizeAdminPermissions } from '../../../../constants/permissions.js';
+import { SUB_ADMIN_ACTIONS, ADMIN_PERMISSION_SECTIONS, sanitizeAdminPermissions } from '../../../../constants/permissions.js';
 import {
     effectiveCod,
     parseZoneCodSettings,
@@ -380,7 +381,7 @@ export async function getAdminPermissionCatalog(req, res, next) {
     try {
         if (!ensureSuperAdmin(req, res)) return;
         const data = adminService.getAdminPermissionCatalog();
-        const visibleActions = ADMIN_ACTIONS.filter((action) => action !== 'export');
+        const visibleActions = SUB_ADMIN_ACTIONS.filter((action) => action !== 'export');
         const sections = Array.isArray(data?.sections)
             ? data.sections.map((section) => ({
                   ...section,
@@ -594,6 +595,15 @@ export async function getFoods(req, res, next) {
     try {
         const data = await adminService.getFoods(req.query || {});
         res.status(200).json({ success: true, message: 'Foods fetched successfully', data });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function getFoodCategoryNames(req, res, next) {
+    try {
+        const data = await adminService.getFoodCategoryNames(req.query || {});
+        res.status(200).json({ success: true, message: 'Food categories fetched successfully', data });
     } catch (error) {
         next(error);
     }
@@ -1585,10 +1595,29 @@ export async function getItemCommissions(req, res, next) {
     }
 }
 
+export async function fillItemCommissions(req, res, next) {
+    try {
+        const data = await adminService.fillItemCommissions(req.params.id, req.body || {});
+        res.status(200).json({ success: true, message: `${data.updated} dish rate(s) set`, data });
+    } catch (error) {
+        next(error);
+    }
+}
+
 export async function upsertItemCommission(req, res, next) {
     try {
         const data = await adminService.upsertItemCommission(req.params.id, req.params.itemId, req.body || {});
         res.status(200).json({ success: true, message: 'Dish commission updated', data });
+    } catch (error) {
+        next(error);
+    }
+}
+
+/** A rider's going-online photo. Never cached: it is personal data. */
+export async function getRiderDutyPhoto(req, res, next) {
+    try {
+        const { buffer, type } = await readRiderDutyPhoto(req.params.photoId);
+        res.set({ 'Content-Type': type, 'Cache-Control': 'private, no-store' }).send(buffer);
     } catch (error) {
         next(error);
     }
@@ -2146,6 +2175,7 @@ export async function bulkDeleteFoodItems(req, res, next) {
             foodIds,
             selectAll: selectAll === true,
             search,
+            category: req.body?.category,
         });
         res.status(200).json({
             success: true,

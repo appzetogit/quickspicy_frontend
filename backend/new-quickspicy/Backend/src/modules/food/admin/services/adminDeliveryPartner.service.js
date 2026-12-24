@@ -1,8 +1,9 @@
 import { panRegex, aadharRegex, drivingLicenseRegex } from '../../delivery/validators/delivery.validator.js';
 import { uploadImageBuffer } from '../../../../services/cloudinary.service.js';
+import { dutyPhotosOfSessions, removeRiderDutyPhotos } from '../../delivery/services/riderDutyPhoto.service.js';
 import { prisma } from '../../../../config/prisma.js';
 import { BRAND_IMAGE_URL } from '../../../../config/brand.js';
-import { isId, riderDisplayId } from '../../../../utils/helpers.js';
+import { isId, riderDisplayId, searchTerm } from '../../../../utils/helpers.js';
 import { NotFoundError, ValidationError } from '../../../../core/auth/errors.js';
 import { logger } from '../../../../utils/logger.js';
 import { notifyApplicationDecision } from './decisionNotify.js';
@@ -309,7 +310,7 @@ const serializePartner = (doc, stats = {}, sl = 0, cohort = null) => {
 };
 
 const searchWhere = (search) => {
-    const term = typeof search === 'string' ? search.trim() : '';
+    const term = searchTerm(search);
     if (!term) return {};
     const contains = { contains: term, mode: 'insensitive' };
     return {
@@ -494,6 +495,7 @@ export async function getDeliveryPartnerSessions(id, query = {}) {
     ]);
 
     const now = Date.now();
+    const photos = await dutyPhotosOfSessions(rows.map((row) => row.id));
     const sessions = rows.map((row) => ({
         id: row.id,
         wentOnlineAt: row.wentOnlineAt,
@@ -505,6 +507,8 @@ export async function getDeliveryPartnerSessions(id, query = {}) {
             row.durationMinutes ??
             Math.max(0, Math.round((now - new Date(row.wentOnlineAt).getTime()) / 60000)),
         closedBySystem: row.closedBySystem,
+        // The photo taken when going online, or null.
+        photo: photos.get(row.id) || null,
         onlineLocation: row.onlineLat != null ? { lat: row.onlineLat, lng: row.onlineLng } : null,
         offlineLocation: row.offlineLat != null ? { lat: row.offlineLat, lng: row.offlineLng } : null,
     }));
@@ -570,7 +574,7 @@ export async function getDeliveryJoinRequests(query = {}) {
     const where = { status: status === 'denied' ? 'rejected' : String(status) };
 
     const AND = [];
-    const search = typeof query.search === 'string' ? query.search.trim() : '';
+    const search = searchTerm(query.search);
     if (search) {
         const contains = { contains: search, mode: 'insensitive' };
         AND.push({ OR: [{ name: contains }, { phone: contains }] });
@@ -987,6 +991,7 @@ export async function deleteDeliveryPartnerPermanently(id) {
             prisma.foodRefreshToken.deleteMany({ where: { userId: partnerId } }),
             prisma.foodDeliveryPartnerSession.deleteMany({ where: { deliveryPartnerId: partnerId } }),
         ]);
+        await removeRiderDutyPhotos(partnerId);
         await deleteDeliveryPartnerAccount(partnerId);
     } catch (error) {
         if (error?.code === 'P2003') {

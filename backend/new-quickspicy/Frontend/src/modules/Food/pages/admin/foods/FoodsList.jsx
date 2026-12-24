@@ -40,8 +40,8 @@ const createFoodForm = () => ({
   foodType: "",
   isAvailable: true,
   preparationTime: "",
-  // The platform's cut on this dish. Empty means it simply follows the
-  // restaurant's rate, which is what most dishes do.
+  // The platform's cut on this dish, used only where the restaurant is
+  // billed per dish. Empty means no rate.
   commissionType: "percentage",
   commissionValue: "",
 })
@@ -91,6 +91,8 @@ export default function FoodsList() {
           // "all" is the absence of a filter, so the plain URL stays plain.
           if (!next || next === "all") params.delete("restaurantId")
           else params.set("restaurantId", String(next))
+          // Another restaurant may not have this category.
+          params.delete("category")
           // A different menu starts at its own first page.
           params.delete("page")
           return params
@@ -100,6 +102,17 @@ export default function FoodsList() {
     },
     [setMenuParams],
   )
+  // The category filter, kept in the URL like the restaurant.
+  const selectedCategory = menuParams.get("category") || ""
+  const setSelectedCategory = (next) =>
+    setMenuParams((prev) => {
+      const params = new URLSearchParams(prev)
+      if (next) params.set("category", next)
+      else params.delete("category")
+      return params
+    })
+  const [categoryNames, setCategoryNames] = useState([])
+
   const [foods, setFoods] = useState([])
   const [restaurantsForFilter, setRestaurantsForFilter] = useState([])
   const [loading, setLoading] = useState(true)
@@ -329,6 +342,7 @@ export default function FoodsList() {
 
       const params = { page: currentPage, limit: pageSize }
       if (selectedRestaurant !== "all") params.restaurantId = selectedRestaurant
+      if (selectedCategory) params.category = selectedCategory
       if (debouncedSearchQuery) params.search = debouncedSearchQuery
 
       const foodsRes = await adminAPI.getFoods(params)
@@ -385,11 +399,21 @@ export default function FoodsList() {
     } finally {
       setLoading(false)
     }
-  }, [currentPage, pageSize, selectedRestaurant, debouncedSearchQuery])
+  }, [currentPage, pageSize, selectedRestaurant, selectedCategory, debouncedSearchQuery])
 
   // Page 3 of one restaurant's menu is off the end of another's.
   useEffect(() => {
     setCurrentPage(1)
+  }, [selectedRestaurant, selectedCategory])
+
+  // The chosen restaurant's categories, or every restaurant's.
+  useEffect(() => {
+    let cancelled = false
+    adminAPI
+      .getFoodCategoryNames(selectedRestaurant !== "all" ? { restaurantId: selectedRestaurant } : {})
+      .then((res) => { if (!cancelled) setCategoryNames(res?.data?.data?.categories || []) })
+      .catch(() => { if (!cancelled) setCategoryNames([]) })
+    return () => { cancelled = true }
   }, [selectedRestaurant])
 
   useEffect(() => {
@@ -484,7 +508,7 @@ export default function FoodsList() {
   useEffect(() => {
     setSelectedFoodIds(new Set())
     setSelectAllForRestaurant(false)
-  }, [selectedRestaurant, debouncedSearchQuery])
+  }, [selectedRestaurant, selectedCategory, debouncedSearchQuery])
 
   useEffect(() => {
     if (!selectAllForRestaurant) return
@@ -905,6 +929,8 @@ export default function FoodsList() {
         selectAll: selectAllForRestaurant,
         foodIds: selectAllForRestaurant ? [] : Array.from(selectedFoodIds),
         search: selectAllForRestaurant ? debouncedSearchQuery : undefined,
+        // Without it "select all" would delete dishes outside the filter.
+        category: selectAllForRestaurant ? selectedCategory || undefined : undefined,
       })
       const deletedCount = response?.data?.data?.deletedCount ?? selectedDeleteCount
       toast.success(`Deleted ${deletedCount} food item(s)`)
@@ -983,7 +1009,7 @@ export default function FoodsList() {
               {isRestaurantSelected && selectedDeleteCount > 0 && (
                 <button
                   type="button"
-                  onClick={handleBulkDelete}
+                  data-admin-delete onClick={handleBulkDelete}
                   disabled={isBulkDeleting}
                   className="px-3 py-2 rounded-lg bg-red-600 text-white text-sm font-medium hover:bg-red-700 disabled:opacity-60 inline-flex items-center gap-2"
                 >
@@ -994,7 +1020,7 @@ export default function FoodsList() {
             </div>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             <div className="relative">
               <input
                 type="text"
@@ -1026,6 +1052,24 @@ export default function FoodsList() {
                 </option>
               ))}
             </select>
+
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              aria-label="Category"
+              className="px-3 py-2 w-full text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-400"
+            >
+              <option value="">All Categories</option>
+              {/* A category from the URL still shows while the list loads. */}
+              {selectedCategory && !categoryNames.some((c) => c.name === selectedCategory) && (
+                <option value={selectedCategory}>{selectedCategory}</option>
+              )}
+              {categoryNames.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name} ({c.count})
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </div>
@@ -1041,6 +1085,7 @@ export default function FoodsList() {
               className="font-semibold underline hover:text-blue-900"
             >
               Select all {totalFoods} items for this restaurant
+              {selectedCategory ? ` in ${selectedCategory}` : ""}
               {debouncedSearchQuery ? " matching your search" : ""}
             </button>
           </div>
@@ -1122,7 +1167,7 @@ export default function FoodsList() {
                   <td colSpan={isRestaurantSelected ? 9 : 8} className="px-6 py-20 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <p className="text-lg font-semibold text-slate-700 mb-1">No Data Found</p>
-                      <p className="text-sm text-slate-500">No food items match your search or restaurant filter</p>
+                      <p className="text-sm text-slate-500">No food items match your search or filters</p>
                     </div>
                   </td>
                 </tr>
@@ -1606,7 +1651,7 @@ export default function FoodsList() {
                     className="w-32 px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white"
                   >
                     <option value="percentage">Percent</option>
-                    <option value="amount">Amount</option>
+                    <option value="amount">₹ each sold</option>
                   </select>
                   <input
                     type="number"
@@ -1617,15 +1662,15 @@ export default function FoodsList() {
                     onChange={(e) =>
                       setFoodForm((prev) => ({ ...prev, commissionValue: e.target.value }))
                     }
-                    placeholder="Follows restaurant rate"
+                    placeholder="No rate"
                     className="flex-1 px-3 py-2.5 border border-slate-300 rounded-lg text-sm"
                   />
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
                   {/* Blank and zero are different answers: zero is a real rate
                       meaning the platform takes nothing on this dish. */}
-                  Leave blank to charge the restaurant&rsquo;s usual rate. Applies only
-                  where the restaurant is billed per dish.
+                  Used only where the restaurant is billed per dish, and needed there.
+                  Otherwise the restaurant&rsquo;s own rate applies.
                 </p>
               </div>
               {foodImages.length ? (

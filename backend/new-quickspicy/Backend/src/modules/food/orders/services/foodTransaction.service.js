@@ -1,66 +1,28 @@
 import { prisma } from '../../../../config/prisma.js';
 import { toFoodTransaction } from '../order.mapper.js';
 import { resolveDiscountSplitByCoupon } from '../../shared/discountSplit.util.js';
+import { offersOnOrder } from '../../shared/orderOffers.js';
 
-const RESTAURANT_COMMISSION_CACHE_MS = 60 * 1000;
-let restaurantCommissionRulesCache = null;
-let restaurantCommissionRulesLoadedAt = 0;
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-async function getActiveRestaurantCommissionRules() {
-  const now = Date.now();
-  if (
-    restaurantCommissionRulesCache &&
-    now - restaurantCommissionRulesLoadedAt < RESTAURANT_COMMISSION_CACHE_MS
-  ) {
-    return restaurantCommissionRulesCache;
-  }
-
-  const list = await prisma.foodRestaurantCommission.findMany({ where: { status: true } });
-  restaurantCommissionRulesCache = list || [];
-  restaurantCommissionRulesLoadedAt = now;
-  return restaurantCommissionRulesCache;
-}
-
-/**
- * How a restaurant is billed, cached briefly.
- *
- * Read on every order, changed rarely, and a stale value for up to a minute
- * only means one order bills the way it did a moment ago -- the same trade the
- * commission rule cache already makes.
- */
-const billingModeCache = new Map(); // restaurantId -> { mode, at }
-
+// Rates and the billing mode are read fresh for every order. They used to be
+// kept for a minute, so an order placed right after a rate was saved was still
+// charged the old one.
 async function getRestaurantBillingMode(restaurantId) {
-  const hit = billingModeCache.get(restaurantId);
-  if (hit && Date.now() - hit.at < RESTAURANT_COMMISSION_CACHE_MS) return hit.mode;
-
   const row = await prisma.foodRestaurant.findUnique({
     where: { id: restaurantId },
     select: { billingMode: true },
   });
-  const mode = row?.billingMode || 'commission_overall';
-  // Bounded: a deployment has tens of restaurants, not tens of thousands, but
-  // this never grows past the cache window either way.
-  if (billingModeCache.size > 2000) billingModeCache.clear();
-  billingModeCache.set(restaurantId, { mode, at: Date.now() });
-  return mode;
+  return row?.billingMode || 'commission_overall';
 }
 
 /** Per-dish rates for one restaurant, keyed by item id. */
-const itemRulesCache = new Map(); // restaurantId -> { map, at }
-
 async function getItemCommissionRules(restaurantId) {
-  const hit = itemRulesCache.get(restaurantId);
-  if (hit && Date.now() - hit.at < RESTAURANT_COMMISSION_CACHE_MS) return hit.map;
-
   const rows = await prisma.foodItemCommission.findMany({
     where: { restaurantId, status: true },
     select: { itemId: true, commissionType: true, commissionValue: true },
   });
-  const map = new Map(rows.map((r) => [String(r.itemId), r]));
-  if (itemRulesCache.size > 2000) itemRulesCache.clear();
-  itemRulesCache.set(restaurantId, { map, at: Date.now() });
-  return map;
+  return new Map(rows.map((r) => [String(r.itemId), r]));
 }
 
 export function computeRestaurantCommissionAmount(baseAmount, rule) {
@@ -90,25 +52,27 @@ export function computeRestaurantCommissionAmount(baseAmount, rule) {
 }
 
 /**
- * Dish-mode commission: every line at its own rate, the restaurant rate
- * standing in for dishes that have none.
+ * Dish-mode commission: every line at its own rate. A restaurant pays by its
+ * own rate or by dish rates, never both, so a dish without a rate earns nothing
+ * here; the Billing screen will not turn this mode on while one is missing.
+ *
+ * A percentage is of the whole line, add-ons included. A flat amount is for
+ * each one sold: Rs 10 on a dish ordered three times is Rs 30.
  *
  * Pure and exported so the arithmetic can be tested without a database --
  * getting this wrong bills a restaurant the wrong amount on every order, and
  * the rest of the function is lookups.
  */
-export function sumItemCommissions(lines, itemRules, fallbackRule, cap = Infinity) {
+export function sumItemCommissions(lines, itemRules, cap = Infinity) {
   let total = 0;
   for (const line of lines) {
-    const lineBase = (Number(line?.price) || 0) * (Number(line?.quantity) || 0);
-    const rule =
-      (itemRules && typeof itemRules.get === 'function'
-        ? itemRules.get(String(line?.itemId))
-        : null) || fallbackRule;
-    // No rate for this dish and no restaurant fallback: that line earns
-    // nothing rather than silently inheriting some other dish's rate.
+    const quantity = Number(line?.quantity) || 0;
+    const rule = itemRules?.get(String(line?.itemId));
     if (!rule) continue;
-    total += computeRestaurantCommissionAmount(lineBase, rule).commissionAmount;
+    // A flat amount is per unit; a percentage is rounded once, on the line.
+    total += rule.commissionType === 'amount'
+      ? computeRestaurantCommissionAmount(line?.price, rule).commissionAmount * quantity
+      : computeRestaurantCommissionAmount((Number(line?.price) || 0) * quantity, rule).commissionAmount;
   }
   total = Math.round(total * 100) / 100;
   // Never bill more commission than the order was worth.
@@ -127,10 +91,10 @@ function orderLines(orderDoc) {
   return rawLines(orderDoc)
     .map((line) => ({
       itemId: String(line?.itemId ?? line?.id ?? ''),
-      // The restaurant's own price for the line: commission is charged on
-      // what the restaurant charged, not on an admin price-rule markup.
-      // variantPrice wins where a variant was chosen, matching the line.
-      price: Number(line?.baseVariantPrice ?? line?.variantPrice ?? line?.price ?? 0) || 0,
+      // The restaurant's own price for one, with its variant and add-ons, and
+      // without an admin price-rule markup: the same money the overall rate is
+      // charged on. Lines from before price rules have no basePrice.
+      price: Number(line?.basePrice ?? line?.price ?? 0) || 0,
       quantity: Number(line?.quantity ?? 1) || 1,
     }))
     .filter((line) => line.itemId);
@@ -155,8 +119,7 @@ export function priceMarkupOf(orderDoc) {
  * Commission for one order, according to how the restaurant is billed.
  *
  * commission_overall  one rate against the subtotal
- * commission_dish     each line at its own rate, restaurant rate as the
- *                     fallback for dishes with none of their own
+ * commission_dish     each line at its own rate, never the restaurant's
  * subscription        nothing per order; the restaurant pays a monthly plan
  *
  * Everything downstream -- the order column, the transaction, the payout and
@@ -197,25 +160,18 @@ export async function getRestaurantCommissionSnapshot(orderDoc) {
     return { ...empty, billingMode };
   }
 
-  const rules = await getActiveRestaurantCommissionRules();
-  const rule = rules.find((r) => String(r.restaurantId) === restaurantId) || null;
-
   if (billingMode === 'commission_dish') {
-    const lines = orderLines(orderDoc);
-    // No lines means this was called with a pricing-only draft; the
-    // restaurant rate against the subtotal is the honest approximation, and
-    // createInitialTransaction recomputes from the saved order with its items.
-    if (lines.length > 0) {
-      const perItem = await getItemCommissionRules(restaurantId);
-      return {
-        commissionAmount: sumItemCommissions(lines, perItem, rule, baseAmount),
-        commissionType: 'per_item',
-        commissionValue: 0,
-        baseAmount,
-        billingMode,
-      };
-    }
+    const perItem = await getItemCommissionRules(restaurantId);
+    return {
+      commissionAmount: sumItemCommissions(orderLines(orderDoc), perItem, baseAmount),
+      commissionType: 'per_item',
+      commissionValue: 0,
+      baseAmount,
+      billingMode,
+    };
   }
+
+  const rule = await prisma.foodRestaurantCommission.findFirst({ where: { restaurantId, status: true } });
 
   if (!rule) return { ...empty, billingMode };
 
@@ -268,12 +224,18 @@ export async function createInitialTransaction(order) {
 
   // Discount attribution goes through the shared split util (single source of truth).
   const couponCode = order.couponCode;
-  if (discount > 0 && couponCode) {
-    const split = await resolveDiscountSplitByCoupon({ couponCode, discount });
-    adminDiscountShare = split.adminDiscountShare;
-    restaurantDiscountShare = split.restaurantDiscountShare;
-    discountAdminBearPercentage = split.adminBearPercentage;
-    discountRestaurantBearPercentage = split.restaurantBearPercentage;
+  // Each offer has its own split. A waived delivery fee is not in it: that fee
+  // was never charged, so it is already missing from the platform's income.
+  const appliedOffers = [];
+  for (const offer of offersOnOrder(order)) {
+    const split = await resolveDiscountSplitByCoupon({ couponCode: offer.code, discount: offer.discount });
+    appliedOffers.push({ ...offer, adminShare: split.adminDiscountShare, restaurantShare: split.restaurantDiscountShare });
+    adminDiscountShare = round2(adminDiscountShare + split.adminDiscountShare);
+    restaurantDiscountShare = round2(restaurantDiscountShare + split.restaurantDiscountShare);
+  }
+  if (discount > 0 && appliedOffers.length) {
+    discountAdminBearPercentage = round2((adminDiscountShare / discount) * 100);
+    discountRestaurantBearPercentage = round2(100 - discountAdminBearPercentage);
   }
   restaurantNet -= restaurantDiscountShare;
   platformNetProfit -= adminDiscountShare;
@@ -309,6 +271,7 @@ export async function createInitialTransaction(order) {
       restaurantCommission,
       discount,
       couponCode: couponCode ? String(couponCode).toUpperCase() : null,
+      appliedOffers: appliedOffers.length ? appliedOffers : undefined,
       total: totalCustomerPaid,
       currency: String(order.currency || 'INR'),
 

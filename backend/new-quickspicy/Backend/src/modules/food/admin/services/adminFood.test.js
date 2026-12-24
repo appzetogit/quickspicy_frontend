@@ -5,6 +5,7 @@ import { prisma } from '../../../../config/prisma.js';
 import { uniquePhone, uniqueTag } from '../../../../utils/testIds.js';
 import {
     getFoods,
+    getFoodCategoryNames,
     createFood,
     updateFood,
     deleteFood,
@@ -381,4 +382,35 @@ test('the in-stock switch flips availability alone and drops a timed resume', as
     await updateFood(foodId, { isAvailable: false });
     row = await prisma.foodItem.findUnique({ where: { id: foodId } });
     assert.equal(row.isAvailable, false);
+});
+
+test('the category filter matches by name, and "select all" deletes only inside it', async () => {
+    const restaurant = await makeRestaurant();
+    const tag = uniqueTag('Bir');
+    const dish = (name, categoryName) => prisma.foodItem.create({
+        data: { restaurantId: restaurant.id, name, price: 100, categoryName, approvalStatus: 'approved' },
+    });
+    await dish('One', tag);
+    await dish('Two', `${tag.toUpperCase()} `);
+    await dish('Soup', `${tag} Soups`);
+
+    const { categories } = await getFoodCategoryNames({ restaurantId: restaurant.id });
+    assert.equal(categories.length, 2);
+    assert.equal(categories.find((c) => c.name.toLowerCase() === tag.toLowerCase()).count, 2);
+
+    // Several restaurants: the categories of those, and no others.
+    const second = await makeRestaurant();
+    const third = await makeRestaurant();
+    await prisma.foodItem.create({ data: { restaurantId: second.id, name: 'Shake', price: 50, categoryName: `${tag} Shakes`, approvalStatus: 'approved' } });
+    await prisma.foodItem.create({ data: { restaurantId: third.id, name: 'Cake', price: 50, categoryName: `${tag} Cakes`, approvalStatus: 'approved' } });
+    const both = await getFoodCategoryNames({ restaurantIds: `${restaurant.id},${second.id}` });
+    assert.deepEqual(both.categories.map((c) => c.name.toLowerCase()), [tag, `${tag} Shakes`, `${tag} Soups`].map((n) => n.toLowerCase()));
+
+    const list = await getFoods({ restaurantId: restaurant.id, category: tag });
+    assert.equal(list.total, 2);
+
+    const gone = await bulkDeleteFoods({ restaurantId: restaurant.id, selectAll: true, category: tag });
+    assert.equal(gone.deletedCount, 2);
+    const left = await getFoods({ restaurantId: restaurant.id });
+    assert.deepEqual(left.foods.map((f) => f.name), ['Soup']);
 });

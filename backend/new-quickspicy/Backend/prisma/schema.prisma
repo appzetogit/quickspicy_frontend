@@ -274,6 +274,8 @@ enum StockOffMode {
 enum DiscountType {
   percentage
   flat_price @map("flat-price")
+  /// Waives the delivery fee; maxDiscount, when set, is the most it waives.
+  free_delivery
 }
 
 enum CustomerScope {
@@ -652,6 +654,7 @@ model FoodUser {
   payments      Payment[]
   refunds       Refund[]
   offerUsages   FoodOfferUsage[]
+  offerUnlocks  FoodOfferUnlock[]
   safetyReports FoodSafetyEmergencyReport[]
 
   @@index([referredById])
@@ -1105,6 +1108,7 @@ model FoodDeliveryPartner {
   bonusTransactions DeliveryBonusTransaction[]
   earningAddonRuns  FoodEarningAddonHistory[]
   sessions          FoodDeliveryPartnerSession[]
+  dutyPhotos        FoodRiderDutyPhoto[]
 
   @@index([referralCode])
   @@index([referredById])
@@ -1540,6 +1544,8 @@ model FoodOrder {
   restaurantCommission Decimal      @default(0) @db.Decimal(14, 2)
   discount             Decimal      @default(0) @db.Decimal(14, 2)
   couponCode           String?      @db.VarChar(64)
+  /// Each offer's part of the order, at most two; see shared/orderOffers.js.
+  appliedOffers        Json?
   total                Decimal      @db.Decimal(14, 2)
   currency             String       @default("INR") @db.VarChar(3)
   /// Straight-line restaurant ↔ customer km, used for fee calculation.
@@ -1685,6 +1691,7 @@ model FoodOrder {
   refundLegs        FoodOrderRefund[]
   transactions      Transaction[]
   foodTransaction   FoodTransaction?
+  offerUnlocks      FoodOfferUnlock[]
   chatMessages      FoodChatMessage[]
   chatConversations FoodChatConversation[]
   supportTickets    FoodSupportTicket[]
@@ -1825,6 +1832,8 @@ model FoodTransaction {
   restaurantCommission Decimal @default(0) @db.Decimal(14, 2)
   discount             Decimal @default(0) @db.Decimal(14, 2)
   couponCode           String? @db.VarChar(64)
+  /// As on the order, with who pays for each offer.
+  appliedOffers        Json?
   total                Decimal @default(0) @db.Decimal(14, 2)
 
   // ── payment state snapshot ──
@@ -1916,6 +1925,16 @@ model FoodSettings {
   /// How many accepted, unfinished orders one rider may carry at once (peak
   /// time batching). 1 = one trip at a time, the behaviour before this existed.
   maxActiveOrdersPerRider   Int       @default(1)
+  /// How many times one rider is asked for the same order before an admin gets it.
+  maxRequestsPerRider       Int       @default(3)
+  /// Pause before riders who said no are asked again. NULL = the accept window.
+  retryIntervalSeconds      Int?
+  /// How near a rider must be to tap "Reached restaurant" / "Reached customer".
+  restaurantArrivalMeters   Int       @default(50)
+  customerArrivalMeters     Int       @default(50)
+  /// The rider's daily photo when going online: off, optional or mandatory.
+  riderPhotoMode            String    @default("off") @db.VarChar(10)
+  riderPhotoKeepDays        Int       @default(90)
   updatedByRole             String?
   updatedByAdminId          String?   @db.VarChar(24)
   updatedAtBy               DateTime?
@@ -2525,6 +2544,15 @@ model FoodOffer {
   perUserLimit  Int?
   usedCount     Int      @default(0)
 
+  /// How many dishes in one order, and of the same dish, the coupon allows.
+  /// Null = no limit.
+  maxDiscountedQuantity Int?
+  maxQuantityPerDish    Int?
+  /// Which dishes it covers: these dishes, plus every dish in these categories
+  /// (matched by name, see categoryName.util.js). Both empty = every dish.
+  itemIds               String[] @default([])
+  categoryNames         String[] @default([])
+
   startDate           DateTime?
   endDate             DateTime?
   isFirstOrderOnly    Boolean   @default(false)
@@ -2538,6 +2566,20 @@ model FoodOffer {
   /// Only for customers who have never ordered from the restaurant the order
   /// is for. Different from isFirstOrderOnly, which is first order anywhere.
   newToRestaurantOnly Boolean   @default(false)
+  /// Cannot be used together with another offer.
+  isExclusive         Boolean   @default(false)
+
+  /// 1, 2 or 3: only for the customer's first, second or third order; see
+  /// orderStageOffers.service.js. Null = an ordinary coupon.
+  orderStage          Int?
+  /// Days an unlocked second/third-order offer works. Null = until endDate.
+  unlockValidDays     Int?
+  /// Whether a fully refunded order still counts towards the next offer.
+  countRefundedOrders Boolean   @default(false)
+  /// The push and popup when it unlocks; empty = the standard words.
+  unlockTitle         String?   @db.VarChar(120)
+  unlockMessage       String?   @db.VarChar(500)
+  unlockImage         String?   @db.VarChar(1000)
 
   status     OfferStatus @default(active)
   showInCart Boolean     @default(true)
@@ -2553,6 +2595,7 @@ model FoodOffer {
 
   restaurant FoodRestaurant?  @relation(fields: [restaurantId], references: [id])
   usages     FoodOfferUsage[]
+  unlocks    FoodOfferUnlock[]
 
   @@index([restaurantId, createdAt(sort: Desc)])
   @@index([discountType])
@@ -2560,7 +2603,32 @@ model FoodOffer {
   @@index([restaurantScope])
   @@index([status])
   @@index([createdByRole])
+  @@index([orderStage])
   @@map("food_offers")
+}
+
+/// A second- or third-order offer a customer has earned: one row each.
+model FoodOfferUnlock {
+  id String @id @default(dbgenerated("encode(gen_random_bytes(12), 'hex')")) @db.VarChar(24)
+
+  offerId    String    @db.VarChar(24)
+  userId     String    @db.VarChar(24)
+  stage      Int
+  /// The delivered order that unlocked it.
+  orderId    String?   @db.VarChar(24)
+  unlockedAt DateTime  @default(now())
+  expiresAt  DateTime?
+  notifiedAt DateTime?
+  seenAt     DateTime?
+
+  offer FoodOffer  @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  user  FoodUser   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order FoodOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([offerId, userId])
+  @@index([userId])
+  @@index([orderId])
+  @@map("food_offer_unlocks")
 }
 
 model FoodOfferUsage {
@@ -2989,12 +3057,35 @@ model FoodDeliveryPartnerSession {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  deliveryPartner FoodDeliveryPartner @relation(fields: [deliveryPartnerId], references: [id], onDelete: Cascade)
+  deliveryPartner FoodDeliveryPartner  @relation(fields: [deliveryPartnerId], references: [id], onDelete: Cascade)
+  photos          FoodRiderDutyPhoto[]
 
   @@index([deliveryPartnerId, wentOnlineAt(sort: Desc)])
   /// Finding the open session for a rider, and for the reaper sweep.
   @@index([deliveryPartnerId, wentOfflineAt])
   @@map("food_delivery_partner_sessions")
+}
+
+/// The live photo a rider takes when going online; see riderDutyPhoto.service.js.
+model FoodRiderDutyPhoto {
+  id String @id @default(dbgenerated("encode(gen_random_bytes(12), 'hex')")) @db.VarChar(24)
+
+  deliveryPartnerId String   @db.VarChar(24)
+  /// The shift it was taken for; null until the rider goes online.
+  sessionId         String?  @db.VarChar(24)
+  /// Path inside the private folder, never a public link.
+  file              String   @db.VarChar(200)
+  takenAt           DateTime @default(now())
+  lat               Float?
+  lng               Float?
+
+  deliveryPartner FoodDeliveryPartner         @relation(fields: [deliveryPartnerId], references: [id], onDelete: Cascade)
+  session         FoodDeliveryPartnerSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([deliveryPartnerId, takenAt(sort: Desc)])
+  @@index([sessionId])
+  @@index([takenAt])
+  @@map("food_rider_duty_photos")
 }
 
 model FoodDeliveryCashLimit {
@@ -3783,6 +3874,8 @@ model NotificationBroadcast {
   targetType BroadcastTargetType
   /// ponytail: id array, matching the Mongo access pattern.
   targetIds  String[]
+  /// The branch or city it was limited to, by name; '' = everyone.
+  branchLabel String @default("")
   /// [{ ownerType, ownerId, label, subLabel }] — display snapshot of the audience.
   targets    Json                @default("[]")
 

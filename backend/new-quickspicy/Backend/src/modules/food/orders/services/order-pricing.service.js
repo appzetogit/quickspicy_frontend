@@ -12,9 +12,14 @@ import { fetchDrivingRoute } from '../utils/googleMaps.js';
 import { attachOutletTimingsToRestaurants } from '../../restaurant/services/outletTimings.service.js';
 import { getRestaurantAvailabilityStatus } from '../../restaurant/helpers/restaurantAvailability.helper.js';
 import { resolveOrderCartItems } from '../helpers/order-cart-items.helper.js';
-import { checkOfferEligibility, computeOfferDiscount, isZoneRestricted } from '../../shared/offerRules.js';
+import {
+  checkOfferEligibility, computeDeliveryDiscount, computeOfferDiscount, describeDiscount, isFreeDelivery, normalizeDiscountType, couponItemLimit, couponPerDishLimit, coveredLines,
+  isDishRestricted, isZoneRestricted,
+} from '../../shared/offerRules.js';
 import { getTipSettings } from '../../admin/services/tip.service.js';
 import { assertItemQuantities, loadOrderLimits } from '../../shared/orderLimits.js';
+import { checkOrderStage } from '../../user/services/orderStageOffers.service.js';
+import { MAX_OFFERS_PER_ORDER, requestedCodes } from '../../shared/orderOffers.js';
 import { zoneChain, withMainZones, mainZoneIdOf } from '../../shared/zoneHierarchy.js';
 import { findZoneForPoint } from '../../shared/zone.service.js';
 
@@ -792,19 +797,26 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
     distanceKm,
     freeDeliveryAbove: restaurant.freeDeliveryAbove,
   });
-  const deliveryFee = round2(deliveryFeeResult.deliveryFee);
+  let deliveryFee = round2(deliveryFeeResult.deliveryFee);
   distanceKm = deliveryFeeResult.distanceKm ?? distanceKm;
 
   let discount = 0;
-  let appliedCoupon = null;
+  // What delivery costs before a free-delivery offer.
+  const fullDeliveryFee = deliveryFee;
+  const appliedCoupons = [];
+  const appliedOffers = [];
   // Why a code the customer typed did not apply, so the app can say "Add ₹40
   // more" instead of silently showing no discount.
-  let couponError = null;
-  const codeRaw = dto.couponCode
-    ? String(dto.couponCode).trim().toUpperCase()
-    : "";
+  // Each offer is judged on its own: one that fails leaves the other in place.
+  const couponErrors = [];
+  const codes = requestedCodes(dto);
+  const refuse = (couponCode, code, message) => couponErrors.push({ couponCode, code, message });
 
-  if (codeRaw) {
+  for (const codeRaw of codes) {
+    if (appliedOffers.length >= MAX_OFFERS_PER_ORDER) {
+      refuse(codeRaw, "too-many-offers", `At most ${MAX_OFFERS_PER_ORDER} offers can be used on one order`);
+      continue;
+    }
     const now = new Date();
     const offer = await prisma.foodOffer.findUnique({ where: { couponCode: codeRaw } });
     const signedIn = isId(userId);
@@ -833,8 +845,12 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
       ? (await prisma.foodZone.findUnique({ where: { id: String(couponZoneId) }, select: { cityId: true } }))?.cityId || null
       : null;
 
-    const verdict = checkOfferEligibility({
-      offer,
+    // An offer for the first, second or third order. Once unlocked it works
+    // until it expires, even if the campaign is switched off meanwhile.
+    const stage = await checkOrderStage(offer, userId, now);
+
+    let verdict = checkOfferEligibility({
+      offer: stage.ok && offer?.orderStage > 1 ? { ...offer, status: "active" } : offer,
       subtotal,
       restaurantId: dto.restaurantId,
       userId: signedIn ? String(userId) : null,
@@ -845,15 +861,44 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
       zoneId: couponZoneId,
       cityId: couponCityId,
       mainZoneId: couponZoneId ? await mainZoneIdOf(couponZoneId) : null,
+      lines: items,
     });
 
-    if (verdict.ok) {
-      discount = computeOfferDiscount(offer, subtotal);
-      appliedCoupon = { code: codeRaw, discount };
+    if (verdict.ok && !stage.ok) verdict = stage;
+    const other = appliedCoupons[0];
+    if (verdict.ok && other && (offer.isExclusive || other.exclusive)) {
+      const alone = offer.isExclusive ? codeRaw : other.code;
+      refuse(codeRaw, "not-combinable", `${alone} cannot be combined with another offer`);
+    } else if (verdict.ok && isFreeDelivery(offer) && deliveryFee <= 0) {
+      refuse(codeRaw, "delivery-already-free", "Delivery is already free on this order");
+    } else if (verdict.ok) {
+      const coveredTotal = isDishRestricted(offer)
+        ? round2(coveredLines(offer, items).reduce((sum, it) => sum + it.price * it.quantity, 0))
+        : subtotal;
+      // Two offers together never take off more than the food costs.
+      const off = Math.min(computeOfferDiscount(offer, coveredTotal), round2(subtotal - discount));
+      const deliveryOff = round2(computeDeliveryDiscount(offer, deliveryFee));
+      discount = round2(discount + off);
+      deliveryFee = round2(deliveryFee - deliveryOff);
+      const finite = (n) => (Number.isFinite(n) ? n : null);
+      appliedOffers.push({ code: codeRaw, type: normalizeDiscountType(offer.discountType), discount: off, deliveryDiscount: deliveryOff });
+      appliedCoupons.push({
+        code: codeRaw,
+        type: normalizeDiscountType(offer.discountType),
+        title: describeDiscount(offer),
+        discount: off,
+        deliveryDiscount: deliveryOff,
+        exclusive: offer.isExclusive === true,
+        maxItems: finite(couponItemLimit(offer)),
+        maxPerDish: finite(couponPerDishLimit(offer)),
+      });
     } else {
-      couponError = { code: verdict.code, message: verdict.message };
+      refuse(codeRaw, verdict.code, verdict.message);
     }
   }
+  // The single coupon older apps and reports read: the one off the food, if any.
+  const appliedCoupon = appliedCoupons.find((c) => c.discount > 0) || appliedCoupons[0] || null;
+  const couponError = couponErrors[0] ? { code: couponErrors[0].code, message: couponErrors[0].message } : null;
 
   // GST is charged on the post-discount item value (discount is already clamped to <= subtotal).
   // Rounded to paise, not whole rupees: 5% of ₹50 is ₹2.50, which used to bill as ₹3.
@@ -898,9 +943,16 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
     gstRate,
     deliveryFeeGstRate,
     currency: "INR",
-    couponCode: appliedCoupon?.code || codeRaw || null,
+    couponCode: appliedCoupon?.code || codes[0] || null,
     appliedCoupon,
     couponError,
+    // Every offer on the order, in the order asked for, and why others are not.
+    couponCodes: appliedCoupons.map((c) => c.code),
+    appliedCoupons,
+    couponErrors,
+    appliedOffers,
+    // Before free delivery; deliveryFee is what is charged.
+    fullDeliveryFee,
     distanceKm: Number.isFinite(distanceKm) ? Number(distanceKm.toFixed(2)) : null,
     roadDistanceKm: Number.isFinite(distanceKm) ? Number(distanceKm.toFixed(2)) : null,
     straightLineDistanceKm: Number.isFinite(straightLineKm)

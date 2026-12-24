@@ -1,5 +1,7 @@
 import { applyAppPricing } from '../../pricing/priceRules.service.js';
 import { logger } from '../../../../utils/logger.js';
+import { realOrdersOf, usableStageOffers } from '../../user/services/orderStageOffers.service.js';
+import { offerValue, offersOnOrder, usedAnyCode } from '../../shared/orderOffers.js';
 import { prisma } from '../../../../config/prisma.js';
 import { isId, restaurantDisplayId } from '../../../../utils/helpers.js';
 import { uploadImageBuffer } from '../../../../services/cloudinary.service.js';
@@ -237,7 +239,9 @@ const formatRestaurantOfferSummary = (offer) => {
     let summary = '';
     // Prisma's spelling is flat_price: compared with 'flat-price', a ₹75 coupon
     // was advertised on the card as "75% OFF".
-    if (normalizeDiscountType(discountType) === 'flat_price') {
+    if (normalizeDiscountType(discountType) === 'free_delivery') {
+        summary = 'Free delivery';
+    } else if (normalizeDiscountType(discountType) === 'flat_price') {
         summary = `Flat ₹${discountValue} OFF`;
     } else {
         summary = `${discountValue}% OFF`;
@@ -279,6 +283,8 @@ const attachPublicOffersToRestaurants = async (restaurants = []) => {
             customerScope: { not: 'specific' },
             AND: [
                 ...activeOfferFilter.AND,
+                // Second- and third-order offers are only for who unlocked them.
+                { OR: [{ orderStage: null }, { orderStage: 1 }] },
                 {
                     OR: [
                         { restaurantScope: 'all' },
@@ -2111,9 +2117,8 @@ export const listApprovedRestaurants = async (query = {}) => {
     const radiusKm = toFiniteNumber(query.radiusKm) ?? toFiniteNumber(query.maxDistance);
     const sortBy = parseSortBy(query.sortBy);
 
-    // By distance from the customer, never by zone: a zone (sent by the app or
-    // found from the point) used to hide restaurants a few km away across a
-    // zone line. Without a location there is nothing to measure from, and
+    // The customer's own zone, found from the point, never from what the app
+    // sends (see restaurantsInReach). Without a location there is no zone, and
     // listing every restaurant on the platform is not an answer.
     // ?includeOutOfRange=true (newer apps): restaurants of the customer's zone
     // that cannot deliver to them are listed too, after the ones that can, each
@@ -2354,6 +2359,14 @@ export const listPublicOffers = async (query = {}) => {
         filter.AND.push({ customerScope: { not: 'specific' } });
     }
 
+    // Order-stage offers: the first-order one until there is an order, the
+    // others once unlocked.
+    const unlockedOffers = await usableStageOffers(userId);
+    const hasOrdered = isId(userId) && (await prisma.foodOrder.count({ where: realOrdersOf(userId) })) > 0;
+    filter.AND.push({
+        OR: [{ orderStage: null }, ...(hasOrdered ? [] : [{ orderStage: 1 }]), { id: { in: [...unlockedOffers.keys()] } }],
+    });
+
     // A returning customer does not see first-order-only coupons.
     if (isId(userId)) {
         const orderCount = await prisma.foodOrder.count({ where: { userId: String(userId) } });
@@ -2447,7 +2460,8 @@ export const listPublicOffers = async (query = {}) => {
 
         const discountValue = Number(o.discountValue) || 0;
         const title =
-            o.discountType === 'percentage' ? `${discountValue}% OFF` : `Flat ₹${discountValue} OFF`;
+            o.discountType === 'percentage' ? `${discountValue}% OFF`
+                : o.discountType === 'free_delivery' ? 'Free Delivery' : `Flat ₹${discountValue} OFF`;
 
         return {
             id: o.id,
@@ -2460,6 +2474,8 @@ export const listPublicOffers = async (query = {}) => {
             perUserLimit: o.perUserLimit ?? null,
             customerScope: o.customerScope,
             isFirstOrderOnly: !!o.isFirstOrderOnly,
+            // True: cannot be used together with another offer.
+            isExclusive: !!o.isExclusive,
             // bank | free_delivery | new_user | top_brands | combo, or null.
             category: o.category || null,
             restaurantScope: o.restaurantScope,
@@ -2471,7 +2487,9 @@ export const listPublicOffers = async (query = {}) => {
             restaurantImage: restaurant?.profileImage || null,
             deliveryTime: restaurant?.estimatedDeliveryTime || null,
             restaurantRating: Number(restaurant?.rating) || 0,
-            endDate: o.endDate || null,
+            endDate: unlockedOffers.get(o.id) || o.endDate || null,
+            // 1, 2 or 3 for a first, second or third order offer, else null.
+            orderStage: o.orderStage ?? null,
             showInCart: o.showInCart !== false,
             minOrderValue: Number(o.minOrderValue) || 0,
             // "50% OFF up to ₹100" and ["on orders above ₹199", "Mon-Fri", ...],
@@ -2485,6 +2503,9 @@ export const listPublicOffers = async (query = {}) => {
             // Empty = everywhere; otherwise the zones/cities it works in.
             zoneIds: o.zoneIds || [],
             cityIds: o.cityIds || [],
+            // Both empty = every dish.
+            itemIds: o.itemIds || [],
+            categoryNames: o.categoryNames || [],
         };
     });
 
@@ -2627,16 +2648,13 @@ const offerResults = async (restaurantId, offers) => {
     if (!offers.length) return new Map();
     const codes = offers.map((o) => o.couponCode);
     const [orders, customers] = await Promise.all([
-        prisma.foodOrder.groupBy({
-            by: ['couponCode'],
+        prisma.foodOrder.findMany({
             where: {
                 restaurantId: String(restaurantId),
-                couponCode: { in: codes },
-                discount: { gt: 0 },
+                ...usedAnyCode(codes),
                 orderStatus: COUNTED_ORDER_STATUSES,
             },
-            _count: { _all: true },
-            _sum: { discount: true, subtotal: true },
+            select: { couponCode: true, discount: true, appliedOffers: true, subtotal: true },
         }),
         prisma.foodOfferUsage.groupBy({
             by: ['offerId'],
@@ -2644,15 +2662,24 @@ const offerResults = async (restaurantId, offers) => {
             _count: { _all: true },
         }),
     ]);
-    const byCode = new Map(orders.map((r) => [r.couponCode, r]));
+    const byCode = new Map();
+    for (const order of orders) {
+        for (const used of offersOnOrder(order)) {
+            const row = byCode.get(used.code) || { orders: 0, discount: 0, sales: 0 };
+            row.orders += 1;
+            row.discount += offerValue(used);
+            row.sales += Number(order.subtotal) || 0;
+            byCode.set(used.code, row);
+        }
+    }
     const customersByOffer = new Map(customers.map((r) => [r.offerId, r._count._all]));
     return new Map(offers.map((o) => {
         const row = byCode.get(o.couponCode);
         return [o.id, {
-            orders: row?._count?._all || 0,
+            orders: row?.orders || 0,
             customers: customersByOffer.get(o.id) || 0,
-            discountGiven: Math.round((Number(row?._sum?.discount) || 0) * 100) / 100,
-            sales: Math.round((Number(row?._sum?.subtotal) || 0) * 100) / 100,
+            discountGiven: Math.round((row?.discount || 0) * 100) / 100,
+            sales: Math.round((row?.sales || 0) * 100) / 100,
         }];
     }));
 };

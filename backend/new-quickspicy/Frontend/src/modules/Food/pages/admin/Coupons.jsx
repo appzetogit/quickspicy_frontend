@@ -1,12 +1,13 @@
 import usePagedRows from "@food/components/admin/usePagedRows"
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { Check, ChevronDown, Search, X } from "lucide-react"
-import { adminAPI } from "@food/api"
+import { adminAPI, uploadAPI } from "@food/api"
+import { resolveMediaUrl } from "@/shared/utils/mediaUrl"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
 
-function StyledSelect({ value, options, onChange, ariaLabel }) {
+function StyledSelect({ value, options, onChange, ariaLabel, disabled = false }) {
   const [isOpen, setIsOpen] = useState(false)
   const rootRef = useRef(null)
   const selectedOption = options.find((option) => option.value === value) || options[0]
@@ -32,6 +33,7 @@ function StyledSelect({ value, options, onChange, ariaLabel }) {
     <div ref={rootRef} className="relative">
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setIsOpen((open) => !open)}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
@@ -85,7 +87,7 @@ function StyledSelect({ value, options, onChange, ariaLabel }) {
  * over customers, and two copies of a dropdown with click-outside
  * handling and a search box is two places for it to drift.
  */
-function EntityMultiSelect({ options, value, onChange, error, noun = "restaurant", plural = `${noun}s` }) {
+function EntityMultiSelect({ options, value, onChange, error, noun = "restaurant", plural = `${noun}s`, emptyText }) {
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState("")
   const rootRef = useRef(null)
@@ -175,7 +177,7 @@ function EntityMultiSelect({ options, value, onChange, error, noun = "restaurant
                 </button>
               )
             }) : (
-              <p className="px-3 py-6 text-center text-sm text-slate-500">{`No ${plural} found`}</p>
+              <p className="px-3 py-6 text-center text-sm text-slate-500">{(!options.length && emptyText) || `No ${plural} found`}</p>
             )}
           </div>
         </div>
@@ -215,6 +217,14 @@ const COUPON_CATEGORIES = [
   { value: "combo", label: "Combo deals" },
 ]
 
+/** Blank quantities = no limit. */
+// First / second / third order offers.
+const NO_STAGE = { orderStage: "", unlockValidDays: "", countRefundedOrders: false, unlockTitle: "", unlockMessage: "", unlockImage: "" }
+const STAGE_LABEL = { 1: "First", 2: "Second", 3: "Third" }
+const STAGE_FIELD = "mt-1 w-full px-3 py-2.5 text-sm font-normal rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+
+const NO_DISH_LIMITS = { dishScope: "all", itemIds: [], categoryNames: [], maxDiscountedQuantity: "", maxQuantityPerDish: "" }
+
 export default function Coupons() {
   const [searchQuery, setSearchQuery] = useState("")
   const [offers, setOffers] = useState([])
@@ -252,12 +262,17 @@ export default function Coupons() {
     usageLimit: "",
     perUserLimit: "",
     isFirstOrderOnly: false,
+    isExclusive: false,
+    ...NO_STAGE,
     adminBearPercentage: "100",
     restaurantBearPercentage: "0",
     category: "",
     zoneIds: [],
     cityIds: [],
+    ...NO_DISH_LIMITS,
   })
+  const [categoryOptions, setCategoryOptions] = useState([])
+  const [dishOptions, setDishOptions] = useState([])
   // Zones and cities for the "where it works" pickers. Empty = everywhere.
   const [zoneOptions, setZoneOptions] = useState([])
   const [cityOptions, setCityOptions] = useState([])
@@ -297,7 +312,7 @@ export default function Coupons() {
   useEffect(() => {
     const fetchRestaurants = async () => {
       try {
-        const response = await adminAPI.getRestaurants({ page: 1, limit: 200 })
+        const response = await adminAPI.getRestaurants({ page: 1, limit: 1000 })
         if (response?.data?.success) {
           const list = response?.data?.data?.restaurants || []
           // Backend returns `restaurantName`; normalize to `name` for this dropdown without affecting other pages.
@@ -364,6 +379,51 @@ export default function Coupons() {
       .catch((err) => debugError("Error fetching cities:", err))
   }, [])
 
+  // Every category, or only those on the chosen restaurants' menus.
+  const categoryRestaurantKey = formData.restaurantScope === "selected" ? formData.restaurantIds.join(",") : "all"
+  useEffect(() => {
+    if (!categoryRestaurantKey) {
+      setCategoryOptions([])
+      setFormData((prev) => (prev.categoryNames.length ? { ...prev, categoryNames: [] } : prev))
+      return
+    }
+    let cancelled = false
+    adminAPI.getFoodCategoryNames(categoryRestaurantKey === "all" ? {} : { restaurantIds: categoryRestaurantKey })
+      .then((res) => {
+        if (cancelled) return
+        const names = (res?.data?.data?.categories || []).map((c) => c.name)
+        setCategoryOptions(names.map((name) => ({ _id: name, name })))
+        if (categoryRestaurantKey === "all") return
+        // A category goes with its restaurants. Names match whatever the case, as on the server.
+        const keyOf = (name) => String(name).trim().replace(/\s+/g, " ").toLowerCase()
+        const byKey = new Map(names.map((name) => [keyOf(name), name]))
+        setFormData((prev) => ({
+          ...prev,
+          categoryNames: [...new Set(prev.categoryNames.map((name) => byKey.get(keyOf(name))).filter(Boolean))],
+        }))
+      })
+      .catch((err) => debugError("Error fetching categories:", err))
+    return () => { cancelled = true }
+  }, [categoryRestaurantKey])
+
+  // The chosen restaurants' dishes, for "Chosen dishes".
+  const dishRestaurantKey = formData.dishScope === "items" ? formData.restaurantIds.join(",") : ""
+  useEffect(() => {
+    let cancelled = false
+    const ids = dishRestaurantKey ? dishRestaurantKey.split(",") : []
+    Promise.all(ids.map((restaurantId) => adminAPI.getFoods({ restaurantId, limit: 1000 })))
+      .then((all) => {
+        if (cancelled) return
+        setDishOptions(all.flatMap((res) => res?.data?.data?.foods || []).map((f) => ({
+          _id: String(f.id || f._id),
+          name: ids.length > 1 ? `${f.name} · ${f.restaurantName || ""}` : f.name,
+          restaurantId: String(f.restaurantId || ""),
+        })))
+      })
+      .catch((err) => debugError("Error fetching dishes:", err))
+    return () => { cancelled = true }
+  }, [dishRestaurantKey])
+
   const todayYMD = () => {
     const d = new Date()
     const m = String(d.getMonth() + 1).padStart(2, "0")
@@ -375,11 +435,13 @@ export default function Coupons() {
     const e = {}
     const f = draft || formData
     const pct = f.discountType === "percentage"
-    const value = Number(f.discountValue)
+    const freeDelivery = f.discountType === "free_delivery"
+    const value = freeDelivery ? 0 : Number(f.discountValue)
     if (!String(f.couponCode || "").trim()) e.couponCode = "Coupon code is required"
-    if (!Number.isFinite(value) || value <= 0) e.discountValue = "Discount must be greater than 0"
-    if (pct && (f.maxDiscount === "" || f.maxDiscount === null || f.maxDiscount === undefined)) {
-      e.maxDiscount = "Max discount is required for percentage coupons"
+    else if (!/^[A-Z0-9]{3,20}$/i.test(String(f.couponCode).trim())) e.couponCode = "Use 3-20 letters or numbers, no spaces or symbols like %"
+    if (!freeDelivery && (!Number.isFinite(value) || value <= 0)) e.discountValue = "Discount must be greater than 0"
+    if ((pct || freeDelivery) && f.maxDiscount !== "" && !(Number(f.maxDiscount) > 0)) {
+      e.maxDiscount = "Enter more than 0, or leave empty for no limit"
     }
     if (f.minOrderValue !== "" && Number(f.minOrderValue) < 0) e.minOrderValue = "Min order cannot be negative"
     if (f.usageLimit !== "" && Number(f.usageLimit) < 1) e.usageLimit = "Usage limit must be at least 1"
@@ -394,6 +456,12 @@ export default function Coupons() {
     }
     if (f.restaurantScope === "selected" && (!Array.isArray(f.restaurantIds) || f.restaurantIds.length === 0)) {
       e.restaurantIds = "Select at least one restaurant"
+    }
+    if (f.dishScope === "items" && f.restaurantScope !== "selected") e.itemIds = "Set Restaurant Scope to Selected Restaurants first"
+    else if (f.dishScope === "items" && !f.itemIds.length) e.itemIds = "Choose at least one dish"
+    if (f.dishScope === "categories" && !f.categoryNames.length) e.categoryNames = "Choose at least one category"
+    for (const key of ["maxDiscountedQuantity", "maxQuantityPerDish"]) {
+      if (f[key] !== "" && !(Number.isInteger(Number(f[key])) && Number(f[key]) >= 1)) e[key] = "Enter a whole number of at least 1"
     }
     // A specific-customer coupon with nobody chosen is a code that can
     // never be redeemed and nothing on screen would explain why.
@@ -414,16 +482,41 @@ export default function Coupons() {
     return { valid: Object.keys(e).length === 0, e }
   }
 
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const uploadStageImage = async (file) => {
+    if (!file) return
+    setUploadingImage(true)
+    try {
+      const res = await uploadAPI.uploadMedia(file, { folder: "food/offers" })
+      const url = res?.data?.data?.url || res?.data?.url
+      if (!url) throw new Error("No picture link came back")
+      setFormData((prev) => ({ ...prev, unlockImage: url }))
+    } catch (err) {
+      setSubmitError(err?.response?.data?.message || "The picture could not be uploaded")
+    } finally {
+      setUploadingImage(false)
+    }
+  }
+
   const handleFormChange = (field, rawValue) => {
     let value = rawValue
     if (field === "couponCode") {
       value = String(value || "").toUpperCase()
     }
+    if (field === "orderStage" && value) {
+      // The stage decides who may use it, once each.
+      setFormData((prev) => ({ ...prev, orderStage: value, customerScope: "all", customerIds: [], perUserLimit: "1" }))
+      return
+    }
     if (field === "discountType") {
       // When switching to flat-price, clear and disable maxDiscount
-      if (value === "flat-price") {
+      if (value !== "percentage") {
         setFormData((prev) => {
           const next = { ...prev, discountType: value, maxDiscount: "" }
+          if (value === "free_delivery") {
+            // The delivery fee is Quick Spicy's, so the admin bears all of it.
+            Object.assign(next, { discountValue: "", adminBearPercentage: "100", restaurantBearPercentage: "0", category: prev.category || "free_delivery" })
+          }
           validateForm(next)
           return next
         })
@@ -434,7 +527,7 @@ export default function Coupons() {
     }
     if (field === "restaurantScope" && value === "all") {
       setFormData((prev) => {
-        const next = { ...prev, restaurantScope: value, restaurantIds: [] }
+        const next = { ...prev, restaurantScope: value, restaurantIds: [], itemIds: [] }
         validateForm(next)
         return next
       })
@@ -457,6 +550,10 @@ export default function Coupons() {
       return
     }
     const next = { ...formData, [field]: value }
+    // A dish goes with its restaurant.
+    if (field === "restaurantIds") {
+      next.itemIds = next.itemIds.filter((id) => value.includes(dishOptions.find((d) => d._id === id)?.restaurantId))
+    }
     // Date constraints
     if (field === "startDate" && next.endDate) {
       // Ensure startDate <= endDate
@@ -504,11 +601,14 @@ export default function Coupons() {
       usageLimit: "",
       perUserLimit: "",
       isFirstOrderOnly: false,
+      isExclusive: false,
+      ...NO_STAGE,
       adminBearPercentage: "100",
       restaurantBearPercentage: "0",
       category: "",
       zoneIds: [],
       cityIds: [],
+      ...NO_DISH_LIMITS,
     })
   }
 
@@ -527,8 +627,9 @@ export default function Coupons() {
       return
     }
 
-    const parsedDiscountValue = Number(formData.discountValue)
-    if (!Number.isFinite(parsedDiscountValue) || parsedDiscountValue <= 0) {
+    const freeDelivery = formData.discountType === "free_delivery"
+    const parsedDiscountValue = freeDelivery ? 0 : Number(formData.discountValue)
+    if (!freeDelivery && (!Number.isFinite(parsedDiscountValue) || parsedDiscountValue <= 0)) {
       setSubmitError("Discount value must be greater than 0")
       return
     }
@@ -560,16 +661,27 @@ export default function Coupons() {
         activeFromTime: formData.activeFromTime || undefined,
         activeToTime: formData.activeToTime || undefined,
         minOrderValue: formData.minOrderValue !== "" ? Number(formData.minOrderValue) : undefined,
-        maxDiscount: formData.discountType === "percentage" && formData.maxDiscount !== "" ? Number(formData.maxDiscount) : undefined,
+        maxDiscount: formData.discountType !== "flat-price" && formData.maxDiscount !== "" ? Number(formData.maxDiscount) : undefined,
         usageLimit: formData.usageLimit !== "" ? Number(formData.usageLimit) : undefined,
         perUserLimit: formData.perUserLimit !== "" ? Number(formData.perUserLimit) : undefined,
         // "First-time Users" scope is the single first-order switch; the flag mirrors it.
         isFirstOrderOnly: formData.customerScope === "first-time",
+        isExclusive: formData.isExclusive,
+        orderStage: formData.orderStage ? Number(formData.orderStage) : null,
+        unlockValidDays: formData.unlockValidDays !== "" ? Number(formData.unlockValidDays) : null,
+        countRefundedOrders: formData.countRefundedOrders,
+        unlockTitle: formData.unlockTitle,
+        unlockMessage: formData.unlockMessage,
+        unlockImage: formData.unlockImage,
         adminBearPercentage: Number(formData.adminBearPercentage),
         restaurantBearPercentage: Number(formData.restaurantBearPercentage),
         category: formData.category || null,
         zoneIds: Array.isArray(formData.zoneIds) ? formData.zoneIds : [],
         cityIds: Array.isArray(formData.cityIds) ? formData.cityIds : [],
+        maxDiscountedQuantity: formData.maxDiscountedQuantity !== "" ? Number(formData.maxDiscountedQuantity) : null,
+        maxQuantityPerDish: formData.maxQuantityPerDish !== "" ? Number(formData.maxQuantityPerDish) : null,
+        itemIds: formData.dishScope === "items" ? formData.itemIds : [],
+        categoryNames: formData.dishScope === "categories" ? formData.categoryNames : [],
       }
       if (editingOfferId) {
         await adminAPI.updateAdminOffer(editingOfferId, payload)
@@ -615,8 +727,8 @@ export default function Coupons() {
     const flat = offer.discountType === "flat-price"
     setFormData({
       couponCode: offer.couponCode || "",
-      discountType: flat ? "flat-price" : "percentage",
-      discountValue: String(offer.discountValue ?? (flat ? offer.originalPrice : offer.discountPercentage) ?? ""),
+      discountType: flat || offer.discountType === "free_delivery" ? offer.discountType : "percentage",
+      discountValue: offer.discountType === "free_delivery" ? "" : String(offer.discountValue ?? (flat ? offer.originalPrice : offer.discountPercentage) ?? ""),
       // Older coupons may carry only the isFirstOrderOnly tick; show them as first-time scope.
       customerScope: (offer.isFirstOrderOnly && (offer.customerScope || "all") === "all")
         ? "first-time"
@@ -636,11 +748,23 @@ export default function Coupons() {
       usageLimit: offer.usageLimit != null ? String(offer.usageLimit) : "",
       perUserLimit: offer.perUserLimit != null ? String(offer.perUserLimit) : "",
       isFirstOrderOnly: Boolean(offer.isFirstOrderOnly),
+      isExclusive: Boolean(offer.isExclusive),
+      orderStage: offer.orderStage ? String(offer.orderStage) : "",
+      unlockValidDays: offer.unlockValidDays != null ? String(offer.unlockValidDays) : "",
+      countRefundedOrders: Boolean(offer.countRefundedOrders),
+      unlockTitle: offer.unlockTitle || "",
+      unlockMessage: offer.unlockMessage || "",
+      unlockImage: offer.unlockImage || "",
       adminBearPercentage: String(offer.adminBearPercentage ?? 100),
       restaurantBearPercentage: String(offer.restaurantBearPercentage ?? 0),
       category: offer.category || "",
       zoneIds: Array.isArray(offer.zoneIds) ? offer.zoneIds : [],
       cityIds: Array.isArray(offer.cityIds) ? offer.cityIds : [],
+      dishScope: offer.itemIds?.length ? "items" : offer.categoryNames?.length ? "categories" : "all",
+      itemIds: offer.itemIds || [],
+      categoryNames: offer.categoryNames || [],
+      maxDiscountedQuantity: offer.maxDiscountedQuantity != null ? String(offer.maxDiscountedQuantity) : "",
+      maxQuantityPerDish: offer.maxQuantityPerDish != null ? String(offer.maxQuantityPerDish) : "",
     })
     setErrors({})
     setSubmitError("")
@@ -764,6 +888,7 @@ export default function Coupons() {
                     options={[
                       { value: "percentage", label: "Percentage" },
                       { value: "flat-price", label: "Flat Amount" },
+                      { value: "free_delivery", label: "Free Delivery" },
                     ]}
                   />
                 </div>
@@ -778,7 +903,8 @@ export default function Coupons() {
                     step="0.01"
                     value={formData.discountValue}
                     onChange={(e) => handleFormChange("discountValue", e.target.value)}
-                    placeholder={formData.discountType === "percentage" ? "e.g. 20" : "e.g. 100"}
+                    disabled={formData.discountType === "free_delivery"}
+                    placeholder={formData.discountType === "free_delivery" ? "Delivery fee is waived" : formData.discountType === "percentage" ? "e.g. 20" : "e.g. 100"}
                     className={`w-full px-3 py-2.5 text-sm rounded-lg border ${errors.discountValue ? "border-red-500" : "border-slate-300"} bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500`}
                   />
                   {errors.discountValue && <p className="mt-1 text-xs text-red-600">{errors.discountValue}</p>}
@@ -788,6 +914,7 @@ export default function Coupons() {
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Customer Scope</label>
                   <StyledSelect
                     value={formData.customerScope}
+                    disabled={Boolean(formData.orderStage)}
                     onChange={(value) => handleFormChange("customerScope", value)}
                     ariaLabel="Customer scope"
                     options={[
@@ -871,18 +998,18 @@ export default function Coupons() {
               </div>
 
                 <div title={formData.discountType === "flat-price" ? "Max discount is not applicable for flat coupons" : ""}>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Max Discount (₹, optional)</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">{formData.discountType === "free_delivery" ? "Waive at most (₹, optional)" : "Max Discount (₹, optional)"}</label>
                 <input
                   type="number"
                   min="0"
                   step="1"
                     value={formData.maxDiscount}
                     onChange={(e) => handleFormChange("maxDiscount", e.target.value)}
-                  placeholder="e.g. 100"
+                  placeholder="No limit if left empty"
                     disabled={formData.discountType === "flat-price"}
                     className={`w-full px-3 py-2.5 text-sm rounded-lg border ${errors.maxDiscount ? "border-red-500" : "border-slate-300"} bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500`}
                 />
-                  {formData.discountType === "percentage" && errors.maxDiscount && <p className="mt-1 text-xs text-red-600">{errors.maxDiscount}</p>}
+                  {errors.maxDiscount && <p className="mt-1 text-xs text-red-600">{errors.maxDiscount}</p>}
               </div>
 
               <div>
@@ -944,6 +1071,73 @@ export default function Coupons() {
               </div>
 
               <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">For which order</label>
+                <StyledSelect
+                  value={formData.orderStage}
+                  onChange={(value) => handleFormChange("orderStage", value)}
+                  ariaLabel="For which order"
+                  options={[
+                    { value: "", label: "Any order" },
+                    { value: "1", label: "First order" },
+                    { value: "2", label: "Second order (after 1st is delivered)" },
+                    { value: "3", label: "Third order (after 2nd is delivered)" },
+                  ]}
+                />
+                {formData.orderStage && <p className="mt-1 text-xs text-slate-500">Each customer gets it once, on that order only.</p>}
+              </div>
+
+              {Number(formData.orderStage) > 1 && (
+                <div className="md:col-span-2 lg:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <label className="text-xs font-semibold text-slate-600">
+                    Valid for (days after it unlocks)
+                    <input type="number" min="1" max="365" value={formData.unlockValidDays} onChange={(e) => handleFormChange("unlockValidDays", e.target.value)} placeholder="Until the coupon's end date" className={STAGE_FIELD} />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    If the order before was fully refunded
+                    <select value={formData.countRefundedOrders ? "yes" : "no"} onChange={(e) => handleFormChange("countRefundedOrders", e.target.value === "yes")} className={STAGE_FIELD}>
+                      <option value="no">No offer</option>
+                      <option value="yes">Still give the offer</option>
+                    </select>
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Notification title (optional)
+                    <input type="text" maxLength={120} value={formData.unlockTitle} onChange={(e) => handleFormChange("unlockTitle", e.target.value)} placeholder={formData.orderStage === "3" ? "Your Third Order Reward!" : "Your Next Order Reward!"} className={STAGE_FIELD} />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Notification message (optional)
+                    <textarea rows={2} maxLength={500} value={formData.unlockMessage} onChange={(e) => handleFormChange("unlockMessage", e.target.value)} placeholder="Empty = the standard message with the discount and code" className={STAGE_FIELD} />
+                  </label>
+                  <div className="text-xs font-semibold text-slate-600">
+                    Popup picture (optional)
+                    <div className="mt-1 flex items-center gap-3">
+                      <input type="file" accept="image/*" aria-label="Popup picture" disabled={uploadingImage} onChange={(e) => uploadStageImage(e.target.files?.[0])} className="text-xs" />
+                      {uploadingImage && <span>Uploading...</span>}
+                    </div>
+                    {formData.unlockImage && (
+                      <div className="mt-2 flex items-end gap-2">
+                        <img src={resolveMediaUrl(formData.unlockImage)} alt="Popup" className="h-20 rounded border border-slate-200" />
+                        <button type="button" onClick={() => handleFormChange("unlockImage", "")} className="text-red-600">Take off</button>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 md:col-span-2">The customer gets one push when the order before is delivered. Switching the coupon off stops new customers from getting it; those who already have it can use it until it expires.</p>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Use with other offers</label>
+                <StyledSelect
+                  value={formData.isExclusive ? "alone" : "combine"}
+                  onChange={(value) => handleFormChange("isExclusive", value === "alone")}
+                  ariaLabel="Use with other offers"
+                  options={[
+                    { value: "combine", label: "Can be combined (2 per order)" },
+                    { value: "alone", label: "Only on its own" },
+                  ]}
+                />
+              </div>
+
+              <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Category</label>
                 <select
                   value={formData.category}
@@ -996,6 +1190,75 @@ export default function Coupons() {
                     {errors.restaurantIds && <p className="mt-1 text-xs text-red-600">{errors.restaurantIds}</p>}
                   </div>
                 )}
+
+                <div className="md:col-span-2 lg:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Applies To</label>
+                    <StyledSelect
+                      value={formData.dishScope}
+                      onChange={(value) => handleFormChange("dishScope", value)}
+                      ariaLabel="Applies to"
+                      options={[
+                        { value: "all", label: "All Dishes" },
+                        { value: "categories", label: "Chosen Categories" },
+                        { value: "items", label: "Chosen Dishes" },
+                      ]}
+                    />
+                  </div>
+                  {[
+                    ["maxDiscountedQuantity", "Max Items Per Order", "No limit if left empty"],
+                    ["maxQuantityPerDish", "Max Of The Same Dish", "No limit if left empty"],
+                  ].map(([key, label, placeholder]) => (
+                    <div key={key}>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">{label}</label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={formData[key]}
+                        onChange={(e) => handleFormChange(key, e.target.value)}
+                        placeholder={placeholder}
+                        aria-label={label}
+                        className={`w-full px-3 py-2.5 text-sm rounded-lg border ${errors[key] ? "border-red-500" : "border-slate-300"} bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500`}
+                      />
+                      {errors[key] && <p className="mt-1 text-xs text-red-600">{errors[key]}</p>}
+                    </div>
+                  ))}
+                  <p className="md:col-span-3 -mt-1 text-xs text-slate-500">
+                    Over a limit you set, the coupon is refused and the customer is told why. Only the
+                    dishes it applies to are counted and discounted.
+                  </p>
+                  {formData.dishScope === "categories" && (
+                    <div className="md:col-span-3">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Select Categories</label>
+                      <EntityMultiSelect
+                        options={categoryOptions}
+                        noun="category"
+                        plural="categories"
+                        emptyText={formData.restaurantScope === "selected" && !formData.restaurantIds.length ? "Choose the restaurants first" : undefined}
+                        value={formData.categoryNames}
+                        onChange={(categoryNames) => handleFormChange("categoryNames", categoryNames)}
+                        error={errors.categoryNames}
+                      />
+                      {errors.categoryNames && <p className="mt-1 text-xs text-red-600">{errors.categoryNames}</p>}
+                    </div>
+                  )}
+                  {formData.dishScope === "items" && (
+                    <div className="md:col-span-3">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Select Dishes</label>
+                      <EntityMultiSelect
+                        options={dishOptions}
+                        noun="dish"
+                        plural="dishes"
+                        emptyText={!formData.restaurantIds.length ? "Choose the restaurants first" : undefined}
+                        value={formData.itemIds}
+                        onChange={(itemIds) => handleFormChange("itemIds", itemIds)}
+                        error={errors.itemIds}
+                      />
+                      {errors.itemIds && <p className="mt-1 text-xs text-red-600">{errors.itemIds}</p>}
+                    </div>
+                  )}
+                </div>
 
                 {formData.customerScope === "specific" && (
                   <div className="md:col-span-2 lg:col-span-3">
@@ -1146,12 +1409,15 @@ export default function Coupons() {
                             ? "bg-purple-100 text-purple-700"
                             : "bg-slate-100 text-slate-700"
                         }`}>
-                          {offer.customerGroup === "new" ? "First-time Users" : "All Users"}
+                          {offer.orderStage ? `${STAGE_LABEL[offer.orderStage]} order` : offer.customerGroup === "new" ? "First-time Users" : "All Users"}
                         </span>
+                        {offer.orderStage > 1 && <p className="mt-1 text-xs text-slate-500">Unlocked by {offer.unlockedCount} {offer.unlockedCount === 1 ? "customer" : "customers"}</p>}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className="text-sm text-slate-700 whitespace-nowrap">
-                          {offer.discountType === 'flat-price'
+                          {offer.discountType === 'free_delivery'
+                            ? `Free delivery${Number(offer.maxDiscount) ? ` (up to \u20B9${Number(offer.maxDiscount)})` : ""}`
+                            : offer.discountType === 'flat-price'
                             ? `\u20B9${offer.originalPrice - offer.discountedPrice} OFF`
                             : `${offer.discountPercentage}% OFF${Number(offer.maxDiscount) ? ` (up to \u20B9${Number(offer.maxDiscount)})` : ""}`}
                         </span>
@@ -1251,7 +1517,7 @@ export default function Coupons() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteOffer(offer.offerId)}
+                          data-admin-delete onClick={() => handleDeleteOffer(offer.offerId)}
                           disabled={!!deletingOffer[offer.offerId]}
                           className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-60"
                         >

@@ -8,7 +8,11 @@
  * are mapped to Ionicons.
  */
 import React from 'react';
-import { MaterialIcons, MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
+// One import per set: the package's index pulls in all nineteen icon fonts
+// (about 4 MB), and only these three are used.
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { StyleProp, TextStyle } from 'react-native';
 
 export interface IconProps {

@@ -47,6 +47,7 @@ import { VoiceSearchDialog } from '../../search/widgets/voice_search_dialog';
 import { restaurantMenuProvider } from '../viewmodels/restaurant_detail_viewmodel';
 import { FoodDetailSheet } from '../widgets/food_detail_sheet';
 import { OfferUnlockStrip } from '../widgets/offer_unlock_strip';
+import { offerHeadline, restaurantOffersProvider } from '../../offers/viewmodels/offers_viewmodel';
 import { ReviewsSheet } from '../widgets/reviews_sheet';
 import { RestaurantInfoScreen } from './restaurant_info_screen';
 import { Deliverability } from '../../../core/state/deliverability';
@@ -131,6 +132,7 @@ function _exists(container: ProviderContainer, p: unknown): boolean {
 
 /** Stand-in watched when there is no restaurant id (nothing is fetched). */
 const _noMenuProvider = FutureProvider<FoodModel[]>(() => []);
+const _noOffersProvider = FutureProvider<Record<string, any>[]>(() => []);
 
 /** Curves.easeInOutCubic */
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -412,6 +414,22 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
   // RN: hooks can't be conditional, so without an id an always-empty menu is watched.
   const menuAsync = useWatch(hasId ? restaurantMenuProvider(id!) : _noMenuProvider);
   const loadedMenu: FoodModel[] = hasId ? (menuAsync.value ?? []) : [];
+  // Coupons limited to some dishes (by dish or by menu section) are named on
+  // those dishes' cards, e.g. "50% OFF · use BIRYANI50".
+  const offersAsync = useWatch(hasId ? restaurantOffersProvider(id!) : _noOffersProvider);
+  const dishCoupon = (f: FoodModel): string => {
+    // Same key the server uses: trimmed, single spaces, lower case.
+    const key = (c: unknown) => String(c ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const section = key(f.categoryName);
+    for (const o of offersAsync.value ?? []) {
+      const ids: string[] = (o['itemIds'] ?? []).map(String);
+      const sections: string[] = (o['categoryNames'] ?? []).map(key);
+      if (ids.includes(f.id) || (section.length > 0 && sections.includes(section))) {
+        return `${offerHeadline(o)} · use ${o['couponCode']}`;
+      }
+    }
+    return '';
+  };
   const vegKitchen = _restaurant?.isPureVeg === true || (loadedMenu.length > 0 && loadedMenu.every((f) => f.isVeg));
   const favState = useWatch(favoritesViewModelProvider).value;
   const homeCategories = useWatch(homeViewModelProvider.select((s) => s.categories));
@@ -918,6 +936,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
     price,
     oldPrice,
     discount,
+    coupon = '',
     isVeg,
     isEgg = false,
     isBestseller,
@@ -932,6 +951,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
     price: string;
     oldPrice: string;
     discount: string;
+    coupon?: string;
     isVeg: boolean;
     isEgg?: boolean;
     isBestseller: boolean;
@@ -1038,6 +1058,26 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
                 <Text style={{ fontSize: 12, fontWeight: '800', color: palette.fg(AppColors.primary) }}>{discount}</Text>
               </>
             )}
+            {coupon.length > 0 && (
+              <>
+                <View style={{ height: 6 }} />
+                <View
+                  style={{
+                    alignSelf: 'flex-start',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingHorizontal: 7,
+                    paddingVertical: 3,
+                    borderRadius: 6,
+                    backgroundColor: palette.bg(AppColors.primaryTint),
+                  }}
+                >
+                  <Icon name="local_offer_outlined" size={12} color={palette.fg(AppColors.primary)} />
+                  <View style={{ width: 4 }} />
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: palette.fg(AppColors.primary) }}>{coupon}</Text>
+                </View>
+              </>
+            )}
             {description.trim().length > 0 && (
               <>
                 <View style={{ height: 8 }} />
@@ -1075,8 +1115,9 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
       for (const line of cart.items) {
         if (line.food.id === f.id) qty += line.quantity;
       }
+      const coupon = dishCoupon(f);
       const built = dishRows.current.get(f.id);
-      if (built != null && built.food === f && built.qty === qty && built.look === look) {
+      if (built != null && built.food === f && built.qty === qty && built.look === `${look}_${coupon}`) {
         out.push(built.row);
         continue;
       }
@@ -1093,6 +1134,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
               f.originalPrice != null && f.originalPrice > f.price
                 ? `${Math.round(((f.originalPrice - f.price) / f.originalPrice) * 100)}% OFF`
                 : '',
+            coupon,
             isVeg: f.isVeg,
             isEgg: f.isEgg,
             isBestseller: f.isPopular,
@@ -1108,7 +1150,7 @@ export function RestaurantScreen({ restaurant }: RestaurantScreenProps) {
           <View style={{ height: 10 }} />
         </View>
       );
-      dishRows.current.set(f.id, { food: f, qty, look, row });
+      dishRows.current.set(f.id, { food: f, qty, look: `${look}_${coupon}`, row });
       out.push(row);
     }
     return out;

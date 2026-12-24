@@ -106,6 +106,17 @@ router.use(async (req, _res, next) => {
     }
 });
 
+// Only the super admin deletes. Before every other rule, so a path no
+// permission section covers is refused too. Clearing one's own alerts is not
+// deleting a record.
+router.use((req, res, next) => {
+    const deleting = (req.method === 'DELETE' && !req.path.startsWith('/alerts/inbox'))
+        || (req.method === 'POST' && /\/bulk-delete\/?$/.test(req.path));
+    const type = req.adminAccess?.adminType;
+    if (!deleting || !type || type === 'super_admin') return next();
+    return sendError(res, 403, 'Only the super admin can delete');
+});
+
 const clearPublicMenus = () => Promise.all([
     invalidateCache('restaurant_menu:*'),
     invalidateCache('restaurant_addons:*'),
@@ -270,6 +281,7 @@ router.delete('/sub-admins/:id', requireAdminPermission('sub_admin_management', 
 // ----- Broadcast Notifications -----
 router.post('/notifications/broadcast', notificationBroadcastController.createBroadcastNotificationController);
 router.get('/notifications/broadcast', notificationBroadcastController.getBroadcastNotificationsController);
+router.get('/notifications/broadcast/audience', notificationBroadcastController.getBroadcastAudienceController);
 // Preview a win-back audience. Under /notifications so it inherits the
 // system_settings guard the broadcast routes already carry.
 router.get('/notifications/lapsed-customers', notificationBroadcastController.getLapsedCustomersController);
@@ -325,6 +337,7 @@ router.get('/reports/promo-usage', reportPerformance.getPromoUsageReport);
 router.get('/reports/restaurants', adminController.getRestaurantReport);
 router.get('/reports/transactions', adminController.getTransactionReport);
 router.get('/reports/eod', moneyReports.eodReport);
+router.get('/reports/restaurant-eod', moneyReports.restaurantEodReport);
 router.get('/reports/customer-wallet', moneyReports.customerWalletReport);
 router.get('/reports/online-payments', moneyReports.onlinePaymentsReport);
 router.get('/reports/tax', adminController.getTaxReport);
@@ -467,6 +480,7 @@ router.put('/restaurants/:id/commission', async (req, res, next) => {
     }
 });
 router.get('/restaurants/:id/item-commissions', adminController.getItemCommissions);
+router.post('/restaurants/:id/item-commissions/fill', adminController.fillItemCommissions);
 router.patch('/restaurants/:id/item-commissions/:itemId', adminController.upsertItemCommission);
 
 router.get('/restaurant-commissions/bootstrap', adminController.getRestaurantCommissionBootstrap);
@@ -508,6 +522,7 @@ router.delete('/addons/:id', addonsApprovalController.deleteRestaurantAddon);
 
 // ----- Foods -----
 router.get('/foods', adminController.getFoods);
+router.get('/foods/category-names', adminController.getFoodCategoryNames);
 router.get('/foods/bulk-upload/template', downloadBulkMenuTemplateController);
 router.post('/foods/bulk-upload', upload.single('file'), uploadAdminBulkMenuController);
 // Bulk menu upload: { restaurantId, photos[] } (photos, or one PDF with fromPage / toPage)
@@ -734,6 +749,7 @@ router.get('/delivery/active-orders', adminController.getRiderActiveOrders);
 // Add Deliveryman: an admin-created rider, approved at once.
 router.post('/delivery/partners', upload.any(), createDeliveryPartnerByAdmin);
 router.post('/delivery-partners', upload.any(), createDeliveryPartnerByAdmin);
+router.get('/delivery/duty-photos/:photoId', requireAdminPermission('delivery_management', 'view'), adminController.getRiderDutyPhoto);
 router.get('/delivery/:id/sessions', adminController.getDeliveryPartnerSessions);
 router.get('/delivery/:id', adminController.getDeliveryPartnerById);
 router.patch('/delivery/:id/approve', adminController.approveDeliveryPartner);

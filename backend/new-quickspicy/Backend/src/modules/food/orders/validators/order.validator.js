@@ -61,6 +61,9 @@ const addressSchema = z.object({
         .optional()
 });
 
+/** Up to two offers; older apps send one couponCode instead. */
+const couponCodesSchema = z.array(z.string()).max(2, 'At most two offers can be used on one order').nullish();
+
 const pricingSchema = z.object({
     subtotal: z.number().finite().min(0),
     tax: z.number().finite().min(0).optional(),
@@ -70,7 +73,8 @@ const pricingSchema = z.object({
     discount: z.number().finite().min(0).optional(),
     total: z.number().finite().min(0),
     currency: z.string().optional(),
-    couponCode: z.string().nullable().optional()
+    couponCode: z.string().nullable().optional(),
+    couponCodes: couponCodesSchema
 });
 
 export function validateCalculateOrderDto(body) {
@@ -80,6 +84,7 @@ export function validateCalculateOrderDto(body) {
         deliveryAddressId: z.string().optional(),
         zoneId: z.string().optional(),
         couponCode: z.string().optional(),
+        couponCodes: couponCodesSchema,
         // Zod drops keys a schema does not name. Without this line the tip
         // was silently removed before pricing ever saw it.
         tipAmount: z.number().finite().min(0, 'Tip cannot be negative').optional(),
@@ -257,7 +262,14 @@ export function validateDispatchSettingsDto(body) {
         manualAcceptWindowSeconds: z.number().finite().int().min(30).max(900).optional(),
         manualQueueAlertMinutes: z.number().finite().int().min(1).max(120).optional(),
         riderAcceptWindowSeconds: z.number().finite().int().min(15).max(300).optional(),
-        maxActiveOrdersPerRider: z.number().finite().int().min(1).max(5).optional()
+        maxActiveOrdersPerRider: z.number().finite().int().min(1).max(5).optional(),
+        // Limits are checked in updateDispatchSettings.
+        maxRequestsPerRider: z.number().finite().int().optional(),
+        retryIntervalSeconds: z.number().finite().int().nullable().optional(),
+        restaurantArrivalMeters: z.number().finite().int().optional(),
+        customerArrivalMeters: z.number().finite().int().optional(),
+        riderPhotoMode: z.string().optional(),
+        riderPhotoKeepDays: z.number().finite().int().optional()
     });
     const result = schema.safeParse(body);
     if (!result.success) {

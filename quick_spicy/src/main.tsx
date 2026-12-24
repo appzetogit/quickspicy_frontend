@@ -6,18 +6,18 @@ import React from 'react';
 import messaging from '@react-native-firebase/messaging';
 import mobileAds from 'react-native-google-mobile-ads';
 import * as SplashScreenNative from 'expo-splash-screen';
-import {
-  useFonts,
-  Poppins_100Thin,
-  Poppins_200ExtraLight,
-  Poppins_300Light,
-  Poppins_400Regular,
-  Poppins_500Medium,
-  Poppins_600SemiBold,
-  Poppins_700Bold,
-  Poppins_800ExtraBold,
-  Poppins_900Black,
-} from '@expo-google-fonts/poppins';
+// The nine upright weights, each file named on its own: the package index
+// pulls in the italics too (another nine files), which nothing uses.
+import { useFonts } from '@expo-google-fonts/poppins/useFonts';
+const Poppins_100Thin = require('@expo-google-fonts/poppins/Poppins_100Thin.ttf');
+const Poppins_200ExtraLight = require('@expo-google-fonts/poppins/Poppins_200ExtraLight.ttf');
+const Poppins_300Light = require('@expo-google-fonts/poppins/Poppins_300Light.ttf');
+const Poppins_400Regular = require('@expo-google-fonts/poppins/Poppins_400Regular.ttf');
+const Poppins_500Medium = require('@expo-google-fonts/poppins/Poppins_500Medium.ttf');
+const Poppins_600SemiBold = require('@expo-google-fonts/poppins/Poppins_600SemiBold.ttf');
+const Poppins_700Bold = require('@expo-google-fonts/poppins/Poppins_700Bold.ttf');
+const Poppins_800ExtraBold = require('@expo-google-fonts/poppins/Poppins_800ExtraBold.ttf');
+const Poppins_900Black = require('@expo-google-fonts/poppins/Poppins_900Black.ttf');
 import { FoodUserApplication } from './food_user_application';
 import { ensureFirebaseInitialized, firebaseMessagingBackgroundHandler } from './platform/notifications/push_service';
 

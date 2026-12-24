@@ -9,6 +9,7 @@ import {
     checkOfferEligibility,
     checkSchedule,
     computeOfferDiscount,
+    coveredLines,
     describeConditions,
     describeDays,
     describeDiscount,
@@ -263,4 +264,50 @@ test('where an offer is in its life', () => {
     assert.equal(offerLifecycle(offer({ usageLimit: 5, usedCount: 5 }), WED_NOON_IST), 'exhausted');
     // Outside today's lunch window it is still live -- just not usable this minute.
     assert.equal(offerLifecycle(offer({ activeFromTime: '12:00', activeToTime: '13:00' }), at('2026-09-16T20:00:00')), 'live');
+});
+
+// ----- which dishes, and how many -----
+
+const line = (itemId, quantity, extra = {}) => ({ itemId, name: itemId, quantity, price: 100, categoryName: 'Biryanis', ...extra });
+
+test('a coupon with no numbers set has no quantity limit', () => {
+    assert.equal(check(offer(), { lines: [line('a', 30), line('b', 20)] }).ok, true);
+    assert.equal(check(offer({ maxQuantityPerDish: 2 }), { lines: [line('a', 2), line('b', 2), line('c', 2)] }).ok, true);
+    assert.equal(check(offer({ maxDiscountedQuantity: 3 }), { lines: [line('a', 3)] }).ok, true);
+});
+
+test('a limit applies when its number is set', () => {
+    const o = offer({ maxDiscountedQuantity: 3, maxQuantityPerDish: 2 });
+    assert.deepEqual(describeConditions(o).slice(1), ['up to 3 items', 'max 2 of the same dish']);
+    assert.equal(check(o, { lines: [line('a', 2), line('b', 1)] }).ok, true);
+    const dish = check(o, { lines: [line('a', 3)] });
+    assert.equal(dish.code, 'too-many-of-dish');
+    assert.match(dish.message, /at most 2 of the same dish \(you have 3 x a\)/);
+    assert.equal(check(o, { lines: [line('a', 2), line('b', 2)] }).code, 'too-many-items');
+});
+
+test('two sizes of a dish are one dish', () => {
+    const o = offer({ maxDiscountedQuantity: 6, maxQuantityPerDish: 4 });
+    assert.equal(check(o, { lines: [line('a', 4), line('b', 2)] }).ok, true);
+    assert.equal(check(o, { lines: [line('a', 3, { variantId: 'v1' }), line('a', 2, { variantId: 'v2' })] }).code, 'too-many-of-dish');
+});
+
+test('add-ons are not counted, and no lines means no quantity check', () => {
+    assert.equal(check(offer({ maxDiscountedQuantity: 2 }), { lines: [line('a', 2), line('dip', 9, { isAddon: true })] }).ok, true);
+    assert.equal(check(offer()).ok, true);
+});
+
+test('a category coupon covers and counts only that category, whatever the spelling', () => {
+    const o = offer({ categoryNames: ['BIRYANIS '] });
+    const cart = [line('a', 2), line('soup', 9, { categoryName: 'Soups' })];
+    assert.equal(check(o, { lines: cart }).ok, true);
+    assert.deepEqual(coveredLines(o, cart).map((l) => l.itemId), ['a']);
+    const none = check(o, { lines: [line('soup', 1, { categoryName: 'Soups' })] });
+    assert.equal(none.code, 'no-covered-dish');
+});
+
+test('a dish coupon covers only the chosen dishes', () => {
+    const o = offer({ itemIds: ['a'] });
+    assert.deepEqual(coveredLines(o, [line('a', 1), line('b', 1)]).map((l) => l.itemId), ['a']);
+    assert.equal(check(o, { lines: [line('b', 1)] }).code, 'no-covered-dish');
 });

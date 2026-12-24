@@ -1,5 +1,7 @@
 import { notifyCustomer, notifyCustomerForStatus } from './customerNotify.service.js';
 import { normalizeRecipientFields } from '../validators/order.validator.js';
+import { offersOnOrder } from "../../shared/orderOffers.js";
+import { checkOrderStage, unlockOrderStageOffers } from "../../user/services/orderStageOffers.service.js";
 import { prisma } from '../../../../config/prisma.js';
 import { BRAND_IMAGE_URL } from '../../../../config/brand.js';
 import { toOrder, toOrders, fromOrder, orderInclude } from '../order.mapper.js';
@@ -163,7 +165,7 @@ async function purgeOrderWith(tx, id) {
   // coupon use back. A cancelled one already did; a delivered one keeps it.
   const doomed = await tx.foodOrder.findUnique({
     where: { id },
-    select: { id: true, userId: true, couponCode: true, discount: true, orderStatus: true },
+    select: { id: true, userId: true, couponCode: true, discount: true, appliedOffers: true, orderStatus: true },
   });
   if (doomed && doomed.orderStatus !== "delivered" && !String(doomed.orderStatus).startsWith("cancelled")) {
     await releaseCouponUsageWith(tx, doomed);
@@ -627,12 +629,9 @@ export async function calculateOrder(userId, dto) {
 
 // ----- Coupons -----
 
-const orderCouponCode = (order) =>
-  order?.couponCode ? String(order.couponCode).trim().toUpperCase() : "";
-
 /**
- * Take one use of the order's coupon, for the offer and for this customer,
- * before the order is written. The offer row is locked, so two orders racing
+ * Take one use of each of the order's coupons, for the offer and for this
+ * customer, before the order is written. The offer row is locked, so two orders racing
  * for the last use of a limit-1 coupon cannot both pass: the second is refused
  * with a message instead of going through at the discounted price. A stored
  * code with no discount (rejected at pricing) takes nothing.
@@ -641,8 +640,9 @@ const orderCouponCode = (order) =>
  * or an unpaid order is removed.
  */
 async function claimCouponUsage(pricing, userId, restaurantId = null) {
-  const couponCode = orderCouponCode(pricing);
-  if (!couponCode || !(Number(pricing?.discount) > 0)) return;
+  // Always in the same order, so two orders with the same pair cannot deadlock.
+  const codes = offersOnOrder(pricing).map((o) => o.code).sort();
+  if (!codes.length) return;
   await prisma.$transaction(async (tx) => {
     // One claim at a time per customer. "First order" and "new to this
     // restaurant" were judged at pricing, before either order existed, so two
@@ -650,11 +650,14 @@ async function claimCouponUsage(pricing, userId, restaurantId = null) {
     // are judged again here, counting the first-order coupons this customer
     // has already claimed (a claim is saved before its order row exists).
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`coupon_user:${userId}`}))`;
+    const claimedNow = [];
+    for (const couponCode of codes) {
     const [offer] = await tx.$queryRaw`
       SELECT "id", "usageLimit", "usedCount", "perUserLimit",
-             "customerScope"::text AS "customerScope", "isFirstOrderOnly", "newToRestaurantOnly"
+             "customerScope"::text AS "customerScope", "isFirstOrderOnly", "newToRestaurantOnly",
+             "orderStage", "countRefundedOrders"
       FROM "food_offers" WHERE "couponCode" = ${couponCode} FOR UPDATE`;
-    if (!offer) return;
+    if (!offer) continue;
     const uid = String(userId);
     if (offer.customerScope === "first_time" || offer.customerScope === "first-time" || offer.isFirstOrderOnly === true) {
       const [orders, claimed] = await Promise.all([
@@ -663,6 +666,7 @@ async function claimCouponUsage(pricing, userId, restaurantId = null) {
           where: {
             userId: uid,
             count: { gt: 0 },
+            offerId: { notIn: claimedNow },
             offer: { OR: [{ customerScope: "first_time" }, { isFirstOrderOnly: true }] },
           },
         }),
@@ -670,6 +674,15 @@ async function claimCouponUsage(pricing, userId, restaurantId = null) {
       if (orders > 0 || claimed > 0) {
         throw new ValidationError("This coupon is for your first order only. Remove the coupon to continue.");
       }
+    }
+    if (offer.orderStage) {
+      const stage = await checkOrderStage(offer, uid, new Date(), tx);
+      if (!stage.ok) throw new ValidationError(`${stage.message}. Remove the coupon to continue.`);
+      // Two first orders at the same moment, each with its own first-order offer.
+      const taken = offer.orderStage === 1 && await tx.foodOfferUsage.count({
+        where: { userId: uid, count: { gt: 0 }, offerId: { notIn: claimedNow }, offer: { orderStage: 1 } },
+      });
+      if (taken) throw new ValidationError("This coupon is for your first order only. Remove the coupon to continue.");
     }
     if (offer.newToRestaurantOnly === true && isId(restaurantId)) {
       const [ordersHere, usedThis] = await Promise.all([
@@ -696,21 +709,22 @@ async function claimCouponUsage(pricing, userId, restaurantId = null) {
       create: { offerId: offer.id, userId: String(userId), count: 1, lastUsedAt: new Date() },
       update: { count: { increment: 1 }, lastUsedAt: new Date() },
     });
+    claimedNow.push(offer.id);
+    }
   });
 }
 
 /**
- * Give back the coupon use an order took (cancelled, or an unpaid order
+ * Give back the coupon uses an order took (cancelled, or an unpaid order
  * removed), so the customer can use it again and the offer's limit counts only
  * real orders. Never below zero. `client` is prisma or a transaction.
  */
 async function releaseCouponUsageWith(client, order) {
-  const couponCode = orderCouponCode(order);
-  if (!couponCode || !(Number(order?.discount ?? order?.pricing?.discount) > 0)) return;
+  const codes = offersOnOrder(order).map((o) => o.code);
   const userId = String(order?.userId?._id || order?.userId?.id || order?.userId || "");
-  try {
+  for (const couponCode of codes) try {
     const offer = await client.foodOffer.findUnique({ where: { couponCode }, select: { id: true } });
-    if (!offer) return;
+    if (!offer) continue;
     await client.foodOffer.updateMany({
       where: { id: offer.id, usedCount: { gt: 0 } },
       data: { usedCount: { decrement: 1 } },
@@ -909,6 +923,7 @@ export async function createOrder(userId, rawDto) {
         items: dto.items || [],
         deliveryAddress,
         couponCode: dto.pricing?.couponCode || undefined,
+        couponCodes: dto.pricing?.couponCodes || undefined,
         tipAmount: dto.tipAmount,
         deliveryMode: dto.deliveryMode || "basic",
       },
@@ -919,9 +934,9 @@ export async function createOrder(userId, rawDto) {
     // preview and this call its hours can end or its last redemption be taken,
     // and the order used to go through at full price without a word -- charging
     // more than the screen they confirmed. Refuse and say why instead.
-    const requestedCoupon = dto.pricing?.couponCode ? String(dto.pricing.couponCode).trim() : "";
-    if (requestedCoupon && !pricingResult.pricing?.appliedCoupon) {
-      const reason = pricingResult.pricing?.couponError?.message || "This coupon can no longer be applied";
+    const refusedCoupon = pricingResult.pricing?.couponErrors?.[0];
+    if (refusedCoupon) {
+      const reason = refusedCoupon.message || "This coupon can no longer be applied";
       throw new ValidationError(`${reason}. Remove the coupon or review your cart to continue.`);
     }
 
@@ -943,6 +958,7 @@ export async function createOrder(userId, rawDto) {
       couponCode: pricingResult.pricing?.couponCode
         ? String(pricingResult.pricing.couponCode).trim().toUpperCase()
         : null,
+      appliedOffers: pricingResult.pricing?.appliedOffers?.length ? pricingResult.pricing.appliedOffers : undefined,
       total: Number(pricingResult.pricing?.total) || 0,
       currency: String(pricingResult.pricing?.currency || "INR"),
       distanceKm: Number.isFinite(Number(pricingResult.pricing?.distanceKm))
@@ -1918,6 +1934,7 @@ export async function autoDeliverStaleOrders() {
       await import('../../delivery/services/salariedIncentive.service.js')
         .then((m) => m.applySalariedPayRuleSafely(order.id))
         .catch(() => {});
+      await unlockOrderStageOffers(order.id);
 
       closed += 1;
       logger.warn(
@@ -3562,6 +3579,7 @@ export async function markOrderDeliveredAdmin(orderId, adminId, note = "") {
   const orderLabel = updated.order_id || updated.id;
   // The customer gets the one "delivered" push, however delivery was marked.
   void notifyCustomer(updated.id, "delivered");
+  void unlockOrderStageOffers(updated.id);
   const notifyList = [
     { ownerType: "RESTAURANT", ownerId: updated.restaurantId },
   ];
