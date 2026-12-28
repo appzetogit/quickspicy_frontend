@@ -74,6 +74,7 @@ import { LocationAccessPrompt } from "./widgets/location_access_prompt";
 import { AddressPickerSheet } from "../address/widgets/address_picker_sheet";
 import { PromoBannerCarousel } from "./widgets/promo_banner_carousel";
 import { ChristmasHeaderFx, SnowCap } from "./widgets/christmas_fx";
+import { NewYearHeaderFx } from "./widgets/new_year_fx";
 import { seasonalThemeProvider } from "../branding/seasonal_theme_provider";
 import { notePageScroll, RestaurantCard } from "./widgets/restaurant_card";
 import { RecommendedRail } from "./widgets/recommended_rail";
@@ -149,7 +150,9 @@ export function HomeScreen() {
   const nothingServedHere = useWatch(nothingServedHereProvider);
   const promoBanners = useWatch(orderablePromoBannersProvider);
   // The admin's seasonal theme: Christmas decorates the header and warms the page.
-  const christmas = useWatch(seasonalThemeProvider) === 'christmas';
+  const seasonal = useWatch(seasonalThemeProvider);
+  const christmas = seasonal === 'christmas';
+  const newYear = seasonal === 'newyear';
   const offerBannerList = useWatch(offerBannersProvider.select(asDataValue));
   const cartHasItems = useWatch(cartViewModelProvider.select((s) => s.items.length > 0));
   const recommendedIds = useWatch(recommendedRestaurantIdsProvider.select(asDataValue)) ?? [];
@@ -375,7 +378,7 @@ export function HomeScreen() {
 
   const ink = isDark ? Colors.white : '#1A1A1A';
   const muted = isDark ? palette.fg('#94A3B8') : '#6B7280';
-  const pageBg = isDark ? AppColors.backgroundDark : christmas ? '#FFF8EE' : '#FFFFFF';
+  const pageBg = isDark ? AppColors.backgroundDark : christmas ? '#FFF8EE' : newYear ? '#FBF8FF' : '#FFFFFF';
 
   /** Brand name from the admin's business settings, for the load-failure message. */
   const brandName: string = (business?.companyName as string | undefined)?.trim() || AppConstants.appName;
@@ -486,6 +489,7 @@ export function HomeScreen() {
         {christmas && (
           <ChristmasHeaderFx width={screenWidth} height={headerBannerHeight} bell={christmasBell} bottomInset={searchOverlap + px(8)} />
         )}
+        {newYear && <NewYearHeaderFx width={screenWidth} height={headerBannerHeight} sign={christmasBell} />}
         <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + px(14), left: 0, right: 0 }}>
           {headerTopRow}
         </View>
@@ -519,6 +523,7 @@ export function HomeScreen() {
         {christmas && heroMeasured > 0 && (
           <ChristmasHeaderFx width={screenWidth} height={heroMeasured} bell={christmasBell} bottomInset={px(8)} />
         )}
+        {newYear && heroMeasured > 0 && <NewYearHeaderFx width={screenWidth} height={heroMeasured} sign={christmasBell} />}
         {headerTopRow}
       </View>
     );
@@ -772,8 +777,8 @@ export function HomeScreen() {
                 >
                   {cat == null ? (
                     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: AppColors.primary }}>
-                      {christmas ? (
-                        <Text style={{ fontSize: px(56), lineHeight: px(68) }}>🎄</Text>
+                      {christmas || newYear ? (
+                        <Text style={{ fontSize: px(56), lineHeight: px(68) }}>{christmas ? '🎄' : '🎉'}</Text>
                       ) : (
                         <Icon name="grid_view_rounded" color={Colors.white} size={px(50)} />
                       )}

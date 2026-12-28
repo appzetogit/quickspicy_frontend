@@ -26,6 +26,7 @@ import { authViewModelProvider } from '../auth/viewmodels/auth_viewmodel';
 import { useProviderRef, useWatch } from '../../core/state/riverpod';
 import { seasonalThemeProvider } from '../branding/seasonal_theme_provider';
 import { ChristmasSplash } from '../home/widgets/christmas_fx';
+import { NewYearSplash } from '../home/widgets/new_year_fx';
 import { router } from '../../ui/router';
 import { Text } from '../../ui/Text';
 
@@ -63,11 +64,12 @@ export function SplashScreen() {
   const ref = useProviderRef();
   const mountedRef = useRef(true);
   const [logoFailed, setLogoFailed] = useState(false);
-  // The admin's Christmas theme: the splash is its video, and the app moves on
-  // when the video ends (or is tapped) instead of after the logo.
-  const christmas = useWatch(seasonalThemeProvider) === 'christmas';
-  const christmasRef = useRef(christmas);
-  christmasRef.current = christmas;
+  // The admin's Christmas or New Year theme: the splash is its animation, and
+  // the app moves on when it ends (or is tapped) instead of after the logo.
+  const seasonal = useWatch(seasonalThemeProvider);
+  const festive = seasonal !== 'default';
+  const festiveRef = useRef(festive);
+  festiveRef.current = festive;
 
   const progress = useSharedValue(0); // _animationController
   const beat = useSharedValue(0); // _heartbeatController
@@ -87,9 +89,9 @@ export function SplashScreen() {
   const introDone = useRef(false);
   // The theme came back as default after the video took over: go on now.
   useEffect(() => {
-    if (!christmas && introDone.current) void goNext();
+    if (!festive && introDone.current) void goNext();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [christmas]);
+  }, [festive]);
 
   const onIntroDone = () => {
     introDone.current = true;
@@ -98,7 +100,7 @@ export function SplashScreen() {
       beat.value = 0;
       beat.value = withRepeat(withTiming(1, { duration: 1100, easing: Easing.linear }), -1, false);
     }
-    if (!christmasRef.current) setTimeout(() => void goNext(), 150);
+    if (!festiveRef.current) setTimeout(() => void goNext(), 150);
   };
 
   useEffect(() => {
@@ -190,7 +192,8 @@ export function SplashScreen() {
       </Animated.View>
 
       {/* Over everything, the loader included. */}
-      {christmas && <ChristmasSplash onDone={() => void goNext()} />}
+      {seasonal === 'christmas' && <ChristmasSplash onDone={() => void goNext()} />}
+      {seasonal === 'newyear' && <NewYearSplash onDone={() => void goNext()} />}
     </View>
   );
 }

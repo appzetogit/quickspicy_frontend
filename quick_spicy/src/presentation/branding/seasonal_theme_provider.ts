@@ -5,7 +5,7 @@ import { ApiPaths } from '../../core/config/api_config';
 import { apiClientProvider } from '../../di/network_providers';
 import { AppThemeColor, themeColorProvider } from './theme_color_provider';
 
-export type SeasonalTheme = 'default' | 'christmas';
+export type SeasonalTheme = 'default' | 'christmas' | 'newyear';
 
 interface Saved {
   theme: SeasonalTheme;
@@ -14,8 +14,8 @@ interface Saved {
 
 /**
  * The look the admin picked for the app (Power Scanning → User App Theme).
- * Christmas paints the app in the admin's red and decorates the home header;
- * default is the app as it always was.
+ * Christmas and New Year paint the app in the admin's colour and decorate the
+ * home header and the splash; default is the app as it always was.
  *
  * The last answer is kept on the phone so the app opens in it straight away,
  * then asked again on launch and whenever the app comes back to the screen.
@@ -37,7 +37,9 @@ export class SeasonalThemeNotifier extends Notifier<SeasonalTheme> {
     try {
       const data = await this.ref.read(apiClientProvider).get<Record<string, any>>(ApiPaths.appTheme, { auth: false });
       const user = data?.['user'] ?? {};
-      const next: Saved = { theme: user['appTheme'] === 'christmas' ? 'christmas' : 'default', color: String(user['christmasColor'] ?? '') };
+      const theme: SeasonalTheme = user['appTheme'] === 'christmas' || user['appTheme'] === 'newyear' ? user['appTheme'] : 'default';
+      const color = theme === 'newyear' ? user['newYearColor'] : user['christmasColor'];
+      const next: Saved = { theme, color: String(color ?? '') };
       this.use(next);
       await AsyncStorage.setItem(SeasonalThemeNotifier.key, JSON.stringify(next));
     } catch {
@@ -46,9 +48,9 @@ export class SeasonalThemeNotifier extends Notifier<SeasonalTheme> {
   }
 
   private use(saved: Saved) {
-    const christmas = saved?.theme === 'christmas' && /^#[0-9A-Fa-f]{6}$/.test(saved.color);
-    this.ref.read(themeColorProvider.notifier).applyColor(christmas ? saved.color.toUpperCase() : AppThemeColor.deepOrange.color);
-    this.state = christmas ? 'christmas' : 'default';
+    const festive = (saved?.theme === 'christmas' || saved?.theme === 'newyear') && /^#[0-9A-Fa-f]{6}$/.test(saved.color);
+    this.ref.read(themeColorProvider.notifier).applyColor(festive ? saved.color.toUpperCase() : AppThemeColor.deepOrange.color);
+    this.state = festive ? saved.theme : 'default';
   }
 }
 

@@ -20,7 +20,7 @@ export class AppThemeColor {
   static readonly purple = new AppThemeColor('purple', 'Purple', '#8E44AD', '#A25FC0', '🟣');
   static readonly pink = new AppThemeColor('pink', 'Pink', '#EC4899', '#F06CAA', '🌸');
 
-  /** A colour the admin set (the Christmas theme's red). */
+  /** A colour the admin set (the Christmas red or the New Year colour). */
   static custom(color: string): AppThemeColor {
     return new AppThemeColor('custom', 'Custom', color, color, '🎄');
   }

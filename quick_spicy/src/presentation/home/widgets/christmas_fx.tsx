@@ -32,7 +32,7 @@ export async function ringBellOnce() {
 }
 
 /** One value looping 0 → 1 for ever, starting after `delay`. */
-function useLoop(duration: number, delay: number, pingPong = false) {
+export function useLoop(duration: number, delay: number, pingPong = false) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const step = (to: number) =>
@@ -48,7 +48,7 @@ function useLoop(duration: number, delay: number, pingPong = false) {
 }
 
 /** A fixed pseudo-random sequence, so flakes keep their places between renders. */
-const rand = (i: number, salt: number) => {
+export const rand = (i: number, salt: number) => {
   const x = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
   return x - Math.floor(x);
 };
