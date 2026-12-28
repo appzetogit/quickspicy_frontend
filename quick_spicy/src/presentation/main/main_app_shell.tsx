@@ -3,7 +3,8 @@
  * StatefulShellRoute.indexedStack) built on a bottom-tab navigator.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, StyleSheet, View } from 'react-native';
+import { Animated, BackHandler, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useIsFocused } from '@react-navigation/native';
 import { FloatingCartsDock } from '../cart/widgets/floating_carts_dock';
@@ -26,6 +27,8 @@ import { router, tabRoutes, useCurrentPath } from '../../ui/router';
 import { useBottomNavVisible } from '../../ui/bottom_nav_visibility';
 import { RouteScreen } from '../navigation/app_router';
 import { useAppTheme } from '../branding/app_theme';
+import { seasonalThemeProvider } from '../branding/seasonal_theme_provider';
+import { NewYearHeaderFx } from '../home/widgets/new_year_fx';
 
 const Tab = createBottomTabNavigator();
 
@@ -70,6 +73,25 @@ export function MainAppShell() {
         ))}
       </Tab.Navigator>
       <ShellBackHandler />
+      <TabsNewYearFx />
+    </View>
+  );
+}
+
+/**
+ * The New Year theme's fireworks and confetti over the top of every other tab
+ * too (Home draws its own, with the year board, in its header).
+ */
+function TabsNewYearFx() {
+  const newYear = useWatch(seasonalThemeProvider) === 'newyear';
+  const isHome = useCurrentPath() === RouteNames.home;
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  if (!newYear || isHome) return null;
+  const height = insets.top + width * 0.55;
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height }}>
+      <NewYearHeaderFx width={width} height={height} />
     </View>
   );
 }

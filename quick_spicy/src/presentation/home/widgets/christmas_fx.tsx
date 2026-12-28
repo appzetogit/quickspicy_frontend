@@ -6,7 +6,8 @@
  * Everything animates on the native thread and ignores touches.
  */
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ColorValue } from 'react-native';
+import * as SystemUI from 'expo-system-ui';
 import { LinearGradient as Fade } from 'expo-linear-gradient';
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from 'react-native-svg';
 import { Audio } from 'expo-av';
@@ -29,6 +30,31 @@ export async function ringBellOnce() {
   } catch {
     // No sound is fine: the theme still shows.
   }
+}
+
+/**
+ * Android 15+ leaves the strip behind the navigation bar to the window, which
+ * is white: the splash paints it in `colour` so it reaches the bottom of the
+ * screen, and the window's own colour comes back when it closes.
+ */
+export function useSplashNavBar(colour: string) {
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let before: ColorValue | null = null;
+    let closed = false;
+    void (async () => {
+      try {
+        before = await SystemUI.getBackgroundColorAsync();
+        if (!closed) await SystemUI.setBackgroundColorAsync(colour);
+      } catch {
+        // Only looks: the splash still shows.
+      }
+    })();
+    return () => {
+      closed = true;
+      void SystemUI.setBackgroundColorAsync(before ?? '#FFFFFF').catch(() => undefined);
+    };
+  }, [colour]);
 }
 
 /** One value looping 0 → 1 for ever, starting after `delay`. */
@@ -434,6 +460,7 @@ export function ChristmasSplash({ onDone }: { onDone: () => void }) {
     finish.current();
   });
   const slots = useMemo(() => pileSlots(width, height), [width, height]);
+  useSplashNavBar('#ECE6DC');
   // The bell rings with the splash.
   useEffect(() => {
     void ringBellOnce();

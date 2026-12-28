@@ -45,6 +45,7 @@
     "expo-splash-screen": "~0.29.18",
     "expo-status-bar": "~2.0.0",
     "expo-store-review": "~8.0.0",
+    "expo-system-ui": "~4.0.9",
     "expo-video": "~2.0.2",
     "react": "18.3.1",
     "react-native": "^0.77.3",

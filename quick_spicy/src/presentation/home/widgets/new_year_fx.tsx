@@ -7,10 +7,10 @@
  * Everything animates on the native thread and ignores touches.
  */
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient as Fade } from 'expo-linear-gradient';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { rand, useLoop } from './christmas_fx';
+import { rand, useLoop, useSplashNavBar } from './christmas_fx';
 
 /** The year being welcomed: next year in December, this year after that. */
 export function newYearOf(now = new Date()): number {
@@ -114,7 +114,8 @@ function Confetti({ i, width, height }: { i: number; width: number; height: numb
         height: h,
         borderRadius: 1.5,
         backgroundColor: CONFETTI_COLOURS[i % CONFETTI_COLOURS.length],
-        opacity: 0.9,
+        // Fades out near the bottom instead of vanishing at the edge.
+        opacity: v.interpolate({ inputRange: [0, 0.75, 1], outputRange: [0.9, 0.9, 0] }),
         transform: [
           { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, height + h] }) },
           { translateX: v.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: [0, sway, 0, -sway, 0] }) },
@@ -187,7 +188,7 @@ function YearSign({ size, year }: { size: number; year: number }) {
 /**
  * Covers the home header: fireworks in its upper part, confetti and gold
  * lights over all of it, and the year board hanging at `sign` (its top-centre
- * point, from the header's top and right edges).
+ * point, from the header's top and right edges) when one is given.
  */
 export function NewYearHeaderFx({
   width,
@@ -196,7 +197,7 @@ export function NewYearHeaderFx({
 }: {
   width: number;
   height: number;
-  sign: { top: number; centreFromRight: number; size: number };
+  sign?: { top: number; centreFromRight: number; size: number };
 }) {
   const year = useMemo(() => newYearOf(), []);
   const confetti = useMemo(() => Array.from({ length: 16 }, (_, i) => i), []);
@@ -223,9 +224,11 @@ export function NewYearHeaderFx({
       {confetti.map((i) => (
         <Confetti key={`c${i}`} i={i} width={width} height={height} />
       ))}
-      <View style={{ position: 'absolute', top: sign.top, right: sign.centreFromRight - (sign.size * 1.35) / 2 }}>
-        <YearSign size={sign.size} year={year} />
-      </View>
+      {sign && (
+        <View style={{ position: 'absolute', top: sign.top, right: sign.centreFromRight - (sign.size * 1.35) / 2 }}>
+          <YearSign size={sign.size} year={year} />
+        </View>
+      )}
     </View>
   );
 }
@@ -253,6 +256,7 @@ export function NewYearSplash({ onDone }: { onDone: () => void }) {
     finished.current = true;
     finish.current();
   });
+  useSplashNavBar('#35196A');
   const stars = useMemo(() => Array.from({ length: 30 }, (_, i) => i), []);
   const bursts = useMemo(() => Array.from({ length: 7 }, (_, i) => i), []);
   const confetti = useMemo(() => Array.from({ length: 26 }, (_, i) => i), []);
@@ -317,7 +321,7 @@ export function NewYearSplash({ onDone }: { onDone: () => void }) {
         >
           {year}
         </Animated.Text>
-        <Animated.Text style={[styles.from, { fontSize: width * 0.04, opacity: big }]}>from Quick Spicy</Animated.Text>
+        <Animated.Text style={[styles.from, { fontSize: width * 0.065, opacity: big }]}>from Quick Spicy</Animated.Text>
       </View>
 
       {confetti.map((i) => (
@@ -346,8 +350,9 @@ const styles = StyleSheet.create({
     textShadowRadius: 18,
   },
   from: {
-    fontFamily: 'Poppins_500Medium',
-    color: 'rgba(255,255,255,0.8)',
-    marginTop: 4,
+    // The phone's own script face: nothing to download.
+    fontFamily: Platform.select({ ios: 'Snell Roundhand', default: 'cursive' }),
+    color: 'rgba(255,255,255,0.9)',
+    marginTop: 6,
   },
 });
