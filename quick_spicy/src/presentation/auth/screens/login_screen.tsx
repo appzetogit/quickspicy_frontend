@@ -19,6 +19,7 @@ import { Haptics } from '../../../core/utils/haptics';
 import { AppColors, Colors, withAlpha } from '../../branding/app_colors';
 import { AppSnackbar } from '../../common_widgets/app_snackbar';
 import { RouteNames } from '../../navigation/route_names';
+import { NO_OTP_CODE } from '../../../domain/repository/auth_repository';
 import { authViewModelProvider } from '../viewmodels/auth_viewmodel';
 
 export interface LoginScreenProps {
@@ -66,6 +67,26 @@ export function LoginScreen({ fromPath }: LoginScreenProps) {
     const result = await ref.read(authViewModelProvider.notifier).requestOtp(digits);
 
     if (!mountedRef.current) return;
+
+    // OTPs are off in the admin: log in from here, without the OTP screen.
+    if (result.ok && !result.otpRequired) {
+      const session = await ref
+        .read(authViewModelProvider.notifier)
+        .verifyOtp({ phone: digits, otp: NO_OTP_CODE });
+      if (!mountedRef.current) return;
+      setIsLoading(false);
+      if (session == null) {
+        showErrorSnackBar(
+          ref.read(authViewModelProvider.notifier).lastError ?? 'Could not log in. Please try again.',
+        );
+        return;
+      }
+      Haptics.success();
+      const target = getRedirectTarget();
+      if (session.needsProfileSetup) router.go(RouteNames.profileSetup, { from: target });
+      else router.go(target);
+      return;
+    }
     setIsLoading(false);
 
     if (!result.ok) {

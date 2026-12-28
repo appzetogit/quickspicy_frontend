@@ -2,6 +2,19 @@ import type { ApiResponse } from '../../core/network/api_response';
 import type { AuthSession } from '../../data/models/auth_session';
 import type { UserModel } from '../../data/models/user_model';
 
+export interface OtpRequest {
+  /** The code itself, only on dev builds where the backend echoes it. */
+  devOtp: string | null;
+  /**
+   * False when the admin has customer OTPs off (Login Setup): nothing was sent
+   * and [NO_OTP_CODE] logs in.
+   */
+  otpRequired: boolean;
+}
+
+/** Sent in place of a code while OTPs are off; the server does not check it then. */
+export const NO_OTP_CODE = '0000';
+
 /**
  * Phone-first authentication, matching what the backend actually exposes.
  *
@@ -11,11 +24,8 @@ import type { UserModel } from '../../data/models/user_model';
  * the profile-completion steps.
  */
 export abstract class AuthRepository {
-  /**
-   * Sends an OTP. Returns the code itself only on dev builds where the
-   * backend echoes it; null in production.
-   */
-  abstract requestOtp(phone: string): Promise<ApiResponse<string | null>>;
+  /** Sends an OTP, unless the admin has customer OTPs off. */
+  abstract requestOtp(phone: string): Promise<ApiResponse<OtpRequest>>;
 
   /** Verifies the OTP, persists the token pair, and returns the session. */
   abstract verifyOtp(p: {

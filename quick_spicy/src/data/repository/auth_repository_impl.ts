@@ -1,7 +1,7 @@
 import { AuthFailure, Failure } from '../../core/error/failures';
 import { ApiResponse } from '../../core/network/api_response';
 import type { TokenStorage } from '../../core/storage/token_storage';
-import type { AuthRepository } from '../../domain/repository/auth_repository';
+import type { AuthRepository, OtpRequest } from '../../domain/repository/auth_repository';
 import type { AuthRemoteDataSource } from '../datasources/auth_remote_datasource';
 import type { AuthSession } from '../models/auth_session';
 import { UserModel } from '../models/user_model';
@@ -23,15 +23,14 @@ export class AuthRepositoryImpl implements AuthRepository {
     return this._tokens.hasSession;
   }
 
-  async requestOtp(phone: string): Promise<ApiResponse<string | null>> {
+  async requestOtp(phone: string): Promise<ApiResponse<OtpRequest>> {
     return this._guard(async () => {
       const digits = phone.replace(/\D/g, '');
       // Ensure any unauthenticated session state is clean before starting OTP verification
       if (!(await this._tokens.hasSession)) {
         await this._tokens.clear();
       }
-      const devOtp = await this._remote.requestOtp(digits);
-      return ApiResponse.success(devOtp, 'OTP sent');
+      return ApiResponse.success(await this._remote.requestOtp(digits), 'OTP sent');
     });
   }
 

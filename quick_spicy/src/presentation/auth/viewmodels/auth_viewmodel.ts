@@ -7,7 +7,7 @@ import { authRepositoryProvider } from '../../../di/auth_providers';
 import { favoritesRepositoryProvider } from '../../../di/favorites_providers';
 import { sessionExpiredProvider } from '../../../di/network_providers';
 import { pushServiceProvider } from '../../../di/push_providers';
-import type { AuthRepository } from '../../../domain/repository/auth_repository';
+import type { AuthRepository, OtpRequest } from '../../../domain/repository/auth_repository';
 import { favoritesViewModelProvider } from '../../favorites/viewmodels/favorites_viewmodel';
 
 function _authLog(message: string) {
@@ -44,11 +44,15 @@ export class AuthViewModel extends AsyncNotifier<UserModel | null> {
 
   /// Step 1 — send the OTP. Returns the dev-mode code when the backend echoes
   /// it, so staging builds can prefill the field.
-  async requestOtp(phone: string): Promise<{ ok: boolean; devOtp: string | null }> {
+  async requestOtp(phone: string): Promise<{ ok: boolean } & OtpRequest> {
     this.lastError = null;
     const result = await this._repository.requestOtp(phone);
     if (!result.isSuccess) this.lastError = result.message ?? null;
-    return { ok: result.isSuccess, devOtp: result.data ?? null };
+    return {
+      ok: result.isSuccess,
+      devOtp: result.data?.devOtp ?? null,
+      otpRequired: result.data?.otpRequired ?? true,
+    };
   }
 
   /// A verification already in flight, so concurrent calls collapse onto it.

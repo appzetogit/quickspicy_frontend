@@ -1,5 +1,6 @@
 import { ApiConfig, ApiPaths } from '../../core/config/api_config';
 import type { ApiClient } from '../../core/network/api_client';
+import type { OtpRequest } from '../../domain/repository/auth_repository';
 import { AuthSession } from '../models/auth_session';
 import { UserModel } from '../models/user_model';
 
@@ -41,15 +42,19 @@ export class AuthRemoteDataSource {
   /**
    * `POST /food/auth/user/request-otp` — phone is digits only, 8–15 chars.
    *
-   * Returns the OTP when the backend is in dev mode (it echoes `otp` in the
-   * payload), otherwise null. Used to prefill the field on staging builds.
+   * `devOtp` is set when the backend is in dev mode (it echoes `otp` in the
+   * payload). Used to prefill the field on staging builds.
    */
-  async requestOtp(phone: string): Promise<string | null> {
+  async requestOtp(phone: string): Promise<OtpRequest> {
     const data = await this._client.post<Record<string, any>>(ApiPaths.requestOtp, {
       body: { phone },
       auth: false,
     });
-    return data['otp'] != null ? `${data['otp']}` : null;
+    return {
+      devOtp: data['otp'] != null ? `${data['otp']}` : null,
+      // Only an explicit false skips the OTP screen; older servers send nothing.
+      otpRequired: data['otpRequired'] !== false,
+    };
   }
 
   /** `POST /food/auth/user/verify-otp` — creates the account if it's new. */
