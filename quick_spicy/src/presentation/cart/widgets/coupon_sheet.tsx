@@ -5,6 +5,8 @@ import Svg, { Line, Path } from 'react-native-svg';
 
 import { offerConditions, offerHeadline, offersProvider, restaurantOffersProvider, showOfferDetailsSheet } from '../../offers/viewmodels/offers_viewmodel';
 import { cartViewModelProvider } from '../viewmodels/cart_viewmodel';
+import { orderRewardsProvider } from '../../offers/viewmodels/order_rewards_viewmodel';
+import { OrderRewardsSection } from '../../offers/widgets/order_rewards_section';
 import { Haptics } from '../../../core/utils/haptics';
 import { rupees } from '../../../core/utils/money';
 import { AppColors, Colors, usePalette, withAlpha } from '../../branding/app_colors';
@@ -93,7 +95,12 @@ function CouponSheetBody() {
   const cartRestaurantId = useWatch(cartViewModelProvider).items[0]?.food.restaurantId ?? '';
   const offersAsync = useWatch(cartRestaurantId ? restaurantOffersProvider(cartRestaurantId) : offersProvider);
   const rawOffers: Record<string, any>[] = offersAsync.value ?? [];
-  const coupons = couponsFrom(rawOffers.map((e) => ({ ...e })));
+  // The customer's first/second/third-order rewards, with their state (used,
+  // expired, unavailable) and a copy button. Codes shown there are not listed
+  // again among the general offers.
+  const rewards = useWatch(orderRewardsProvider).value ?? [];
+  const rewardCodes = new Set(rewards.map((r) => r.couponCode));
+  const coupons = couponsFrom(rawOffers.map((e) => ({ ...e }))).filter((c) => !rewardCodes.has(c.code));
 
   /// Applies the code against the real order and only reports success once the
   /// server has actually granted it.
@@ -225,7 +232,7 @@ function CouponSheetBody() {
     <View>
       <Text style={{ fontSize: 15, fontWeight: '900', color: ink }}>Best Offers for You</Text>
       <View style={{ height: 12 }} />
-      {coupons.length === 0 && (
+      {coupons.length === 0 && rewards.length === 0 && (
         <Text style={{ fontSize: 12.5, fontWeight: '600', color: muted }}>No offers available right now</Text>
       )}
       {coupons.map((c) => {
@@ -436,6 +443,15 @@ function CouponSheetBody() {
         <View style={{ height: 20 }} />
 
         {/* 3. Best Offers for You Section */}
+        {rewards.length > 0 && (
+          <View style={{ marginBottom: 20 }}>
+            <OrderRewardsSection
+              rewards={rewards}
+              appliedCodes={(checkout.pricing?.appliedCoupons ?? []).map((c) => c.code)}
+              onApply={(code) => void applyCoupon(code)}
+            />
+          </View>
+        )}
         {bestOffersSection}
 
         <View style={{ height: 22 }} />

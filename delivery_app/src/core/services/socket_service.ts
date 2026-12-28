@@ -164,6 +164,19 @@ export class SocketService {
         for (const [k, v] of Object.entries(map)) {
           if (v != null && typeof v !== 'object') fields[k] = String(v);
         }
+        // The socket sends `items` as an array; the card reads the count and a
+        // JSON list, as the push carries them, or it shows "—" for items.
+        const items = Array.isArray(map['items']) ? (map['items'] as Record<string, unknown>[]) : [];
+        if (items.length > 0) {
+          fields.itemsCount = String(items.length);
+          fields.items = JSON.stringify(
+            items.slice(0, 3).map((i) => ({
+              name: String(i?.name ?? '').slice(0, 40),
+              quantity: Number(i?.quantity) || 1,
+              image: String(i?.image ?? ''),
+            })),
+          );
+        }
         void NewOrderOverlayBridge.showOverlay(fields).then((shown) =>
           offerLog(`background offer ${this._orderRef(data)} — native card ${shown ? 'shown' : 'unavailable, fallback posted'}`),
         );

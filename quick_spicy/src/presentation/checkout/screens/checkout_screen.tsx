@@ -1718,7 +1718,7 @@ export function CheckoutScreen() {
   // 6. Bottom Sticky Checkout Footer Bar
   // ---------------------------------------------------------------------------
   const footerTotal = checkout.pricing?.total;
-  const footerDiscount = checkout.pricing?.discount ?? 0;
+  const footerDiscount = (checkout.pricing?.offerRows ?? []).reduce((sum, r) => sum + r.amount, 0);
   // The server would not price this order (too far, closed): say why here, next
   // to the button, and do not offer to place it. Signed out or without an
   // address, the button still leads to the step that is missing.
