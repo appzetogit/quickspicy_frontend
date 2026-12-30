@@ -486,10 +486,10 @@ export function HomeScreen() {
           locations={[0, 0.55, 1]}
           style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top + px(150) }}
         />
-        {christmas && (
+        {christmas && isFocused && (
           <ChristmasHeaderFx width={screenWidth} height={headerBannerHeight} bell={christmasBell} bottomInset={searchOverlap + px(8)} />
         )}
-        {newYear && <NewYearHeaderFx width={screenWidth} height={headerBannerHeight} sign={christmasBell} />}
+        {newYear && isFocused && <NewYearHeaderFx width={screenWidth} height={headerBannerHeight} sign={christmasBell} />}
         <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + px(14), left: 0, right: 0 }}>
           {headerTopRow}
         </View>
@@ -520,10 +520,10 @@ export function HomeScreen() {
             <Path d={wavePath(screenWidth, heroMeasured)} fill="url(#wave)" />
           </Svg>
         )}
-        {christmas && heroMeasured > 0 && (
+        {christmas && isFocused && heroMeasured > 0 && (
           <ChristmasHeaderFx width={screenWidth} height={heroMeasured} bell={christmasBell} bottomInset={px(8)} />
         )}
-        {newYear && heroMeasured > 0 && <NewYearHeaderFx width={screenWidth} height={heroMeasured} sign={christmasBell} />}
+        {newYear && isFocused && heroMeasured > 0 && <NewYearHeaderFx width={screenWidth} height={heroMeasured} sign={christmasBell} />}
         {headerTopRow}
       </View>
     );
