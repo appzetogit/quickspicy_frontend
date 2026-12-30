@@ -29,7 +29,9 @@ function useBurstLoop(duration: number, rest: number, delay: number) {
       Animated.sequence([
         Animated.timing(v, { toValue: 1, duration, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
         Animated.timing(v, { toValue: 0, duration: 0, useNativeDriver: true }),
-        Animated.delay(rest),
+        // Not Animated.delay: React Native counts that as the customer being
+        // busy, and the home list then holds back its next restaurants.
+        Animated.timing(v, { toValue: 0, delay: rest, duration: 0, useNativeDriver: true }),
       ]),
     );
     const t = setTimeout(() => anim.start(), delay);

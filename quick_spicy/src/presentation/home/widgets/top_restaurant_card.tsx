@@ -244,15 +244,16 @@ function MarqueeText({ text, style }: { text: string; style: TextStyle }) {
     const duration = Math.round(Math.max(1400, Math.min(4500, distance * 28)));
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.delay(1800),
+        // The pauses are `delay`s on native timings: Animated.delay would hold
+        // back the home list's next restaurants.
         Animated.timing(translate, {
           toValue: -distance,
+          delay: 1800,
           duration,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
-        Animated.delay(900),
-        Animated.timing(translate, { toValue: 0, duration: 0, useNativeDriver: true }),
+        Animated.timing(translate, { toValue: 0, delay: 900, duration: 0, useNativeDriver: true }),
       ]),
     );
     loopRef.current = loop;
