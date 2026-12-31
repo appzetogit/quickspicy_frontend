@@ -309,14 +309,17 @@ export function CheckoutScreen() {
   const availability = checkout.calculation?.paymentAvailability ?? null;
   const onlineOk = availability?.onlineAvailable ?? true;
   const codOk = codAllowed && (availability?.codAvailable ?? true);
+  const walletOk = availability?.walletAvailable ?? true;
+  const walletBalance = checkout.calculation?.walletBalance ?? null;
   const isOnlineIndex = (i: number) => i === 0 || i === 1 || i === 2;
 
   // A method that became unavailable (zone switch, bigger bill) never stays picked.
   useEffect(() => {
     if (isOnlineIndex(selectedPaymentMethodIndex) && !onlineOk) setSelectedPaymentMethodIndex(codOk ? 4 : 3);
     else if (selectedPaymentMethodIndex === 4 && !codOk) setSelectedPaymentMethodIndex(onlineOk ? 0 : 3);
+    else if (selectedPaymentMethodIndex === 3 && !walletOk && (onlineOk || codOk)) setSelectedPaymentMethodIndex(onlineOk ? 0 : 4);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onlineOk, codOk]);
+  }, [onlineOk, codOk, walletOk]);
 
   /// Maps UI payment selection to backend enum (razorpay | wallet | cash)
   const paymentMethod = selectedPaymentMethodIndex === 3 ? 'wallet' : selectedPaymentMethodIndex === 4 ? 'cash' : 'razorpay';
@@ -376,6 +379,12 @@ export function CheckoutScreen() {
     if (isOnlineIndex(selectedPaymentMethodIndex) && !onlineOk) {
       setSelectedPaymentMethodIndex(codOk ? 4 : 3);
       toast(availability?.onlineMessage || 'Online payment is not available right now. Please choose another payment method.');
+      return;
+    }
+
+    if (selectedPaymentMethodIndex === 3 && !walletOk) {
+      if (onlineOk || codOk) setSelectedPaymentMethodIndex(onlineOk ? 0 : 4);
+      toast(availability?.walletMessage || 'Wallet payment is not available at the moment.');
       return;
     }
 
@@ -1423,6 +1432,7 @@ export function CheckoutScreen() {
     subtitle,
     recommendedTag,
     logos = [],
+    disabled = false,
   }: {
     index: number;
     icon: (color: string) => React.ReactNode;
@@ -1430,12 +1440,16 @@ export function CheckoutScreen() {
     subtitle: string;
     recommendedTag?: string;
     logos?: ImageSourcePropType[];
+    disabled?: boolean;
   }) => {
     const isSelected = selectedPaymentMethodIndex === index;
     const iconThemeColor = isSelected ? AppColors.primary : isDark ? '#94A3B8' : '#64748B';
 
     return (
       <Pressable
+        disabled={disabled}
+        accessibilityState={{ disabled, selected: isSelected }}
+        style={{ opacity: disabled ? 0.5 : 1 }}
         onPress={() => {
           Haptics.light();
           setSelectedPaymentMethodIndex(index);
@@ -1581,7 +1595,9 @@ export function CheckoutScreen() {
           index: 3,
           icon: () => <AssetImage source={IMG.logo} width={32} height={20} />,
           title: 'Quick Spicy Wallet',
-          subtitle: 'Pay from your Quick Spicy balance',
+          // Switched off in this area: still listed, so the balance shows.
+          subtitle: walletBalance != null ? `Balance: ₹${walletBalance.toFixed(2)}` : 'Pay from your Quick Spicy balance',
+          disabled: !walletOk,
         });
       case 4:
         return buildPaymentOptionRow({
@@ -1635,6 +1651,7 @@ export function CheckoutScreen() {
       {[
         availability?.noneAvailable ? availability.noneMessage : '',
         !onlineOk ? (availability?.onlineMessage ?? '') : '',
+        !walletOk ? (availability?.walletMessage ?? '') : '',
         !codOk
           ? availability?.codAvailable === false
             ? availability.codMessage

@@ -315,6 +315,8 @@ export interface PaymentAvailability {
   codMessage: string;
   onlineAvailable: boolean;
   onlineMessage: string;
+  walletAvailable: boolean;
+  walletMessage: string;
   noneAvailable: boolean;
   noneMessage: string;
 }
@@ -324,16 +326,27 @@ export class OrderCalculation {
   readonly priceChanges: PriceChange[];
   readonly pricing: OrderPricing;
   readonly paymentAvailability: PaymentAvailability;
+  /** The customer's wallet balance; null when the server did not send it. */
+  readonly walletBalance: number | null;
 
-  constructor(p: { items: Json[]; priceChanges: PriceChange[]; pricing: OrderPricing; paymentAvailability?: PaymentAvailability }) {
+  constructor(p: {
+    items: Json[];
+    priceChanges: PriceChange[];
+    pricing: OrderPricing;
+    paymentAvailability?: PaymentAvailability;
+    walletBalance?: number | null;
+  }) {
     this.items = p.items;
     this.priceChanges = p.priceChanges;
     this.pricing = p.pricing;
+    this.walletBalance = p.walletBalance ?? null;
     this.paymentAvailability = p.paymentAvailability ?? {
       codAvailable: true,
       codMessage: '',
       onlineAvailable: true,
       onlineMessage: '',
+      walletAvailable: true,
+      walletMessage: '',
       noneAvailable: false,
       noneMessage: '',
     };
@@ -348,6 +361,7 @@ export class OrderCalculation {
       items: (asList(json['items']) ?? []).filter(isMap),
       priceChanges: (asList(json['priceChanges']) ?? []).filter(isMap).map((e) => PriceChange.fromApi(e)),
       pricing: OrderPricing.fromApi(isMap(json['pricing']) ? json['pricing'] : {}),
+      walletBalance: isMap(json['wallet']) && typeof json['wallet']['balance'] === 'number' ? json['wallet']['balance'] : null,
       paymentAvailability: (() => {
         const a = json['paymentAvailability'];
         if (!isMap(a)) return undefined;
@@ -357,6 +371,8 @@ export class OrderCalculation {
           codMessage: s(a['codMessage']),
           onlineAvailable: a['onlinePaymentAvailable'] !== false,
           onlineMessage: s(a['onlinePaymentMessage']),
+          walletAvailable: a['walletPaymentAvailable'] !== false,
+          walletMessage: s(a['walletPaymentMessage']),
           noneAvailable: a['noPaymentMethodAvailable'] === true,
           noneMessage: s(a['noPaymentMethodMessage']),
         };

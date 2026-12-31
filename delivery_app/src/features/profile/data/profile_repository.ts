@@ -1,7 +1,7 @@
 import axios, { type AxiosInstance } from 'axios';
 
 import { Provider } from '../../../core/state/riverpod';
-import { Result, AppError, CashLimitError, NetworkError, PhotoRequiredError } from '../../../core/error/result';
+import { Result, AppError, CashLimitError, NetworkError, AutoOfflineError, PhotoRequiredError } from '../../../core/error/result';
 import { ApiEndpoints } from '../../../core/network/api_endpoints';
 import { dioProvider } from '../../../core/network/dio_client';
 import { DeliveryPartner } from '../../auth/data/models/delivery_partner';
@@ -84,10 +84,13 @@ export class ProfileRepository {
 
   updateAvailability(
     isOnline: boolean,
-    { lat, lng }: { lat?: number | null; lng?: number | null } = {},
+    { lat, lng, ping = false }: { lat?: number | null; lng?: number | null; ping?: boolean } = {},
   ): Promise<Result<DeliveryPartner, AppError>> {
     return this._patch(ApiEndpoints.availability, {
       status: isOnline ? 'online' : 'offline',
+      // True for the phone reporting its position, false for the rider's own
+      // tap: after the night's automatic offline only the tap counts.
+      ping,
       // Backend reads `latitude`/`longitude` (DELIVERY_API_SPEC.md §3) — `lat`/`lng`
       // are silently ignored, leaving lastLat/lastLng unset and the partner
       // invisible to dispatch's nearby-partner radius search.
@@ -221,6 +224,9 @@ export class ProfileRepository {
     }
     if (isMap && responseData['code'] === 'RIDER_PHOTO_REQUIRED') {
       return new PhotoRequiredError(`${responseData['message'] ?? 'Take your photo to go online.'}`);
+    }
+    if (isMap && responseData['code'] === 'RIDER_AUTO_OFFLINE') {
+      return new AutoOfflineError(`${responseData['message'] ?? 'You are offline. Go online again to get orders.'}`);
     }
     const message = isMap
       ? ((typeof responseData['message'] === 'string' ? responseData['message'] : null) ??

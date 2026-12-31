@@ -6,7 +6,8 @@
  *    keyboard, so the activity pads its own content by both.
  *
  * And 16 KB memory pages, which Play requires: NDK 28 builds for them by
- * default, and expo-image's GIF and AVIF decoders need their newer builds.
+ * default, and expo-image's GIF and AVIF decoders and expo-camera's barcode
+ * reader need their newer builds.
  */
 const { withAndroidManifest, withMainActivity, withProjectBuildGradle, AndroidConfig } = require('expo/config-plugins');
 
@@ -37,11 +38,12 @@ function patchMainActivity(src) {
 
 const NDK = '28.2.13676358';
 const FORCE = `allprojects {
-    // 16 KB pages: the versions expo-image asks for are 4 KB only.
+    // 16 KB pages: the versions expo-image and expo-camera ask for are 4 KB only.
     configurations.all {
         resolutionStrategy {
             force 'com.github.penfeizhou.android.animation:gif:3.0.5'
             force 'org.aomedia.avif.android:avif:1.1.1.14d8e3c4'
+            force 'com.google.mlkit:barcode-scanning:17.3.0'
         }
     }
 `;

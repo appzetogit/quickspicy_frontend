@@ -119,4 +119,7 @@ export class CashLimitError extends AppError {
 /** Today's photo is mandatory and has not been taken, so the server keeps the rider offline. */
 export class PhotoRequiredError extends AppError {}
 
+/** The server took the rider offline for the night; only they can go online again. */
+export class AutoOfflineError extends AppError {}
+
 export class UnknownError extends AppError {}

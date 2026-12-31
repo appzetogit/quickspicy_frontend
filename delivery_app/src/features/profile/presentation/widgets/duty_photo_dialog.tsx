@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
+import { Camera, CameraView } from 'expo-camera';
 import type { AppError, Result } from '../../../../core/error/result';
 import { AppColors, useAppPalette } from '../../../../core/theme/app_colors';
 import { Colors, withAlpha } from '../../../../presentation/branding/app_colors';
@@ -19,7 +19,8 @@ type Props = {
 
 /**
  * The rider's live photo before going online. True once it is saved, or
- * skipped where it is optional. Camera only: the gallery is never offered.
+ * skipped where it is optional. Front camera only: the phone's own camera app
+ * has a button to switch cameras, so the picture is taken here, without one.
  */
 export async function askDutyPhoto(props: Props): Promise<boolean> {
   const done = await showDialog<boolean>({
@@ -38,6 +39,10 @@ function DutyPhotoDialog({ required, upload, close }: Props & { close: (done: bo
   const [error, setError] = useState('');
   /** Refused for good: only the phone's settings can allow the camera now. */
   const [blocked, setBlocked] = useState(false);
+  const camera = useRef<CameraView>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  /** The preview is running: a picture asked for sooner fails. */
+  const [cameraReady, setCameraReady] = useState(false);
 
   const send = async (taken: DutyPhoto) => {
     setBusy(true);
@@ -50,12 +55,18 @@ function DutyPhotoDialog({ required, upload, close }: Props & { close: (done: bo
     });
   };
 
-  const takePhoto = async () => {
+  const closeCamera = (message = '') => {
+    setCameraOpen(false);
+    setCameraReady(false);
+    if (message) setError(message);
+  };
+
+  const openCamera = async () => {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      const permission = await Camera.requestCameraPermissionsAsync();
       setBlocked(!permission.granted && !permission.canAskAgain);
       if (!permission.granted) {
         setError(
@@ -65,18 +76,28 @@ function DutyPhotoDialog({ required, upload, close }: Props & { close: (done: bo
         );
         return;
       }
-      const shot = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
-        quality: 0.5,
-        cameraType: ImagePicker.CameraType.front,
-      });
-      const asset = shot.canceled ? null : shot.assets[0];
-      if (asset == null) return;
-      const taken = { uri: asset.uri, mimeType: asset.mimeType };
-      setPhoto(taken);
-      await send(taken);
+      setPhoto(null);
+      setCameraOpen(true);
     } catch {
       setError('The camera could not be opened. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const takePhoto = async () => {
+    if (busy || !cameraReady) return;
+    setBusy(true);
+    setError('');
+    try {
+      const shot = await camera.current?.takePictureAsync({ quality: 0.5 });
+      if (shot == null) throw new Error('no picture');
+      const taken = { uri: shot.uri, mimeType: 'image/jpeg' };
+      setPhoto(taken);
+      closeCamera();
+      await send(taken);
+    } catch {
+      setError('The photo could not be taken. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -105,6 +126,17 @@ function DutyPhotoDialog({ required, upload, close }: Props & { close: (done: bo
   return (
     <View style={{ width: Math.min(width - 40, 380), maxHeight: height * 0.88, borderRadius: 22, overflow: 'hidden', backgroundColor: c.surface }}>
       <ScrollView bounces={false} contentContainerStyle={{ padding: 20 }}>
+        {cameraOpen ? (
+          <View style={{ alignSelf: 'center', width: 225, height: 300, borderRadius: 18, overflow: 'hidden', backgroundColor: Colors.black }}>
+            <CameraView
+              ref={camera}
+              facing="front"
+              style={{ flex: 1 }}
+              onCameraReady={() => setCameraReady(true)}
+              onMountError={() => closeCamera('The front camera could not be opened. Close other camera apps and try again.')}
+            />
+          </View>
+        ) : (
         <View
           style={{
             alignSelf: 'center',
@@ -123,6 +155,7 @@ function DutyPhotoDialog({ required, upload, close }: Props & { close: (done: bo
             <Icon name="photo_camera_outlined" size={56} color={AppColors.primary} />
           )}
         </View>
+        )}
         <Text style={{ marginTop: 16, fontSize: 19, fontWeight: '800', textAlign: 'center', color: c.textPrimary }}>
           Take your photo to go online
         </Text>
@@ -145,7 +178,9 @@ function DutyPhotoDialog({ required, upload, close }: Props & { close: (done: bo
         <View style={{ height: 8 }} />
         {blocked && button('Open Settings', () => void Linking.openSettings(), true)}
         {photo != null && button('Try again', () => void send(photo), true)}
-        {button(photo != null ? 'Retake photo' : blocked ? 'I have allowed it' : 'Open camera', () => void takePhoto(), photo == null && !blocked)}
+        {cameraOpen
+          ? button(cameraReady ? 'Take photo' : 'Starting camera…', () => void takePhoto(), true)
+          : button(photo != null ? 'Retake photo' : blocked ? 'I have allowed it' : 'Open camera', () => void openCamera(), photo == null && !blocked)}
         {required ? button('Stay offline', () => close(false), false) : button('Skip for now', () => close(true), false)}
       </ScrollView>
     </View>

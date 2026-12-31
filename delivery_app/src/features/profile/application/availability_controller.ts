@@ -2,7 +2,7 @@ import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 
 import { Notifier, NotifierProvider, type StreamSubscription } from '../../../core/state/riverpod';
-import { Result, AppError, CashLimitError, NetworkError, PhotoRequiredError } from '../../../core/error/result';
+import { Result, AppError, AutoOfflineError, CashLimitError, NetworkError, PhotoRequiredError } from '../../../core/error/result';
 import { locationServiceProvider, type Position } from '../../../core/services/location_service';
 import { RiderOnlineService } from '../../../core/services/rider_online_service';
 import { socketServiceProvider, offerLog } from '../../../core/services/socket_service';
@@ -329,7 +329,7 @@ export class AvailabilityController extends Notifier<boolean> {
     if (this._goingOffline || !this._positionSub) return;
     this._lastPing = new Date();
     this._lastSent = fix;
-    const call = this._repository.updateAvailability(true, { lat: fix.latitude, lng: fix.longitude });
+    const call = this._repository.updateAvailability(true, { lat: fix.latitude, lng: fix.longitude, ping: true });
     this._pingInFlight = call;
     const result = await call;
     if (this._pingInFlight === call) this._pingInFlight = null;
@@ -350,12 +350,15 @@ export class AvailabilityController extends Notifier<boolean> {
           this.ref.read(cashLimitBlockProvider.notifier).show(e);
         }
         // The server had already closed this shift and will not open another
-        // without today's photo. A trip in hand keeps refreshing.
-        if (e instanceof PhotoRequiredError) {
+        // without today's photo, or without the rider's own tap after the
+        // night's automatic offline. A trip in hand keeps refreshing.
+        if (e instanceof PhotoRequiredError || e instanceof AutoOfflineError) {
           this._stopTracking();
           this.ref.read(ordersControllerProvider.notifier).startTripPolling();
           this.state = false;
-          showSnackBar({ message: 'You are offline. Go online again to take today’s photo.' });
+          showSnackBar({
+            message: e instanceof AutoOfflineError ? e.message : 'You are offline. Go online again to take today’s photo.',
+          });
         }
       },
     });

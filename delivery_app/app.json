@@ -2,7 +2,7 @@
   "expo": {
     "name": "QuickSpicy Delivery Partner",
     "slug": "quickspicy-delivery",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "orientation": "portrait",
     "icon": "./assets/images/logo.png",
     "scheme": "quickspicydelivery",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.quickspicy.delivery",
-      "versionCode": 13,
+      "versionCode": 14,
       "splash": {
         "image": "./assets/images/splash_android.png",
         "resizeMode": "contain",
@@ -29,7 +29,8 @@
       "blockedPermissions": [
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_VIDEO",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.RECORD_AUDIO"
       ],
       "permissions": [
         "ACCESS_FINE_LOCATION",
@@ -87,6 +88,14 @@
         {
           "photosPermission": "Used to upload your profile photo, documents and UPI QR code.",
           "cameraPermission": "Used to take your selfie and document photos."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Used to take your selfie and document photos.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       [
