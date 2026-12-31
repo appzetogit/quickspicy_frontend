@@ -58,6 +58,16 @@ module.exports = function withAndroidTarget36(config) {
   config = withAndroidManifest(config, (cfg) => {
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(cfg.modResults);
     app.$['android:enableOnBackInvokedCallback'] = 'false';
+    // Pushes from servers not yet updated carry the old Flutter click_action;
+    // without this filter tapping one did nothing (restaurant and rider have it).
+    const activity = AndroidConfig.Manifest.getMainActivityOrThrow(cfg.modResults);
+    activity['intent-filter'] = activity['intent-filter'] || [];
+    if (!activity['intent-filter'].some((f) => (f.action || []).some((a) => a.$['android:name'] === 'FLUTTER_NOTIFICATION_CLICK'))) {
+      activity['intent-filter'].push({
+        action: [{ $: { 'android:name': 'FLUTTER_NOTIFICATION_CLICK' } }],
+        category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+      });
+    }
     return cfg;
   });
   config = withProjectBuildGradle(config, (cfg) => {

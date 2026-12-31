@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quick Spicy",
     "slug": "minto-user",
-    "version": "1.0.13",
+    "version": "1.0.14",
     "orientation": "portrait",
     "icon": "./assets/images/logo.png",
     "scheme": "mintofood",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.quickspicy.user",
-      "versionCode": 17,
+      "versionCode": 18,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive_icon.png",
