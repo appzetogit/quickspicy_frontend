@@ -408,6 +408,7 @@ function totals(order: OrderModel, narrow: boolean): string {
     ${p.deliveryTip > 0 ? totalRow('Delivery tip', rs(p.deliveryTip)) : ''}
     ${totalTax > 0 ? totalRow('Taxes (GST)', rs(totalTax)) : ''}
     ${totalRow(discountLabel, p.discount > 0 ? `- ${rs(p.discount)}` : rs(0))}
+    ${p.roundOff > 0 ? totalRow('Round off', `- ${rs(p.roundOff)}`) : ''}
     <div style="padding:6pt 0"><div style="border-top:1pt solid #BDBDBD;height:0"></div></div>
     ${totalRow('Total amount', rs(billTotal), { emphasis: true })}
   </div>`;

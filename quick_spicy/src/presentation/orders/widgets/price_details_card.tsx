@@ -165,6 +165,14 @@ export function PriceDetailsCard({ order }: { order: OrderModel }) {
           labelColor={secondaryTextColor}
         />
       )}
+      {order.roundOff > 0 && (
+        <BillRow
+          label="Round off"
+          value={`-${rupees(order.roundOff)}`}
+          valColor={primaryTextColor}
+          labelColor={secondaryTextColor}
+        />
+      )}
 
       <View style={{ height: 12 }} />
       <View style={{ height: 1, backgroundColor: dividerColor }} />

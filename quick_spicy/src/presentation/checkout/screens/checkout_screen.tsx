@@ -1208,6 +1208,12 @@ export function CheckoutScreen() {
                 {billRow(row.label, -row.amount, { highlight: true })}
               </React.Fragment>
             ))}
+            {p.roundOff > 0 && (
+              <>
+                <View style={{ height: 6 }} />
+                {billRow('Round off', -p.roundOff)}
+              </>
+            )}
             <View style={{ height: 10 }} />
 
             {/* Dashed horizontal line separator */}

@@ -24,6 +24,7 @@ export interface OrderPricingParams {
   quickDeliveryFee: number;
   discount: number;
   tip?: number;
+  roundOff?: number;
   total: number;
   gstRate?: number;
   deliveryFeeGstRate?: number;
@@ -55,6 +56,8 @@ export class OrderPricing {
   readonly quickDeliveryFee: number;
   readonly discount: number;
   readonly tip: number;
+  /** Paise left off so the total is whole rupees; 0 when there were none. */
+  readonly roundOff: number;
   readonly total: number;
 
   /**
@@ -105,6 +108,7 @@ export class OrderPricing {
     this.quickDeliveryFee = p.quickDeliveryFee;
     this.discount = p.discount;
     this.tip = p.tip ?? 0;
+    this.roundOff = p.roundOff ?? 0;
     this.total = p.total;
     this.gstRate = p.gstRate ?? 0;
     this.deliveryFeeGstRate = p.deliveryFeeGstRate ?? 0;
@@ -225,6 +229,7 @@ export class OrderPricing {
       // fallback chain OrderModel already uses for a placed order's pricing.
       discount: OrderPricing._d(json['discount'] ?? json['discountAmount'] ?? json['couponDiscount']),
       tip: OrderPricing._d(json['tipAmount'] ?? json['tip']),
+      roundOff: OrderPricing._d(json['roundOff']),
       total: OrderPricing._d(json['total'] ?? json['finalAmount'] ?? json['totalPayable']),
       gstRate: OrderPricing._d(json['gstRate']),
       deliveryFeeGstRate: OrderPricing._d(json['deliveryFeeGstRate']),

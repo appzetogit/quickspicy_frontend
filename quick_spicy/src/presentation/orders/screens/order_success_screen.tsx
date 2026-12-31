@@ -589,6 +589,7 @@ function ItemsCard({ order }: { order: OrderModel }) {
       ))}
       {order.walletUsed > 0 && billRow('Wallet Discount', `-${fmt(order.walletUsed)}`, AppColors.success, secondary)}
       {order.driverTip > 0 && billRow('Tip', fmt(order.driverTip), textColor, secondary)}
+      {order.roundOff > 0 && billRow('Round off', `-${fmt(order.roundOff)}`, textColor, secondary)}
       {divider}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={{ fontSize: 16, fontWeight: '700', color: textColor }}>Total Paid</Text>

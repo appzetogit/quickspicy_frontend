@@ -133,6 +133,9 @@ export class OrderPricingModel {
   readonly deliveryFeeGst: number;
   readonly deliveryTip: number;
 
+  /// Paise left off so the customer's total is whole rupees.
+  readonly roundOff: number;
+
   /// The customer paid extra for quick delivery: prepare this one first.
   readonly isQuickDelivery: boolean;
 
@@ -151,6 +154,7 @@ export class OrderPricingModel {
     total: number;
     deliveryFeeGst?: number;
     deliveryTip?: number;
+    roundOff?: number;
     packingMinutes?: number | null;
     isQuickDelivery?: boolean;
   }) {
@@ -164,6 +168,7 @@ export class OrderPricingModel {
     this.total = p.total;
     this.deliveryFeeGst = p.deliveryFeeGst ?? 0;
     this.deliveryTip = p.deliveryTip ?? 0;
+    this.roundOff = p.roundOff ?? 0;
     this.packingMinutes = p.packingMinutes ?? null;
     this.isQuickDelivery = p.isQuickDelivery ?? false;
   }
@@ -181,6 +186,7 @@ export class OrderPricingModel {
       total: asNum(json['total']) ?? 0,
       deliveryFeeGst: asNum(json['deliveryFeeGst']) ?? 0,
       deliveryTip: asNum(json['deliveryTip'] ?? json['tip']) ?? 0,
+      roundOff: asNum(json['roundOff']) ?? 0,
       packingMinutes: packing == null ? null : Math.trunc(packing),
       isQuickDelivery: json['deliveryMode'] === 'quick',
     });

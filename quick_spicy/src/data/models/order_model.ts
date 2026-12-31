@@ -355,6 +355,8 @@ export interface OrderModelParams {
   walletUsed?: number;
   rewardDiscount?: number;
   driverTip?: number;
+  /** Paise left off so the total is whole rupees. */
+  roundOff?: number;
   currency?: string;
   paymentMethod?: string;
   paymentStatus?: string;
@@ -444,6 +446,7 @@ export class OrderModel {
   readonly walletUsed: number;
   readonly rewardDiscount: number;
   readonly driverTip: number;
+  readonly roundOff: number;
   readonly currency: string;
 
   readonly paymentMethod: string;
@@ -528,6 +531,7 @@ export class OrderModel {
     this.walletUsed = p.walletUsed ?? 0;
     this.rewardDiscount = p.rewardDiscount ?? 0;
     this.driverTip = p.driverTip ?? 0;
+    this.roundOff = p.roundOff ?? 0;
     this.currency = p.currency ?? 'INR';
     this.paymentMethod = p.paymentMethod ?? '';
     this.paymentStatus = p.paymentStatus ?? '';
@@ -1041,6 +1045,7 @@ export class OrderModel {
       walletUsed: _money(pricing['walletUsed'] ?? pricing['walletDiscount']),
       rewardDiscount: _money(pricing['rewardDiscount']),
       driverTip: _money(pricing['tip'] ?? pricing['driverTip'] ?? pricing['deliveryTip'] ?? json['tipAmount']),
+      roundOff: _money(pricing['roundOff']),
       currency: str(pricing['currency'] ?? 'INR'),
       paymentMethod: str(payment['method'] ?? ''),
       paymentStatus: str(payment['status'] ?? ''),

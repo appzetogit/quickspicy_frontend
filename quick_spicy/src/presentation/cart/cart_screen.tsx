@@ -507,6 +507,15 @@ export function CartScreen() {
                 </View>
               </React.Fragment>
             ))}
+            {(pricing?.roundOff ?? 0) > 0 && (
+              <>
+                <View style={{ height: 3 }} />
+                <View style={styles.rowBetween}>
+                  <Text style={billLabel}>Round off</Text>
+                  <Text style={billValue}>{`-${amount(pricing?.roundOff)}`}</Text>
+                </View>
+              </>
+            )}
           </>
         )}
 
