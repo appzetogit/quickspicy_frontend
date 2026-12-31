@@ -110,6 +110,15 @@ export async function agreeToLocation(step: 'access' | 'background'): Promise<bo
 }
 
 /**
+ * How the phone is asked for its position. High accuracy every few seconds
+ * keeps the GPS chip on, so only a trip gets it: the customer is watching.
+ * A rider waiting for an order just has to stay placed for dispatch, which
+ * takes positions up to 45 minutes old.
+ */
+const ON_TRIP = { accuracy: Location.Accuracy.High, timeInterval: 5000 };
+const WAITING = { accuracy: Location.Accuracy.Balanced, timeInterval: 60000 };
+
+/**
  * Streams GPS positions while the partner is online. On Android this runs
  * as a foreground service with a persistent notification (via expo-location's
  * `foregroundService` option) so pings keep flowing when the app is
@@ -125,6 +134,32 @@ export class LocationService {
   }
   get isTracking(): boolean {
     return this._positionSubscription != null;
+  }
+
+  private _onTrip = false;
+  private _restartWatch: (() => void) | null = null;
+
+  private get _rate() {
+    return this._onTrip ? ON_TRIP : WAITING;
+  }
+
+  /**
+   * Fast GPS for a trip, slow while waiting. True when that is a change; the
+   * caller then restarts the background task ([startBackgroundTask]), which
+   * Android only allows with the app in front.
+   */
+  setOnTrip(onTrip: boolean): boolean {
+    if (onTrip === this._onTrip) return false;
+    this._onTrip = onTrip;
+    if (!this.isTracking) return false;
+    this._restartWatch?.();
+    // The position held may be a minute old and rough; the trip needs a good one now.
+    // One already being fetched was asked for at the slow, rough setting.
+    if (onTrip) {
+      this._freshFix = null;
+      void this.freshPosition();
+    }
+    return true;
   }
 
   private _startupPromptAsked = false;
@@ -244,14 +279,16 @@ export class LocationService {
   freshPosition(timeoutMs = 8000): Promise<Position | null> {
     if (this._freshFix != null) return this._freshFix;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const fix = Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
+    const fix = Location.getCurrentPositionAsync({ accuracy: this._rate.accuracy })
       .then((l) => toPosition(l))
       .catch(() => null);
     const timeout = new Promise<null>((resolve) => {
       timer = setTimeout(() => resolve(null), timeoutMs);
     });
-    this._freshFix = Promise.race([fix, timeout]).then((pos) => {
+    const mine: Promise<Position | null> = Promise.race([fix, timeout]).then((pos) => {
       clearTimeout(timer);
+      // Replaced by a better one when a trip started.
+      if (this._freshFix !== mine) return pos;
       this._freshFix = null;
       if (pos != null) {
         this.lastPosition = pos;
@@ -259,7 +296,8 @@ export class LocationService {
       }
       return pos;
     });
-    return this._freshFix;
+    this._freshFix = mine;
+    return mine;
   }
 
   /** One at a time: a stop still running must not undo the start after it. */
@@ -278,11 +316,10 @@ export class LocationService {
         // Always, even when it says it is started: one restored after Android
         // killed the app has no foreground service, and starting again adds it.
         await Location.startLocationUpdatesAsync(LOCATION_TASK, {
-          accuracy: Location.Accuracy.High,
+          ...this._rate,
           // By time, not distance: a rider waiting for an order does not move,
           // and timers do not run in the background to ping for them.
           distanceInterval: 0,
-          timeInterval: 5000,
           pausesUpdatesAutomatically: false,
           showsBackgroundLocationIndicator: true,
           foregroundService: {
@@ -330,26 +367,33 @@ export class LocationService {
       this._positionController.add(pos);
     };
 
-    let cancelled = false;
-    let watch: Location.LocationSubscription | null = null;
+    let stopWatch = () => {};
+    const startWatch = () => {
+      stopWatch();
+      let cancelled = false;
+      let watch: Location.LocationSubscription | null = null;
+      stopWatch = () => {
+        cancelled = true;
+        watch?.remove();
+        watch = null;
+      };
+      void Location.watchPositionAsync({ ...this._rate, distanceInterval: 15 }, (l) => onPosition(toPosition(l)))
+        .then((sub) => {
+          if (cancelled) sub.remove();
+          else watch = sub;
+        })
+        .catch((e) => console.log(`[LocationService] watchPositionAsync failed: ${e}`));
+    };
 
     _taskListeners.add(onPosition);
-    void Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.High, distanceInterval: 15, timeInterval: 5000 },
-      (l) => onPosition(toPosition(l)),
-    )
-      .then((sub) => {
-        if (cancelled) sub.remove();
-        else watch = sub;
-      })
-      .catch((e) => console.log(`[LocationService] watchPositionAsync failed: ${e}`));
+    startWatch();
+    this._restartWatch = startWatch;
 
     this._positionSubscription = {
       cancel: () => {
-        cancelled = true;
         _taskListeners.delete(onPosition);
-        watch?.remove();
-        watch = null;
+        this._restartWatch = null;
+        stopWatch();
       },
     };
   }

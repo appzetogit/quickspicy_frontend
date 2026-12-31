@@ -9,7 +9,7 @@ import { socketServiceProvider, offerLog } from '../../../core/services/socket_s
 import { AuthAuthenticated } from '../../auth/application/auth_state';
 import { authControllerProvider } from '../../auth/application/auth_controller';
 import { ordersControllerProvider } from '../../orders/application/orders_controller';
-import { OrdersLoaded } from '../../orders/application/orders_state';
+import { OrdersLoaded, type OrdersState } from '../../orders/application/orders_state';
 import { ProfileRepository, profileRepositoryProvider, type DutyPhotoStatus } from '../data/profile_repository';
 import { askDutyPhoto } from '../presentation/widgets/duty_photo_dialog';
 import { showSnackBar } from '../../../ui/overlay';
@@ -53,6 +53,7 @@ export class AvailabilityController extends Notifier<boolean> {
   private _repository!: ProfileRepository;
   private _positionSub: StreamSubscription | null = null;
   private _keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+  private _stopTripWatch: (() => void) | null = null;
   private _lastPing = new Date(0);
   private _toggling = false;
   private _lastSent: Position | null = null;
@@ -81,6 +82,8 @@ export class AvailabilityController extends Notifier<boolean> {
       appState.remove();
       this._positionSub?.cancel();
       this._positionSub = null;
+      this._stopTripWatch?.();
+      this._stopTripWatch = null;
       if (this._keepAliveTimer) clearInterval(this._keepAliveTimer);
       this._keepAliveTimer = null;
       // Covers logout, which resets this controller without going through
@@ -238,6 +241,14 @@ export class AvailabilityController extends Notifier<boolean> {
 
   private async _startTracking(): Promise<void> {
     const locationService = this.ref.read(locationServiceProvider);
+    // Before tracking starts, so it starts at the right speed.
+    this._stopTripWatch?.();
+    locationService.setOnTrip(false);
+    this._stopTripWatch = this.ref.listen<OrdersState>(
+      ordersControllerProvider,
+      (_prev, orders) => this._matchGpsToTrip(orders),
+      { fireImmediately: true },
+    );
     locationService.startTracking();
     void this._keepAlive();
     this._positionSub?.cancel();
@@ -268,6 +279,21 @@ export class AvailabilityController extends Notifier<boolean> {
     } else if (this._positionSub) {
       await RiderOnlineService.start();
     }
+  }
+
+  /**
+   * Fast GPS only while a trip is open. Loading and failed states say nothing
+   * about the trip, so they change nothing. When Android refuses the restart
+   * (the app is not in front) the old speed carries on until [_keepAlive]
+   * runs again as the rider opens the app.
+   */
+  private _matchGpsToTrip(orders: OrdersState): void {
+    if (!(orders instanceof OrdersLoaded)) return;
+    const service = this.ref.read(locationServiceProvider);
+    if (!service.setOnTrip(orders.currentOrder != null)) return;
+    void service.startBackgroundTask().then((started) => {
+      if (started) void RiderOnlineService.stop();
+    });
   }
 
   /**
@@ -338,6 +364,8 @@ export class AvailabilityController extends Notifier<boolean> {
   private _stopTracking(): void {
     this._positionSub?.cancel();
     this._positionSub = null;
+    this._stopTripWatch?.();
+    this._stopTripWatch = null;
     if (this._keepAliveTimer) clearInterval(this._keepAliveTimer);
     this._keepAliveTimer = null;
     this.ref.read(locationServiceProvider).stopTracking();
@@ -352,8 +380,9 @@ export class AvailabilityController extends Notifier<boolean> {
     const now = new Date();
     const since = now.getTime() - this._lastPing.getTime();
     if (since < 4000) return;
-    // Standing still, once a minute is enough to stay in dispatch.
-    if (since < 60000 && this._lastSent != null && movedMetres(this._lastSent, position) < 15) return;
+    // Standing still, once a minute is enough to stay in dispatch. A little
+    // under, or a fix arriving a moment early skips a whole minute.
+    if (since < 55000 && this._lastSent != null && movedMetres(this._lastSent, position) < 15) return;
     void this._sendPing(position);
 
     const ordersState = this.ref.read(ordersControllerProvider);
