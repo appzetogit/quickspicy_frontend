@@ -6,7 +6,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import Animated, {
   Easing,
@@ -61,29 +60,15 @@ function heartbeat(t: number): number {
   return tween(easeInCubic(Math.min(1, (t - 0.6) / 0.4)), 1.14, 1.0);
 }
 
-/** The theme and day the festive splash last played, e.g. "newyear:Wed Dec 30 2026". */
-const FESTIVE_SPLASH_KEY = 'festive_splash_seen_v1';
-
 export function SplashScreen() {
   const ref = useProviderRef();
   const mountedRef = useRef(true);
   const [logoFailed, setLogoFailed] = useState(false);
   // The admin's Christmas or New Year theme: the splash is its animation, and
   // the app moves on when it ends (or is tapped) instead of after the logo.
-  // Only on the first open of the day: five seconds on every open made the
-  // app feel slow. Other opens get the normal splash.
+  // On every open: the admin wants it seen (a tap skips it).
   const seasonal = useWatch(seasonalThemeProvider);
-  const festiveDay = `${seasonal}:${new Date().toDateString()}`;
-  const [festiveSeen, setFestiveSeen] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    AsyncStorage.getItem(FESTIVE_SPLASH_KEY)
-      .then((v) => setFestiveSeen(v))
-      .catch(() => setFestiveSeen(null));
-  }, []);
-  const festive = seasonal !== 'default' && festiveSeen !== undefined && festiveSeen !== festiveDay;
-  useEffect(() => {
-    if (festive) void AsyncStorage.setItem(FESTIVE_SPLASH_KEY, festiveDay).catch(() => undefined);
-  }, [festive, festiveDay]);
+  const festive = seasonal !== 'default';
   const festiveRef = useRef(festive);
   festiveRef.current = festive;
 

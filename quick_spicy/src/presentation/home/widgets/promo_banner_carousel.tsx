@@ -12,7 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { useVideoPlayer, VideoView, type VideoThumbnail } from 'expo-video';
 import { NavigationContext } from '@react-navigation/native';
 import { Haptics } from '../../../core/utils/haptics';
 import type { PromoBannerModel } from '../../../data/models/promo_banner_model';
@@ -320,10 +320,24 @@ function BannerVideo({
   onEnd: () => void;
 }) {
   const [started, setStarted] = useState(false);
+  // No poster from the admin: the clip's first frame stands in, so the slide
+  // is never empty while the clip loads or sits beside the one playing.
+  const [frame, setFrame] = useState<VideoThumbnail | null>(null);
   const player = useVideoPlayer(banner.videoUrl, (p) => {
     p.muted = true;
     p.loop = loop;
   });
+  useEffect(() => {
+    if (banner.imageUrl.length > 0) return;
+    let live = true;
+    player
+      .generateThumbnailsAsync(0.1)
+      .then((t) => live && t[0] && setFrame(t[0]))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [player, banner.imageUrl]);
   useEffect(() => {
     player.loop = loop;
   }, [player, loop]);
@@ -333,6 +347,10 @@ function BannerVideo({
   }, [player, playing]);
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
+  // Not player.loop: reading it off the main thread throws on Android
+  // (expo-video 2.0.6), which killed every listener below.
+  const loopRef = useRef(loop);
+  loopRef.current = loop;
   const ended = useRef(false);
   useEffect(() => {
     if (playing) ended.current = false;
@@ -341,7 +359,7 @@ function BannerVideo({
     // Reported once per play-through. timeUpdate is a back-up for players
     // that stop on the last frame without sending playToEnd.
     const finish = () => {
-      if (player.loop || ended.current) return;
+      if (loopRef.current || ended.current) return;
       ended.current = true;
       player.pause();
       player.currentTime = 0;
@@ -366,12 +384,15 @@ function BannerVideo({
     };
   }, [player]);
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: '#2A1B3D' }}>
       <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsFullscreen={false} />
       {!started && banner.imageUrl.length > 0 && (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <SmartImage url={banner.imageUrl} category={ImageCategory.restaurant} />
         </View>
+      )}
+      {!started && banner.imageUrl.length === 0 && frame != null && (
+        <Image source={frame} contentFit="cover" style={StyleSheet.absoluteFill} pointerEvents="none" />
       )}
     </View>
   );
